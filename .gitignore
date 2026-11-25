@@ -1,0 +1,55 @@
+@'
+# Java and Maven build artifacts
+*.class
+target/
+*.jar
+*.war
+*.ear
+
+# Maven Wrapper exception
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE files
+.vscode/
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.jks
+*.p12
+
+# Runtime and database files
+data/
+postgres-data/
+docker-data/
+logs/
+*.log
+
+# JVM diagnostics
+hs_err_pid*
+replay_pid*
+*.hprof
+
+# OS and temporary files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak
+*.swp
+
+# Learning exercises
+java-learning/
+
+# Internal development playbook
+docs/CloudForge_7_Day_Development_Playbook.pdf
+'@ | Set-Content -Path ".gitignore" -Encoding ASCII
