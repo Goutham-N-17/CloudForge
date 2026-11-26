@@ -12,11 +12,11 @@ Date: 2026-11-25
 
 ### In Progress
 
-- [ ] D1.04 - GitHub repository and Maven parent project
+- [x] D1.04 - GitHub repository and Maven parent project
 
 ### Pending
 
-- [ ] D1.05 - Java programming essentials
+- [x] D1.05 - Java programming essentials
 - [ ] D1.06 - Spring Boot Control Plane
 - [ ] D1.07 - PostgreSQL configuration
 - [ ] D1.08 - Database schema and repositories
@@ -62,3 +62,50 @@ Date: 2026-11-25
 - PostgreSQL port 5433 availability not yet verified.
 - Application modules not yet implemented.
 - No Git commits or GitHub CI runs verified yet.
+
+
+## Progress Update - 2026-11-26
+
+### Repository
+
+- GitHub repository initialized and synchronized.
+- Initial commit: 1585b48.
+- Feature branch: feature/control-plane-bootstrap.
+
+### Java Learning
+
+All eight learning exercises completed and verified.
+
+### Control Plane Bootstrap
+
+- Spring Boot parent configured.
+- Common module implemented.
+- NodeStatus enum implemented.
+- Control Plane Maven module implemented.
+- Package architecture established.
+- Application YAML configuration created.
+- Executable Spring Boot JAR generated.
+- Custom health endpoint verified.
+- Actuator health endpoint verified.
+- GitHub Actions CI workflow created.
+
+### Automated Testing
+
+- Tests executed: 3
+- Passed: 3
+- Failures: 0
+- Errors: 0
+- Skipped: 0
+- Test execution time: 4.755 seconds
+- Latest clean verify build: SUCCESS
+- Total build time: 12.990 seconds
+
+### Outstanding Items
+
+- Remote CI execution and pull request merge.
+- PostgreSQL connectivity.
+- Database migrations and persistence.
+- Authentication and agent enrollment.
+- Node registration and heartbeat processing.
+- Explicit Mockito Java agent configuration.
+- Branch protection configuration.

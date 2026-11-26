@@ -1,0 +1,50 @@
+name: CloudForge CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: microsoft
+          java-version: '21'
+          cache: maven
+
+      - name: Verify Java and Maven
+        run: |
+          java -version
+          ./mvnw --version
+
+      - name: Build and run automated tests
+        run: ./mvnw -B clean verify
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: cloudforge-test-reports
+          path: '**/target/surefire-reports/*'
+          if-no-files-found: warn
+          retention-days: 7

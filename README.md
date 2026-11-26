@@ -64,9 +64,43 @@ Linux:
 ## Development Status
 
 The development environment and root Maven project have been verified.
-Application modules are not yet implemented.
+The Common module and initial Spring Boot Control Plane are implemented.
 
 ## Documentation
 
 See the docs directory for architecture, API contracts, database design,
 engineering decisions and development progress.
+
+
+## Running the Control Plane
+
+Build the application:
+
+    .\mvnw.cmd -B clean verify
+
+Start the executable JAR:
+
+    java -jar control-plane/target/control-plane-0.1.0-SNAPSHOT.jar
+
+Available endpoints:
+
+- http://127.0.0.1:8080/api/v1/health
+- http://127.0.0.1:8080/actuator/health
+
+The initial application does not require PostgreSQL.
+
+## Automated Testing
+
+Run all implemented tests:
+
+    .\mvnw.cmd -B verify
+
+Current automated tests verify the custom health API,
+Actuator health API and unknown endpoint handling.
+
+## Continuous Integration
+
+The GitHub Actions workflow builds the application
+and runs automated tests using Java 21 on Ubuntu.
+
+Remote CI verification is pending.
