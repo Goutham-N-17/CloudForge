@@ -5,9 +5,11 @@ on:
     branches:
       - main
       - 'feature/**'
+
   pull_request:
     branches:
       - main
+
   workflow_dispatch:
 
 permissions:
@@ -18,6 +20,31 @@ jobs:
     name: Build and Test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_DB: cloudforge_test
+          POSTGRES_USER: cloudforge
+          POSTGRES_PASSWORD: cloudforge_ci_test_only
+
+        ports:
+          - 5433:5432
+
+        options: >-
+          --health-cmd "pg_isready -U cloudforge -d cloudforge_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: '5433'
+      POSTGRES_DB: cloudforge_test
+      POSTGRES_USER: cloudforge
+      POSTGRES_PASSWORD: cloudforge_ci_test_only
 
     steps:
       - name: Checkout source code
@@ -45,6 +72,6 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: cloudforge-test-reports
-          path: '**/target/surefire-reports/*'
+          path: '**/target/surefire-reports/*.txt'
           if-no-files-found: warn
           retention-days: 7
