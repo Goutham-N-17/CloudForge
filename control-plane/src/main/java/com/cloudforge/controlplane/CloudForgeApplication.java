@@ -1,5 +1,7 @@
 package com.cloudforge.controlplane;
 
+import java.util.TimeZone;
+
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
@@ -8,9 +10,8 @@ public class CloudForgeApplication {
 
     public static void main(String[] args) {
 
-        SpringApplication.run(
-            CloudForgeApplication.class,
-            args
-        );
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+
+        SpringApplication.run(CloudForgeApplication.class, args);
     }
 }
