@@ -58,7 +58,7 @@ databases within the same PostgreSQL instance.
 GitHub Actions is configured to provision a temporary
 PostgreSQL service container for each CI job.
 
-Remote CI verification is pending.
+Remote CI verification passed on 2026-11-27.
 
 ## 5. Connection Management
 
@@ -114,8 +114,9 @@ CloudForge uses UTC for internal timestamp handling.
 Java Instant and PostgreSQL TIMESTAMPTZ will be
 preferred for absolute timestamps.
 
-## 8. Planned Database Entities
-
+## 8. Original Database Entity Planning
+This section preserves the original D1.07 planning baseline.
+The implemented D1.08 schema is documented in Section 11.
 The following entities are planned but not implemented:
 
 - Node
@@ -164,4 +165,254 @@ Verified on 2026-11-27:
 - Eight automated tests passed
 - Maven clean verify completed successfully
 
+Remote CI verification passed on 2026-11-27.
+
+## 11. Implemented Core Database Schema - D1.08
+
+Status: Implemented and locally verified.
+Verification date: 2026-11-28.
+
+### 11.1 Migration Baseline
+
+Migration: V1__create_core_schema.sql
+
+Location:
+control-plane/src/main/resources/db/migration/
+
+Migration checksum: -1550451169
+
+The migration has been successfully applied to both
+cloudforge and cloudforge_test.
+
+V1 is immutable after application. Future schema changes
+must be introduced through subsequent Flyway migrations.
+
+### 11.2 Schema Inventory
+
+| Table | Columns | Named constraints | Indexes |
+|---|---:|---:|---:|
+| nodes | 25 | 10 | 3 |
+| node_metrics | 13 | 10 | 4 |
+| enrollment_tokens | 8 | 10 | 4 |
+| node_credentials | 7 | 7 | 4 |
+| Total | 53 | 37 | 15 |
+
+Constraint inventory:
+
+- Primary keys: 4
+- Foreign keys: 3
+- Unique constraints: 5
+- Check constraints: 25
+
+Index inventory:
+
+- Constraint-generated indexes: 9
+- Explicitly declared indexes: 6
+
+### 11.3 Entity Relationships
+
+```mermaid
+erDiagram
+    NODES ||--o{ NODE_METRICS : records
+    NODES ||--o{ NODE_CREDENTIALS : owns
+    NODES o|--o| ENROLLMENT_TOKENS : consumes
+
+    NODES {
+        UUID id PK
+        VARCHAR node_name UK
+        VARCHAR status
+        BIGINT registration_epoch
+        BIGINT last_heartbeat_sequence
+        TIMESTAMPTZ last_heartbeat_at
+        BOOLEAN reconciliation_required
+        BIGINT version
+    }
+
+    NODE_METRICS {
+        BIGINT id PK
+        UUID node_id FK
+        BIGINT registration_epoch
+        BIGINT heartbeat_sequence
+        DOUBLE cpu_usage_percent
+        BIGINT memory_used_mib
+        TIMESTAMPTZ sampled_at
+    }
+
+    ENROLLMENT_TOKENS {
+        UUID id PK
+        VARCHAR token_hash UK
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ expires_at
+        TIMESTAMPTZ consumed_at
+        TIMESTAMPTZ revoked_at
+        UUID consumed_by_node_id FK
+    }
+
+    NODE_CREDENTIALS {
+        UUID id PK
+        UUID node_id FK
+        VARCHAR credential_hash UK
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ revoked_at
+        VARCHAR revocation_reason
+        TIMESTAMPTZ last_used_at
+    }
+```
+
+The diagram lists selected fields. The Flyway migration
+is the authoritative source for all column definitions.
+
+### 11.4 Node Identity and Lifecycle
+
+Node identifiers are UUIDs generated through JPA.
+
+Node names are globally unique, including logically
+removed nodes.
+
+Supported lifecycle states:
+
+- REGISTERING
+- READY
+- SUSPECT
+- UNREACHABLE
+- DRAINING
+- DISABLED
+- REMOVED
+
+Initial registration state:
+
+- Status: REGISTERING.
+- Registration epoch: 1.
+- Last heartbeat sequence: 0.
+- Reconciliation required: true.
+- Resource utilization: unknown.
+- Last heartbeat timestamp: null.
+
+Incoming heartbeat identity is considered newer only when
+the registration epoch matches and the incoming sequence
+is greater than the last accepted sequence.
+
+Node lifecycle mutation and heartbeat processing services
+remain pending.
+
+### 11.5 Historical Node Metrics
+
+Each historical sample records its node, registration epoch
+and heartbeat sequence.
+
+The combination of these three values must be unique.
+
+Historical samples preserve resource capacity snapshots
+and resource utilization measurements.
+
+The metrics repository supports:
+
+- Latest sample retrieval.
+- Slice-based pagination.
+- Half-open time range queries.
+- Heartbeat identity lookup.
+- Expiration counting.
+- Bounded retention deletion.
+
+The approved operational policy is a 60-second sampling
+interval and seven-day retention period.
+
+Automatic sampling and retention execution remain pending.
+
+### 11.6 Enrollment Token Integrity
+
+Enrollment tokens persist only a 64-character lowercase
+hexadecimal hash representation, never a raw token.
+
+Token usability is derived from creation, expiration,
+consumption and revocation timestamps.
+
+The validity interval includes created_at but excludes
+expires_at.
+
+A consumed or revoked token cannot authorize registration.
+
+The database requires consumption timestamp and consumed
+node identity to be present together.
+
+An enrollment token cannot be both consumed and revoked.
+
+Token consumption and revocation operations must acquire
+the corresponding pessimistic write lock.
+
+The approved default token lifetime is 15 minutes.
+
+Secure token generation and issuance services remain pending.
+
+### 11.7 Node Credential Integrity
+
+Node credentials persist only a 64-character lowercase
+hexadecimal hash representation.
+
+A PostgreSQL partial unique index enforces at most one
+unrevoked credential per node.
+
+Historical revoked credentials are retained for auditing.
+
+Revocation requires a valid timestamp and nonblank reason.
+
+The last usage timestamp cannot precede credential creation
+or exceed the credential revocation timestamp.
+
+Credential usage recording uses a conditional atomic
+update with a 60-second minimum interval.
+
+Credentials do not automatically expire in CloudForge v1.
+
+Secure credential generation and request authentication
+remain pending.
+
+### 11.8 Referential Integrity
+
+All three foreign keys referencing nodes use ON DELETE
+RESTRICT.
+
+Application-level node removal will be logical rather than
+physical.
+
+Credential and enrollment history will not be automatically
+deleted through cascading entity relationships.
+
+### 11.9 Transaction Management
+
+The approved registration persistence protocol performs
+the following operations in one transaction:
+
+1. Lock and validate the enrollment token.
+2. Create the node.
+3. Consume the enrollment token.
+4. Create the initial node credential.
+5. Commit all changes atomically.
+
+Credential rotation uses the following protocol:
+
+1. Lock the node.
+2. Lock the current active credential.
+3. Revoke the current credential.
+4. Flush the revocation.
+5. Insert the replacement credential.
+6. Commit the transaction.
+
+Fresh entity state must be obtained under the appropriate
+lock to avoid overwriting concurrent usage timestamp updates.
+
+### 11.10 Verification Results
+
+- Development database migration: PASS.
+- Test database migration: PASS.
+- Hibernate schema validation: PASS.
+- Repository initialization: PASS.
+- Automated tests: 119 passed.
+- Failures: 0.
+- Errors: 0.
+- Skipped tests: 0.
+- Development database application records: 0.
+- Test database application records: 0.
+
+All results represent local verification as of 2026-11-28.
 Remote CI verification remains pending.

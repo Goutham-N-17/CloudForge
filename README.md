@@ -1,3 +1,4 @@
+
 # CloudForge
 
 A Java-based infrastructure orchestration and Platform
@@ -11,34 +12,169 @@ node monitoring and supporting platform services.
 
 CloudForge Core PaaS is under active development.
 
+Current milestone: D1.08 - Database Schema, Entities
+and Repositories.
+
+The core persistence layer is implemented and locally
+verified. Remote CI verification and branch integration
+are pending.
+
 ### Implemented
+
+#### Development Foundation
 
 - Java 21 multi-module Maven project.
 - Spring Boot Control Plane.
 - REST and Actuator health endpoints.
+- Maven Wrapper.
+- GitHub Actions CI pipeline.
+- Feature branch and pull request development workflow.
+
+#### Database Infrastructure
+
 - PostgreSQL Docker Compose infrastructure.
 - Persistent database storage.
 - HikariCP connection pooling.
-- Spring Data JPA and Hibernate configuration.
-- Flyway schema management infrastructure.
+- Spring Data JPA and Hibernate.
+- Versioned Flyway database migrations.
 - Separate development and test databases.
 - UTC timestamp configuration.
-- Eight passing local automated tests.
-- GitHub Actions CI pipeline.
 
-The updated PostgreSQL-enabled CI workflow is awaiting
-remote verification.
+#### Core Persistence Layer
+
+- Four core database tables.
+- 53 database columns.
+- 37 named database constraints.
+- 15 database indexes.
+- Four JPA entities.
+- Four Spring Data JPA repositories.
+- 39 custom repository methods.
+
+#### Data Integrity and Concurrency
+
+- UUID-based node identity.
+- Explicit node lifecycle states.
+- Optimistic node versioning.
+- Pessimistic database row locking.
+- Enrollment token expiration and consumption rules.
+- Hash-only credential persistence model.
+- Single-active-credential database enforcement.
+- Conditional credential usage timestamp updates.
+- Transactional registration persistence protocol.
+- Transactional credential rotation persistence protocol.
+- Historical node metric storage and retrieval.
+- Bounded historical metric deletion.
+
+#### Automated Verification
+
+- 119 passing automated tests.
+- Nine automated test classes.
+- 24 direct database constraint tests.
+- Eight transaction and concurrency tests.
+- Real PostgreSQL integration testing.
+- Automatic transaction rollback.
+- Targeted committed test fixture cleanup.
+
+The PostgreSQL-enabled CI workflow passed remote
+verification for D1.07.
+
+D1.08 has passed complete local Maven verification.
 
 ### Planned
 
-- Node registration and authentication.
+- Secure enrollment token generation and issuance.
+- Node credential generation and authentication.
+- Node registration REST APIs.
 - Node Agent communication.
-- Heartbeat and health management.
+- Heartbeat processing and health management.
+- Automatic metric sampling and retention scheduling.
 - Durable command processing.
 - Workload scheduling and container orchestration.
 - Application deployment.
+- Database provisioning.
 - Monitoring and infrastructure management.
-- Gateway, rate limiting and messaging services.
+- Gateway and rate limiting.
+- Message broker and event streaming.
+- Load balancing and failover.
+
+## Architecture
+
+CloudForge uses a modular monolith architecture for
+the Control Plane.
+
+Node Agents will operate as separate processes and
+communicate with the Control Plane through agent-initiated
+REST polling.
+
+### Core Persistence Architecture
+
+```mermaid
+flowchart TD
+    S[Control Plane Services - Planned]
+
+    S --> NR[Node Repository]
+    S --> MR[Node Metric Repository]
+    S --> TR[Enrollment Token Repository]
+    S --> CR[Node Credential Repository]
+
+    NR --> JPA[Spring Data JPA]
+    MR --> JPA
+    TR --> JPA
+    CR --> JPA
+
+    JPA --> H[Hibernate]
+    H --> CP[HikariCP]
+    CP --> PG[(PostgreSQL)]
+
+    F[Flyway Migrations] --> PG
+```
+
+The repository and database layers are implemented.
+
+Production service orchestration remains pending.
+
+## Database Design
+
+The initial database schema is managed through the
+immutable Flyway V1 migration.
+
+| Table | Responsibility |
+|---|---|
+| nodes | Node identity, capacity, lifecycle and latest heartbeat state |
+| node_metrics | Historical resource utilization samples |
+| enrollment_tokens | Single-use enrollment authorization |
+| node_credentials | Revocable per-node authentication credentials |
+
+### Schema Inventory
+
+| Database object | Count |
+|---|---:|
+| Application tables | 4 |
+| Columns | 53 |
+| Primary keys | 4 |
+| Foreign keys | 3 |
+| Unique constraints | 5 |
+| Check constraints | 25 |
+| Total named constraints | 37 |
+| Database indexes | 15 |
+
+### Repository Inventory
+
+| Repository | Custom methods |
+|---|---:|
+| NodeRepository | 9 |
+| NodeMetricRepository | 8 |
+| EnrollmentTokenRepository | 10 |
+| NodeCredentialRepository | 12 |
+| Total | 39 |
+
+The database enforces referential integrity, valid
+resource measurements, unique enrollment token hashes,
+unique credential hashes and at most one active
+credential per node.
+
+See [Database Design](docs/DATABASE_DESIGN.md) for
+additional implementation details.
 
 ## Technology Stack
 
@@ -47,12 +183,14 @@ remote verification.
 | Java 21 | Primary programming language |
 | Maven 3.9.16 | Build and dependency management |
 | Spring Boot 3.5.16 | Control Plane framework |
+| Spring Data JPA | Repository abstraction |
 | PostgreSQL 17 | Persistent relational database |
 | Hibernate | Object-relational mapping |
 | HikariCP | Database connection pooling |
 | Flyway | Database migrations |
 | Docker Compose | Local infrastructure |
 | JUnit 5 | Automated testing |
+| AssertJ | Fluent test assertions |
 | GitHub Actions | Continuous integration |
 
 ## Repository Structure
@@ -60,6 +198,13 @@ remote verification.
     CloudForge/
     |-- common/
     |-- control-plane/
+    |   |-- src/
+    |       |-- main/
+    |       |   |-- java/
+    |       |   |-- resources/
+    |       |       |-- db/migration/
+    |       |       |-- application.yml
+    |       |-- test/
     |-- node-agent/
     |-- gateway/
     |-- message-broker/
@@ -75,7 +220,9 @@ remote verification.
     |-- README.md
 
 The common and control-plane modules are currently active.
-Other modules are reserved for subsequent milestones.
+
+Other module paths represent planned components and may
+not yet exist in a fresh repository checkout.
 
 ## Local Development Prerequisites
 
@@ -91,9 +238,14 @@ The Maven Wrapper is included in the repository.
 
 From Windows PowerShell in the project root:
 
-    Copy-Item .env.example .env
+```powershell
+if (-not (Test-Path ".env")) {
+    Copy-Item ".env.example" ".env"
+}
+```
 
-Set POSTGRES_PASSWORD in .env to a strong local password.
+Set POSTGRES_PASSWORD in .env to a strong local password
+before starting PostgreSQL for the first time.
 
 Do not commit the .env file.
 
@@ -105,47 +257,78 @@ database configuration.
 
 From Ubuntu WSL2, navigate to the project root:
 
-    docker compose up -d --wait postgres
-    docker compose ps
+```bash
+docker compose up -d --wait postgres
+docker compose ps
+```
 
 Create the separate test database on first-time setup:
 
-    docker compose exec -T postgres psql -X -U cloudforge -d postgres -c "CREATE DATABASE cloudforge_test OWNER cloudforge;"
+```bash
+docker compose exec -T postgres psql -X \
+  -U cloudforge \
+  -d postgres \
+  -c "CREATE DATABASE cloudforge_test OWNER cloudforge;"
+```
 
 This database creation command only needs to run once.
+
+The default local PostgreSQL host port is 5433.
+
+Flyway applies the required database migrations
+automatically during application and test startup.
 
 ## Build and Test
 
 From Windows PowerShell in the project root, load the
 database environment variables:
 
-    Get-Content ".env" | ForEach-Object {
-        if ($_ -match '^(POSTGRES_DB|POSTGRES_USER|POSTGRES_PASSWORD|POSTGRES_PORT|POSTGRES_HOST)=(.*)$') {
-            [System.Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], "Process")
-        }
+```powershell
+Get-Content ".env" | ForEach-Object {
+    if ($_ -match '^(POSTGRES_DB|POSTGRES_USER|POSTGRES_PASSWORD|POSTGRES_PORT|POSTGRES_HOST)=(.*)$') {
+        [System.Environment]::SetEnvironmentVariable(
+            $Matches[1],
+            $Matches[2],
+            "Process"
+        )
     }
+}
+
+if ([string]::IsNullOrWhiteSpace($env:POSTGRES_PASSWORD)) {
+    throw "Database password was not loaded."
+}
+```
 
 Run the complete Maven build:
 
-    .\mvnw.cmd -B clean verify
+```powershell
+.\mvnw.cmd -B clean verify
+```
 
 On Linux, export the corresponding database environment
 variables before executing:
 
-    ./mvnw -B clean verify
+```bash
+./mvnw -B clean verify
+```
 
 PostgreSQL must be running before executing integration
 tests.
 
 ## Start the Control Plane
 
-From the project root:
+From the project root after a successful build:
 
-    java -jar control-plane/target/control-plane-0.1.0-SNAPSHOT.jar
+```bash
+java -jar control-plane/target/control-plane-0.1.0-SNAPSHOT.jar
+```
 
 The default HTTP address is:
 
     http://127.0.0.1:8080
+
+The application connects to the cloudforge development
+database by default.
 
 ## Health Endpoints
 
@@ -156,36 +339,140 @@ The default HTTP address is:
 
 ## Automated Tests
 
-Current locally verified test suite:
+Complete locally verified test suite as of 2026-11-28:
 
-| Test Class | Tests |
+| Test Class | Tests | Passed |
+|---|---:|---:|
+| HealthControllerTest | 3 | 3 |
+| DatabaseIntegrationTest | 5 | 5 |
+| DatabaseSchemaTest | 9 | 9 |
+| NodeRepositoryTest | 15 | 15 |
+| NodeMetricRepositoryTest | 15 | 15 |
+| EnrollmentTokenRepositoryTest | 20 | 20 |
+| NodeCredentialRepositoryTest | 20 | 20 |
+| DatabaseConstraintTest | 24 | 24 |
+| DatabaseConcurrencyTest | 8 | 8 |
+| Total | 119 | 119 |
+
+### Verification Results
+
+| Measurement | Result |
 |---|---|
-| HealthControllerTest | 3 |
-| DatabaseIntegrationTest | 5 |
-| Total | 8 |
+| Maven clean verify | BUILD SUCCESS |
+| Tests executed | 119 |
+| Tests passed | 119 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Test pass rate | 100 percent |
+| Local build duration | 32.134 seconds |
+| Executable JAR size | 54.88 MiB |
+
+Test pass rate does not represent code coverage.
+
+### Concurrency Verification
+
+The test suite verifies the following persistence
+protocols:
+
+- Optimistic version conflict detection.
+- Pessimistic row-level locking.
+- Concurrent single-use enrollment token consumption.
+- Concurrent credential usage timestamp updates.
+- Credential revocation and usage consistency.
+- Concurrent credential rotation serialization.
+- Registration transaction atomicity.
+- Credential rotation transaction rollback.
+
+These tests exercise repository-level transaction
+protocols, not the production authentication APIs.
+
+### Test Database Isolation
 
 Tests use a dedicated cloudforge_test database.
 
+Ordinary persistence tests use automatic transaction
+rollback.
+
+Concurrency tests use independently committed transactions
+with targeted fixture cleanup.
+
+Both the development and test databases were verified
+to contain zero application records after the complete
+local test run.
+
 ## Continuous Integration
 
-GitHub Actions executes the Maven clean verify command
-using Java 21 and a temporary PostgreSQL test service.
+GitHub Actions executes:
+
+```bash
+./mvnw -B clean verify
+```
+
+The CI environment uses Java 21 and a temporary
+PostgreSQL test service.
+
+The workflow executes automated integration tests
+against real PostgreSQL infrastructure.
 
 Text test reports are retained for seven days.
 
+D1.08 remote CI verification is pending.
+
+## Development Roadmap
+
+| Milestone | Status |
+|---|---|
+| Development environment | Completed |
+| Java and Maven foundation | Completed |
+| Docker and local infrastructure | Completed |
+| GitHub and CI foundation | Completed |
+| Java fundamentals | Completed |
+| Spring Boot foundation | Completed |
+| PostgreSQL integration | Completed |
+| Core database persistence | Locally verified |
+| Secure enrollment and authentication | Planned |
+| Node registration and heartbeat APIs | Planned |
+| Node health management | Planned |
+| Node Agent and durable commands | Planned |
+| Workload orchestration | Planned |
+| Application deployment | Planned |
+| Advanced platform services | Planned |
+
 ## Documentation
 
-- docs/ARCHITECTURE.md
-- docs/DATABASE_DESIGN.md
-- docs/API_CONTRACTS.md
-- docs/DECISIONS.md
-- docs/DEVELOPMENT_PROGRESS.md
-- docs/BENCHMARKS.md
+| Document | Purpose |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | System architecture and component design |
+| [Database Design](docs/DATABASE_DESIGN.md) | Database schema and persistence rules |
+| [API Contracts](docs/API_CONTRACTS.md) | Implemented and planned API contracts |
+| [Architecture Decisions](docs/DECISIONS.md) | Architecture decision records |
+| [Development Progress](docs/DEVELOPMENT_PROGRESS.md) | Development milestones and verification |
+| [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
+
+The project currently documents 24 architecture
+decision records.
 
 ## Security and Development Notes
 
-- Never commit database passwords or node credentials.
+- Never commit database passwords or raw node credentials.
 - Do not expose local development services publicly.
 - Do not use docker compose down -v unless intentional
   permanent database data deletion is required.
+- Applied Flyway migrations must not be modified.
+- Future schema changes require new versioned migrations.
+- Development and test database credentials currently
+  share the same local configuration.
+- Production authentication and TLS remain pending.
 - Local infrastructure is not production-hardened.
+
+## Project Goal
+
+CloudForge aims to demonstrate practical software
+engineering principles through the incremental development
+of an infrastructure orchestration platform.
+
+The project emphasizes modular architecture, reliable
+persistence, transactional consistency, distributed
+systems concepts, automated testing, documentation
+and continuous integration.
