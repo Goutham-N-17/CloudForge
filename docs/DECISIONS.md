@@ -51,7 +51,7 @@ Expose only the health endpoint among Spring Boot Actuator endpoints.
 
 ## ADR-008: Continuous Integration
 
-Status: Initial CI verified; PostgreSQL-enabled CI verification pending
+Status: Implemented and remotely verified
 
 Use GitHub Actions, Ubuntu runners, Microsoft Java 21
 and Maven Wrapper to build and test the application.
@@ -171,4 +171,155 @@ Consequences:
 CI database state is temporary.
 Disposable CI credentials must not be reused elsewhere.
 
-Remote workflow execution is awaiting verification.
+Remote workflow execution verified successfully.
+
+## ADR-017 - Immutable Versioned Core Schema
+
+Status: Accepted and implemented.
+
+Decision:
+Use an immutable Flyway V1 migration for the initial
+CloudForge Core persistence schema.
+
+Rationale:
+Versioned migrations provide predictable database creation,
+schema evolution and checksum validation across environments.
+
+Consequence:
+Applied migrations must not be edited. Future schema changes
+require additional migration files.
+
+
+## ADR-018 - Node Identity and Lifecycle Persistence
+
+Status: Accepted and implemented at the persistence layer.
+
+Decision:
+Use UUID node identifiers, globally unique node names,
+explicit lifecycle states and logical removal.
+
+Rationale:
+Stable identifiers and retained historical records support
+distributed node management and operational auditing.
+
+Consequence:
+Physical deletion of referenced nodes is restricted.
+Lifecycle transition services remain pending.
+
+
+## ADR-019 - Hybrid Resource Metrics Storage
+
+Status: Accepted; persistence implemented.
+
+Decision:
+Store latest resource utilization on the Node record
+and historical samples in a separate node_metrics table.
+
+Rationale:
+Current-state queries remain efficient while historical
+samples support monitoring and capacity analysis.
+
+Consequence:
+Historical samples require periodic collection and bounded
+retention cleanup. Automatic execution remains pending.
+
+
+## ADR-020 - Hashed Enrollment Tokens
+
+Status: Accepted; persistence implemented.
+
+Decision:
+Use short-lived, single-use enrollment tokens and store
+only their SHA-256 hashes.
+
+Rationale:
+Database disclosure should not directly expose reusable
+enrollment secrets.
+
+Consequence:
+Token consumption requires transactional locking and
+expiration validation. Secure issuance remains pending.
+
+
+## ADR-021 - Revocable Per-Node Credentials
+
+Status: Accepted; persistence implemented.
+
+Decision:
+Use opaque per-node credentials with hash-only persistence
+and at most one unrevoked credential per node.
+
+Rationale:
+Independent credential revocation provides better node
+isolation and controlled credential replacement.
+
+Consequence:
+Credential history is retained. Rotation must revoke
+and flush the existing credential before inserting its
+replacement. Request authentication remains pending.
+
+
+## ADR-022 - Transactional Concurrency Control
+
+Status: Accepted and locally verified.
+
+Decision:
+Use optimistic versioning for Node entities, pessimistic
+write locking for token consumption and credential
+management, and conditional updates for usage timestamps.
+
+Rationale:
+Concurrent requests must not cause lost updates, duplicate
+enrollment or inconsistent credential state.
+
+Consequence:
+Services must maintain appropriate transaction boundaries,
+fresh entity state and consistent locking order.
+
+Repository-level concurrency protocols have passed eight
+automated transaction and concurrency tests.
+
+
+## ADR-023 - Database-Enforced Integrity
+
+Status: Accepted and implemented.
+
+Decision:
+Enforce essential data integrity rules through primary keys,
+foreign keys, unique constraints, check constraints and
+partial unique indexes.
+
+Rationale:
+Database integrity must not depend exclusively on Java
+constructors or application-level validation.
+
+Consequence:
+Invalid writes may raise database integrity exceptions.
+Services must handle these exceptions without exposing
+sensitive database details.
+
+Twenty-four direct database constraint tests have passed.
+
+
+## ADR-024 - Deterministic Persistence Verification
+
+Status: Accepted and locally verified.
+
+Decision:
+Use real PostgreSQL integration tests, deterministic
+timestamps, transaction rollback, independently committed
+concurrency tests and targeted fixture cleanup.
+
+Rationale:
+In-memory substitutes cannot fully reproduce PostgreSQL
+locking, native SQL and partial unique index behaviour.
+
+Consequence:
+The test suite requires an isolated PostgreSQL database.
+Concurrency tests must use independent transactions and
+bounded execution timeouts.
+
+All 119 automated tests passed in a single clean Maven
+verification build on 2026-11-28.
+
+Remote CI verification for D1.08 remains pending.
