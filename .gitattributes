@@ -16,3 +16,6 @@ mvnw.cmd text eol=crlf
 *.properties text eol=lf
 *.md text eol=lf
 *.sql text eol=lf
+.env.example text eol=lf
+.gitattributes text eol=lf
+.mvn/wrapper/maven-wrapper.properties text eol=lf
