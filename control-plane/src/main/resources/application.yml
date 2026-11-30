@@ -64,8 +64,18 @@ logging:
     root: INFO
     com.cloudforge: INFO
 
+
 cloudforge:
   node:
     heartbeat-interval-seconds: ${CLOUDFORGE_HEARTBEAT_INTERVAL_SECONDS:10}
     suspect-timeout-seconds: ${CLOUDFORGE_NODE_SUSPECT_TIMEOUT_SECONDS:30}
     unreachable-timeout-seconds: ${CLOUDFORGE_NODE_UNREACHABLE_TIMEOUT_SECONDS:60}
+
+  security:
+    enrollment:
+      default-lifetime-minutes: ${CLOUDFORGE_ENROLLMENT_DEFAULT_LIFETIME_MINUTES:15}
+      minimum-lifetime-minutes: ${CLOUDFORGE_ENROLLMENT_MINIMUM_LIFETIME_MINUTES:1}
+      maximum-lifetime-minutes: ${CLOUDFORGE_ENROLLMENT_MAXIMUM_LIFETIME_MINUTES:60}
+
+    credential:
+      usage-update-interval-seconds: ${CLOUDFORGE_CREDENTIAL_USAGE_UPDATE_INTERVAL_SECONDS:60}

@@ -10,15 +10,15 @@ node monitoring and supporting platform services.
 
 ## Development Status
 
-CloudForge Core PaaS is under active development.
+Current milestone: D1.09 - Secure Enrollment and
+Node Credential Services.
 
-Current milestone: D1.08 - Database Schema, Entities
-and Repositories.
+The core persistence layer is implemented, locally
+verified and integrated into main.
 
-The core persistence layer is implemented and locally
-verified. Remote CI verification and branch integration
-are pending.
-
+D1.08 remote CI verification has passed.
+D1.08 passed feature branch, pull request and main
+branch CI verification.
 ### Implemented
 
 #### Development Foundation
@@ -430,8 +430,8 @@ D1.08 remote CI verification is pending.
 | Java fundamentals | Completed |
 | Spring Boot foundation | Completed |
 | PostgreSQL integration | Completed |
-| Core database persistence | Locally verified |
-| Secure enrollment and authentication | Planned |
+| Core database persistence | Completed |
+| Secure enrollment and authentication | In progress |
 | Node registration and heartbeat APIs | Planned |
 | Node health management | Planned |
 | Node Agent and durable commands | Planned |
@@ -476,3 +476,230 @@ The project emphasizes modular architecture, reliable
 persistence, transactional consistency, distributed
 systems concepts, automated testing, documentation
 and continuous integration.
+
+---
+
+## Security Foundation Implementation Checkpoint
+
+**Verified:** 2026-11-28
+
+CloudForge now includes reusable security utilities for enrollment tokens and per-node credentials.
+
+Implemented capabilities:
+
+- Cryptographically secure 256-bit opaque secret generation.
+- Canonical unpadded Base64URL encoding.
+- Strict secret format validation.
+- SHA-256 hashing with lowercase hexadecimal output.
+- Thread-safe Spring-managed utility components.
+- Automated sequential and concurrent correctness tests.
+- Spring Boot dependency injection verification.
+
+### Latest Local Test Baseline
+
+| Category | Tests |
+|---|---:|
+| Existing Control Plane and database tests | 119 |
+| Security utility unit tests | 31 |
+| Security utility integration tests | 5 |
+| Total | 155 |
+
+All 155 tests passed with zero failures, errors or skipped tests.
+
+### Current Development Status
+
+- Completed major Day 1 milestones: 8 of 12.
+- Java learning exercises: 16 of 16.
+- Production security utility implementation: locally verified.
+- Enrollment and node authentication services: pending.
+- Current feature branch: feature/secure-enrollment.
+- Security feature CI verification: pending.
+
+## Secure Enrollment Token Service
+
+CloudForge implements a persistent, transaction-safe enrollment
+token service for future Node Agent registration.
+
+Implemented capabilities:
+
+- Cryptographically secure 256-bit opaque enrollment tokens.
+- Canonical Base64 URL-safe token representation.
+- SHA-256 hash-only token persistence.
+- Configurable token lifetime with validated minimum and maximum bounds.
+- Default enrollment lifetime of 15 minutes.
+- Single-use enrollment enforcement.
+- Pessimistic database row locking.
+- Explicit persistence-context refresh before lifecycle validation.
+- Transactional token consumption.
+- Idempotent administrative token revocation service.
+- Atomic rollback of simulated failed registration operations.
+- Concurrent registration and revocation serialization.
+
+Verification checkpoint:
+
+- 275 automated tests passed in one clean Maven build.
+- 156 security-related regression tests passed together.
+- Real PostgreSQL persistence, commit, rollback and concurrency tested.
+- Executable Control Plane JAR successfully started.
+
+The enrollment service is currently an internal application service.
+Public registration endpoints, administrative authorization and
+node credential issuance are subsequent implementation milestones.
+
+## Node Credential Management
+
+CloudForge implements transactional Node Agent credential lifecycle management with the following capabilities:
+
+- Cryptographically secure 256-bit opaque credentials.
+- SHA-256 hash-only credential persistence.
+- Atomic initial credential issuance during registration.
+- Transactional credential rotation with rollback protection.
+- Permanent credential revocation.
+- Historical credential record preservation.
+- Node-first pessimistic locking.
+- Cross-transaction persistence freshness protection.
+- Database-enforced single-active-credential constraints.
+
+### Automated verification
+
+The current local regression baseline consists of 381 successful automated tests across 29 test classes, including real PostgreSQL integration, transaction rollback and concurrent credential lifecycle verification.
+
+Node Agent authentication enforcement and public administrative credential management endpoints remain under development.
+
+## D1.09.5 — Node Credential Service
+
+**Status:** Completed locally
+
+**Completion date:** November 29, 2026
+
+| Subproblem | Status |
+|---|---|
+| D1.09.5.1 — IssuedNodeCredential DTO | Completed |
+| D1.09.5.2 — Credential service exceptions | Completed |
+| D1.09.5.3 — Initial credential issuance | Completed |
+| D1.09.5.4 — Transactional credential rotation | Completed |
+| D1.09.5.5 — Credential revocation | Completed |
+| D1.09.5.6 — Unit and integration testing | Completed |
+| D1.09.5.7 — Transaction and concurrency verification | Completed |
+| D1.09.5.8 — Regression, runtime and documentation | Completed |
+
+### Verification evidence
+
+- 106 newly added automated tests.
+- 381 full regression tests passed.
+- 29 test classes.
+- Zero test failures, errors or skipped tests.
+- Verified atomic rollback after failed credential replacement.
+- Verified concurrent credential lifecycle operations.
+- Resolved stale versioned entity locking defect.
+- Original Flyway migration preserved.
+- Both packaged application health endpoints responding successfully.
+
+### Technical debt
+
+- Administrative credential management authorization.
+- Lost-credential recovery workflow.
+- Request-level idempotency for rotation.
+- Sensitive database exception sanitization.
+- Mockito explicit Java agent configuration.
+- Comprehensive secret scanning.
+- Remote CI verification pending consolidated security commit.
+
+### Next milestone
+
+D1.09.6 — Node Authentication Service.
+
+## Node Agent Authentication
+
+CloudForge implements database-backed Node Agent authentication
+using cryptographically secure opaque credentials.
+
+### Authentication capabilities
+
+- Strict canonical Base64 URL-safe credential validation.
+- SHA-256 credential hashing.
+- Active credential lookup against PostgreSQL.
+- Node-specific credential ownership enforcement.
+- Node lifecycle-based access restrictions.
+- Immediate rejection of previously committed credential revocations.
+- Credential rotation support.
+- Immutable authenticated node identity.
+- Configurable credential usage timestamp throttling.
+- Conditional database updates for concurrent authentication.
+- Explicit persistence-context refresh for entity freshness.
+- Transaction-aware usage timestamp persistence.
+
+Authentication is permitted for nodes in REGISTERING, READY,
+SUSPECT, UNREACHABLE and DRAINING states.
+
+DISABLED and REMOVED nodes are denied access.
+
+Authentication eligibility does not imply scheduling eligibility.
+
+### Verification status
+
+- Full regression: 484 automated tests passed.
+- Test classes: 37.
+- Security subsystem: 365 automated tests passed.
+- Authentication subsystem: 103 automated tests passed.
+- Failed, errored or skipped tests: 0.
+- PostgreSQL integration and concurrency testing completed.
+- Executable Control Plane JAR verified.
+- Application and Actuator health endpoints verified.
+
+HTTP authentication enforcement and protected Node Agent
+endpoint integration remain under development.
+
+
+## Centralized API Error Handling
+
+CloudForge provides centralized REST API exception handling
+through GlobalExceptionHandler and the immutable
+ApiErrorResponse record.
+
+Capabilities:
+
+- Standardized HTTP error responses.
+- Consistent machine-readable error codes.
+- Authentication and authorization exception mapping.
+- Enrollment and credential management exception mapping.
+- Request validation error handling.
+- Safe public error messages.
+- Server-defined route templates instead of raw request URLs.
+- Authentication challenge headers.
+- Cache-Control: no-store for handled error responses.
+- Dedicated HTTP 406 content negotiation handling.
+- Protection against disclosure of internal exception details.
+
+The standard JSON error response contains timestamp, status,
+code, message and path.
+
+HTTP 406 responses may have an empty body when the requested
+representation is unsupported.
+
+### Current verification baseline
+
+- Automated tests: 573.
+- Test classes: 39.
+- Failed, errored or skipped tests: 0.
+- API error response tests: 53.
+- Global exception handler tests: 36.
+- Runtime HTTP verification scenarios: 5 passed.
+
+Protected Node Agent endpoint integration remains pending.
+
+
+## Security Subsystem Verification
+
+The CloudForge security subsystem has completed local
+functional verification.
+
+- 454 security-related automated tests passed.
+- 573 complete regression tests passed.
+- 39 test classes verified.
+- PostgreSQL transaction and concurrency tests passed.
+- Database integrity and migration validation passed.
+- Centralized HTTP error handling verified.
+
+Remote CI and protected Node Agent endpoint integration
+remain pending.
