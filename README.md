@@ -759,3 +759,67 @@ The CloudForge control plane and database foundation has satisfied the mandatory
 See [Day 01 Technical Handoff](docs/DAILY_HANDOFF.md) for the complete technical baseline, operating instructions, verification evidence and upcoming development scope.
 
 CloudForge remains a development-stage infrastructure orchestration platform. Production security hardening, distributed coordination, real workload deployment and scalability benchmarking remain under development.
+## Development Status - Day 02
+
+### Node Agent Foundation
+
+CloudForge includes an independent Java 21 Node Agent
+with configuration management, HTTP communication
+and executable JAR packaging.
+
+Implemented capabilities:
+
+- Independent node-agent Maven module.
+- Shared common module integration.
+- Immutable environment-based configuration.
+- Java HTTP client with explicit timeouts.
+- Jackson JSON serialization.
+- Standalone executable JAR.
+- Successful Linux runtime health verification.
+
+### Build the Node Agent
+
+From the repository root using Windows PowerShell:
+
+```powershell
+.\mvnw.cmd -B -pl node-agent -am clean verify
+```
+
+### Run the Node Agent
+
+Start the Control Plane inside WSL using the local
+database configuration described in the technical handoff.
+
+In a separate WSL terminal:
+
+```bash
+cd /mnt/c/SEM-07/Cloud_Project
+
+export CLOUDFORGE_CONTROL_PLANE_URL=http://127.0.0.1:8080
+
+java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar
+```
+
+The current Agent performs a one-shot health check.
+Successful initialization returns exit code 0.
+
+### Node Agent verification
+
+| Metric | Result |
+|---|---:|
+| Passing Agent tests | 27 |
+| Agent test suites | 3 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped tests | 0 |
+| Linux runtime verification | Passed |
+| Agent exit code | 0 |
+| Executable JAR size | 2,508,420 bytes |
+
+The Day 01 regression established 1,444 passing tests.
+The 27 Agent tests were executed separately during
+Day 02. Combined full regression remains pending.
+
+Secure Agent enrollment, resource collection,
+periodic heartbeats and durable command execution
+remain under development.

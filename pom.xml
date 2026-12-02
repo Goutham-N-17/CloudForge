@@ -32,6 +32,7 @@
     <modules>
         <module>common</module>
         <module>control-plane</module>
+        <module>node-agent</module>
     </modules>
 
 </project>
