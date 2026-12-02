@@ -701,8 +701,9 @@ functional verification.
 - Database integrity and migration validation passed.
 - Centralized HTTP error handling verified.
 
-Remote CI and protected Node Agent endpoint integration
-remain pending.
+Remote CI verification passed. Protected node registration
+and heartbeat endpoints are implemented and verified.
+Real Node Agent integration remains assigned to Day 02.
 
 ### Node Lifecycle and Health Management
 
@@ -731,3 +732,30 @@ Implemented capabilities:
 | Database schema version | 1 |
 
 Real node-agent execution, inventory reconciliation, administrative access control and workload orchestration remain under development.
+
+## Development Status — Day 01
+
+The CloudForge control plane and database foundation has satisfied the mandatory Day 01 functional acceptance gates.
+
+| Component | Status |
+|---|---|
+| Control plane and PostgreSQL infrastructure | Implemented |
+| Secure node enrollment and authentication | Implemented |
+| Node registration and heartbeat processing | Implemented |
+| Automatic node lifecycle management | Implemented |
+| Historical metric retention | Implemented |
+| Time-aware scheduling eligibility | Implemented |
+| Automated regression | 1,444 passing tests |
+| Test suites | 78 |
+| Latest implementation CI | Passed |
+| Implementation pull request | #7 merged |
+| Administrative HTTP endpoints | Deferred |
+| Real Node Agent | Planned for Day 02 |
+| Durable command engine | Planned for Day 02 |
+| Container orchestration | Planned for Day 03 |
+
+### Development handoff
+
+See [Day 01 Technical Handoff](docs/DAILY_HANDOFF.md) for the complete technical baseline, operating instructions, verification evidence and upcoming development scope.
+
+CloudForge remains a development-stage infrastructure orchestration platform. Production security hardening, distributed coordination, real workload deployment and scalability benchmarking remain under development.

@@ -1,0 +1,199 @@
+# CloudForge — Day 01 Technical Handoff
+
+Date: 2026-12-02 (IST). Next sprint: Day 02 — Node Agent and Command Engine.
+
+## 1. Delivery baseline and evidence
+
+- Repository: https://github.com/Goutham-N-17/CloudForge (private).
+- Verified implementation branch: main, commit `b5081676a37a3cccd77977ba6ee4359ab9f78d5c` (PR #7 merge). Feature commit `4b623b6fc8dcecd5d5079bb84d24d024e89e3299`.
+- Documentation branch at handoff preparation: `docs/day-01-handoff`, based on the above main commit; clean before adding documents. Final documentation commit/merge is pending at preparation time. Obtain actual latest main hash before beginning Day 02; do not assume this implementation hash remains HEAD.
+- CI #18 (feature), #19 (PR), #20 (main) all green in screenshots; #19 101 s, #20 117 s. Individual remote test totals not independently inspected.
+- Local `clean verify` completed 2026-12-02 14:06:40 IST: 1,444 tests, 78 suites, zero failures/errors/skips, approximately 65 s wall time, 51.101 s aggregate Surefire time. All 206 new D1.11 tests included.
+- JAR `control-plane/target/control-plane-0.1.0-SNAPSHOT.jar`, 57,672,514 bytes, SHA-256 `44EA3C41A475BF265E4846E865EB4EF5D66E47AAD8D0988759B1951398D156D0` (local verified artifact, not a reproducible-build guarantee).
+- 54 control-plane production Java files, one common production Java file, 78 test Java files. Source line counts observed during final audit: 6,010 production, 33,646 test; the audit temporarily had one unused import removed, subsequently restored to the verified commit. Counts are not coverage measurements. No JaCoCo coverage established.
+- All mandatory Day 01 playbook gates passed: health and DB operational, registration and heartbeat persist, unauthorized requests rejected, CI green. Scope exception: internal node list/detail services implemented; administrative HTTP endpoints withheld until admin authentication exists. Final handoff PR remains to be merged.
+
+## 2. Working environment
+
+- Windows workspace `C:\SEM-07\Cloud_Project`; WSL equivalent `/mnt/c/SEM-07/Cloud_Project`; editor VS Code.
+- Microsoft OpenJDK and javac 21.0.13.1 LTS, JAVA_HOME `C:\Program Files\Microsoft\jdk-21.0.13.102-hotspot`. Maven Wrapper 3.3.4, distribution Maven 3.9.16. Use wrapper, not arbitrary installed Maven. Git 2.55.0 observed earlier.
+- Ubuntu-24.04 WSL distribution, systemd, Docker Engine 29.10.1 and Compose 5.8.0 installed directly in WSL. Do not install a second Docker engine/Desktop or remove unrelated containers/volumes. Earlier hello-world passed. Do not infer physical machine capacity from simulated node fixtures; measure actual Linux capacity in Day 02.
+- PostgreSQL 17.12 in Docker container `cloudforge-postgres`, service `postgres`, image `postgres:17`, named persistent volume `cloudforge_postgres_data`, bridge `cloudforge_network`, bound to 127.0.0.1:5433 -> 5432. Last audit healthy, pg_isready accepting connections. Existing Windows PostgreSQL installations use port 5432; do not alter them.
+- Databases `cloudforge` (development) and `cloudforge_test` (integration/CI); role `cloudforge`. Both empty of application records after verified cleanup, zero idle-in-transaction sessions, Flyway version 1 checksum -1550451169 successful. Server stopped (8080 closed) after runtime test. Do not delete volumes or reset the database.
+- `.env` local ignored, password never included here. `.env.example` contains placeholders and defaults. Existing local DB role privileges and local trust authentication are development-only debt.
+
+## 3. Repository and architecture
+
+Root Maven parent `com.cloudforge:cloudforge-parent:0.1.0-SNAPSHOT`, Spring Boot 3.5.16, Java 21. Existing modules `common`, `control-plane`; no real node-agent module yet. Planned later modules include node-agent, gateway, message-broker. Control plane modular monolith, Java agent separate process, REST polling (not push) in v1. Containers-first; VM orchestration deferred. Hybrid reporting: lightweight heartbeat, separate workload status, periodic full inventory reconciliation. No actual workload deployment yet.
+
+Read the repository's README and docs/ARCHITECTURE.md, DATABASE_DESIGN.md, API_CONTRACTS.md, DECISIONS.md (ADR-001–088), DEVELOPMENT_PROGRESS.md, BENCHMARKS.md and CloudForge_7_Day_Development_Playbook.pdf before changing contracts. This handoff is a navigation aid; source and migrations are authoritative for exact implementation details. Never rewrite applied Flyway V1; add a new migration for command schema.
+
+Main Java package `com.cloudforge.controlplane`; paths under `control-plane/src/main/java/`, corresponding tests under `src/test/java/`. Shared enum `common/src/main/java/com/cloudforge/common/enums/NodeStatus.java`. Root `docker-compose.yml`, `.env.example`, `mvnw`, `mvnw.cmd`, `.github/workflows/ci.yml`. CI runs Ubuntu, Microsoft Java 21, PostgreSQL service, `./mvnw -B clean verify`, uploads Surefire reports. Feature branches + PR + green CI before merge. No CD/security workflows implemented yet.
+
+## 4. Configuration and operating commands
+
+Main configuration `control-plane/src/main/resources/application.yml`, test overrides `control-plane/src/test/resources/application-test.yml`. Spring config imports optional root `.env` as properties; run JAR from repository root. Java startup sets UTC default timezone to avoid PostgreSQL Asia/Calcutta issue; use UTC Instant and microsecond normalization for persisted event times. JPA ddl-auto validate, open-in-view false; Flyway enabled, clean disabled, public schema. Server loopback default 127.0.0.1:8080, actuator health only, graceful shutdown.
+
+Environment keys/defaults (verify actual config before modifying):
+
+| Key | Default |
+|---|---|
+| POSTGRES_HOST | 127.0.0.1 |
+| POSTGRES_PORT | 5433 |
+| POSTGRES_DB | cloudforge |
+| POSTGRES_USER | cloudforge |
+| POSTGRES_PASSWORD | local secret; no default |
+| CLOUDFORGE_SERVER_PORT | 8080 |
+| CLOUDFORGE_SERVER_ADDRESS | 127.0.0.1 |
+| CLOUDFORGE_HEARTBEAT_INTERVAL_SECONDS | 10 |
+| CLOUDFORGE_NODE_SUSPECT_TIMEOUT_SECONDS | 30 |
+| CLOUDFORGE_NODE_UNREACHABLE_TIMEOUT_SECONDS | 60 |
+| CLOUDFORGE_NODE_METRICS_SAMPLE_INTERVAL_SECONDS | 60 |
+| CLOUDFORGE_ENROLLMENT_DEFAULT_LIFETIME_MINUTES | 15 |
+| CLOUDFORGE_ENROLLMENT_MINIMUM_LIFETIME_MINUTES | 1 |
+| CLOUDFORGE_ENROLLMENT_MAXIMUM_LIFETIME_MINUTES | 60 |
+| CLOUDFORGE_CREDENTIAL_USAGE_UPDATE_INTERVAL_SECONDS | 60 |
+| CLOUDFORGE_HEALTH_MONITOR_ENABLED | true |
+| CLOUDFORGE_HEALTH_MONITOR_INTERVAL_MS | 5000 |
+| CLOUDFORGE_HEALTH_MONITOR_BATCH_SIZE | 100 |
+| CLOUDFORGE_HEALTH_MONITOR_MAX_BATCHES | 10 |
+| CLOUDFORGE_HEALTH_MONITOR_INITIAL_DELAY_MS | 5000 |
+| CLOUDFORGE_METRIC_RETENTION_ENABLED | true |
+| CLOUDFORGE_METRIC_RETENTION_DAYS | 7 |
+| CLOUDFORGE_METRIC_RETENTION_INTERVAL_MS | 3600000 |
+| CLOUDFORGE_METRIC_RETENTION_BATCH_SIZE | 1000 |
+| CLOUDFORGE_METRIC_RETENTION_MAX_BATCHES | 10 |
+| CLOUDFORGE_METRIC_RETENTION_INITIAL_DELAY_MS | 60000 |
+
+WSL:
+```bash
+cd /mnt/c/SEM-07/Cloud_Project
+docker compose up -d --wait postgres
+docker compose ps
+docker exec cloudforge-postgres pg_isready -U cloudforge -d cloudforge
+```
+Windows PowerShell, reload DB environment before builds (earlier authentication failure resolved by reloading):
+```powershell
+cd C:\SEM-07\Cloud_Project
+Get-Content .env | ForEach-Object {
+    if ($_ -match '^(POSTGRES_DB|POSTGRES_USER|POSTGRES_PASSWORD|POSTGRES_PORT|POSTGRES_HOST)=(.*)$') {
+        [System.Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+    }
+}
+if ([string]::IsNullOrWhiteSpace($env:POSTGRES_PASSWORD)) { throw 'Database password was not loaded.' }
+.\mvnw.cmd -B clean verify
+```
+Targeted tests: `.\mvnw.cmd -B -pl control-plane -am "-Dtest=ClassName" "-Dsurefire.failIfNoSpecifiedTests=false" test`. Test profile always targets cloudforge_test. Integration suites share DB and must not run in parallel. Guard DB name before any fixture deletion. If VS Code generates stale classes, save all and use clean test.
+
+Server (separate PowerShell, ensure DB environment loaded in that process):
+```powershell
+$env:POSTGRES_DB = 'cloudforge'
+java -jar control-plane/target/control-plane-0.1.0-SNAPSHOT.jar
+```
+Check `Invoke-RestMethod http://127.0.0.1:8080/api/v1/health` and `/actuator/health` (both UP). Stop with Ctrl+C. Keep real agent connectivity in mind: Windows loopback may not be reachable from WSL under all networking modes; verify network mode and safe local binding rather than exposing server publicly.
+
+Issue enrollment via a separate non-web operator process (capture output privately, never share raw token):
+```powershell
+$tokenOutput = @(& java -jar control-plane/target/control-plane-0.1.0-SNAPSHOT.jar --spring.main.web-application-type=none --cloudforge.operator.command=issue-enrollment-token --cloudforge.operator.lifetime-minutes=15 '--cloudforge.operator.description=Day 02 agent enrollment' 2>&1)
+if ($LASTEXITCODE -ne 0) { throw 'Enrollment token issuance failed' }
+$matchesFound = [regex]::Matches(($tokenOutput -join "`n"), '(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![A-Za-z0-9_-])')
+if ($matchesFound.Count -ne 1) { throw 'Unable to identify token uniquely' }
+$enrollmentToken = $matchesFound[0].Value
+```
+Do not print tokenOutput, enrollmentToken, credential, authorization headers, or secret-bearing response. CLI relies on trusted local OS/DB access, not admin HTTP authentication. Persist future agent credentials securely outside repository and protect file permissions.
+
+## 5. Existing HTTP contracts
+
+All timestamps UTC ISO-8601. JSON validation strict: reject unknown properties, duplicate keys, trailing tokens, quoted numeric coercion, floats as integers and nonfinite numbers. Existing DTOs in control-plane node/dto; inspect before extracting shared contracts. Errors safe structured JSON (timestamp, status, code, message, path); no-store for secret-bearing responses and errors. Do not introduce incompatible changes silently.
+
+### POST /api/v1/agents/register
+
+Body fields: enrollmentToken (write-only), nodeName (nonblank <=128), hostname (<=255), platform, architecture, agentVersion (<=50 each), optional osVersion (<=128), positive integer cpuCapacityMillicores, positive long memoryCapacityMib, optional positive long diskCapacityMib. Required strings reject NUL. Node name normalized; DB unique constraint authoritative.
+
+HTTP 201 response: nodeId UUID, nodeName, status REGISTERING, registrationEpoch 1, credential (raw opaque 43-character Base64URL), heartbeatIntervalSeconds 10, registeredAt. Token consumed atomically with node and initial credential creation; raw credential returned once. New node reconciliationRequired=true, lastHeartbeatSequence=0. Invalid/expired/reused/revoked enrollment token -> 401 INVALID_ENROLLMENT_TOKEN. Name conflict -> 409 NODE_NAME_CONFLICT. Invalid DTO -> 400 VALIDATION_FAILED; malformed JSON -> 400 INVALID_REQUEST.
+
+### POST /api/v1/agents/{nodeId}/heartbeat
+
+Exactly one Authorization header `Bearer <opaque credential>`. JSON body registrationEpoch positive long, sequence positive long, cpuUsagePercent finite 0..100, memoryUsedMib nonnegative long <= registered capacity, optional diskFreeMib nonnegative <= known capacity, runningWorkloads nonnegative int. Capacities fixed in v1. Epoch must match; sequence strictly increases, gaps allowed. Use server receipt time after locking/auth, never agent time for health.
+
+HTTP 200 response: nodeId, registrationEpoch, acceptedSequence, status, reconciliationRequired, heartbeatIntervalSeconds, serverTime. First valid heartbeat/recovery transitions to READY; DRAINING remains DRAINING. Invalid/missing/revoked credential or unknown node -> 401 AUTHENTICATION_FAILED; valid credential for wrong node or disabled/removed -> 403 ACCESS_DENIED; stale/duplicate sequence -> 409 STALE_HEARTBEAT; mismatched epoch -> 409 REGISTRATION_EPOCH_MISMATCH; invalid resources -> 400 VALIDATION_FAILED. Rejected heartbeat rolls back telemetry, lifecycle, metric and credential usage changes.
+
+### Other endpoints
+
+GET `/api/v1/health` custom liveness (service/status/version/timestamp), GET `/actuator/health` dependency health. No admin HTTP endpoints yet: `NodeQueryService` supports internal list/detail, default page 0 size 20 max 100, default excludes REMOVED, explicit status includes it; DTO schedulable is persisted-state only.
+
+Planned Day 02 commands: POST `/api/v1/agents/{nodeId}/commands/claim` and POST `/api/v1/agents/{nodeId}/commands/{commandId}/result`. Planned workload reports: `/workloads/status`, `/workloads/inventory` under same agent prefix. These do not exist yet. Define schemas before implementation.
+
+## 6. Database schema and repository interfaces
+
+Migration `control-plane/src/main/resources/db/migration/V1__create_core_schema.sql`, 632 lines as verified previously, 4 application tables, 53 columns, 37 constraints, 15 indexes. Applied unchanged to both DBs. Review actual SQL before adding V2.
+
+- `nodes`: UUID id, unique node_name (uq_nodes_node_name), hostname/platform/architecture/os_version/agent_version, cpu_capacity_millicores, memory_capacity_mib, optional disk_capacity_mib, latest cpu_usage_percent/memory_used_mib/disk_free_mib/running_workloads, status, registration_epoch, last_heartbeat_sequence, last_heartbeat_at, status_changed_at, last_inventory_at, reconciliation_required, created_at/updated_at/removed_at, optimistic version. Capacity and telemetry check constraints; removed_at iff REMOVED.
+- `node_metrics`: bigint identity id, node_id FK RESTRICT, registration_epoch, heartbeat_sequence, cpu_usage_percent, memory_used_mib/memory_capacity_mib, disk_free_mib/disk_capacity_mib, running_workloads, cpu_capacity_millicores, sampled_at/created_at; unique node/epoch/sequence. Indexes support latest sample and expiry.
+- `enrollment_tokens`: UUID id, unique lowercase hex64 token_hash, optional description, created_at/expires_at, consumed_at/revoked_at, unique consumed_by_node_id FK RESTRICT. Single-use and timestamp consistency constraints.
+- `node_credentials`: UUID id, node_id FK RESTRICT, unique lowercase hex64 credential_hash, created_at, revoked_at, revocation_reason, last_used_at. Partial unique active credential per node, timestamp/revocation constraints.
+
+Relevant repository contracts (inspect code for full signatures):
+- NodeRepository: findByNodeName, existsByNodeName, findByIdForUpdate, findAllByStatusAndReconciliationRequiredFalse, findHealthCheckCandidateIds(Instant suspectCutoff, Instant unreachableCutoff, UUID afterId, Pageable). Native keyset query includes REGISTERING/READY overdue suspect cutoff and SUSPECT overdue unreachable cutoff, COALESCE(last_heartbeat_at,created_at), ascending UUID.
+- NodeMetricRepository: findFirstByNode_IdOrderBySampledAtDescIdDesc, range and history queries, countBySampledAtBefore, deleteExpiredMetricsBatch(Instant cutoff,int batchSize). Native CTE selects oldest sampled_at then id, strict sampled_at < cutoff, bounded LIMIT, @Modifying.
+- EnrollmentTokenRepository: findByHashForUpdate, findByIdForUpdate, usable/expired/consumed queries.
+- NodeCredentialRepository: findActiveByCredentialHash (join fetch node), findActiveByNodeIdForUpdate, conditional updateLastUsedIfDue, credential history queries.
+
+## 7. Important Java components and transaction rules
+
+All names relative to control-plane base package unless noted.
+
+- `CloudForgeApplication`: configuration properties registered (SecurityProperties, NodeProperties, HealthMonitorProperties, MetricRetentionProperties), UTC startup. `config/TimeConfiguration` supplies Clock; use injected Clock for deterministic tests. `config/JsonConfiguration` and `config/json/StrictDoubleDeserializer` enforce strict JSON.
+- `security/SecretGenerator`: secure random 32 bytes, Base64URL unpadded 43 chars. `security/SecretHasher`: canonical format validation + SHA-256 lowercase hex64. No plaintext secrets in DB. DTO toString redacts raw secrets.
+- `auth/service/EnrollmentTokenService`: issueToken(String,Duration), lockUsableToken(String) MANDATORY, consumeLockedToken(EnrollmentToken,Node) MANDATORY, revokeToken(UUID). Lock token and validate expiry after lock; registration transaction atomic. Default lifetime 15 min, allowed 1–60 min. No public issuance endpoint.
+- `auth/service/NodeCredentialService`: issueInitialCredential(Node) MANDATORY, rotateCredential(UUID), revokeCredential(UUID,String). Node-first locking; flush revoked credential before replacement. Rotation does not change registration epoch. No recovery/reenrollment workflow yet.
+- `auth/service/NodeAuthenticationService.authenticate(UUID,String)` returns AuthenticatedNode snapshot (nodeId,credentialId,status,registrationEpoch); verifies canonical opaque credential, active state, ownership, node administrative status, throttled usage update (60s). No cache. `auth/web/BearerCredentialExtractor` validates exactly one header; use it for future authenticated agent routes.
+- `node/service/NodeRegistrationService.register(...)`: validated DTO, token lock first, name conflict check, flush new node, consume token, issue credential in one transaction. DB unique constraint handles races.
+- `node/service/NodeHeartbeatService.acceptHeartbeat(UUID,String,NodeHeartbeatRequest)`: validate, find node then EntityManager.refresh(PESSIMISTIC_WRITE), authenticate, obtain server time, detect pre-heartbeat unreachable timeout, update telemetry, apply lifecycle, sample metric if due, flush. Same transaction. Directly constructs stateless NodeHealthPolicy (DI consistency debt).
+- `node/controller/AgentController`: registration + heartbeat only. `exception/GlobalExceptionHandler` safe error mapping; avoid leaking secrets in logs or exception messages.
+- `node/entity/Node`: acceptHeartbeat(long epoch,long sequence,double cpu,long mem,Long disk,int workloads,Instant receivedAt); markReady/markSuspect/markUnreachable(Instant) return boolean changed, idempotent if already target, validate timestamp and allowed transitions; isAutomaticallyHealthManaged; isSchedulable (READY && !reconciliationRequired). Entity operations do not themselves enforce freshness beyond explicit timestamp checks.
+- `node/service/MetricSamplingPolicy`: first sample, new epoch, or >=60s since last sample; rejects inconsistent time. NodeMetric constructed from accepted node telemetry.
+- `node/service/NodeHealthPolicy`: evaluateTimeout(Node,Instant), requiresUnreachableTransition(Node,Instant), heartbeatAge(Node,Instant), isSchedulingEligible(Node,Instant). Pure policy; fail closed for missing heartbeat or invalid clock in eligibility check.
+- `node/service/NodeHealthService.evaluateNode(UUID)`: REQUIRES_NEW, node row lock + refresh, clock after lock, reevaluate, flush. Results NODE_NOT_FOUND, UNCHANGED, MARKED_SUSPECT, MARKED_UNREACHABLE.
+- `node/scheduler/NodeHealthMonitor`: runOnce synchronized, independent per-node transactions, fixed cutoff per scan, bounded batches, cursor persists in memory across capped executions, wraps at scan end, failure isolation. Default 100 x 10 candidates per cycle; five-second fixed delay.
+- `node/service/MetricRetentionService`: calculateCutoff(), deleteExpiredBatch(Instant) REQUIRES_NEW; validate cutoff no later than current configured boundary, normalize micros, bounded result count. `node/scheduler/MetricRetentionScheduler`: fixed cutoff per execution, stop after partial/empty/failed batch, preserve confirmed committed counts. Default 7 days, 1000 x 10 rows, hourly fixed delay, 60s initial delay.
+- `config/SchedulingConfiguration`: servlet mode only, named single-thread ThreadPoolTaskSchedulers `nodeHealthTaskScheduler` and `metricRetentionTaskScheduler`; independent enable flags, thread prefixes cloudforge-health- and cloudforge-retention-. Ordinary tests disable both, operator non-web mode excludes them. No cluster-wide lock; database contention still possible.
+
+### Lock ordering and lifecycle invariants
+
+For existing nodes, lock the node row first before credential/workload-related updates. Refresh after lock to avoid stale entity state/version conflicts. Avoid holding an outer node lock and invoking REQUIRES_NEW on the same row (self-blocking). Avoid network I/O while holding DB locks. Maintain atomicity and use idempotent transitions.
+
+REGISTERING -> READY on accepted heartbeat. REGISTERING/READY -> SUSPECT at >=30s; REGISTERING/READY/SUSPECT -> UNREACHABLE at >=60s; age since last accepted heartbeat or created_at if none. SUSPECT/UNREACHABLE -> READY on accepted heartbeat. DRAINING excluded from automatic transitions but may report telemetry; DISABLED/REMOVED reject authentication. Initial reconciliation=true; SUSPECT preserves it; UNREACHABLE sets true; recovery never clears it. Delayed monitor cannot bypass protection: heartbeat checks prior age >=60s. Only future inventory reconciliation may clear flag. Actual placement must check READY, !reconciliationRequired, valid heartbeat age < suspect timeout, capacity and reservations under lock. Do not mark node reconciled artificially in production to make scheduling work.
+
+## 8. Verification evidence and limitations
+
+- Local runtime registration and authenticated heartbeat success; 401 unauthorized and 409 duplicate tested previously. D1.11 real server automatically transitioned READY -> SUSPECT at 30.046730s and UNREACHABLE at 60.532613s after heartbeat, then READY on second heartbeat at 71.705084s, reconciliation still true. Second suspect at 30.460740s. Accelerated 1s monitor; single local experiment, not production latency guarantee.
+- Retention experiment: synthetic 9-day and 8-day metrics deleted, 6-day preserved, accelerated 5s cleanup; default retention unchanged. Runtime fixtures deleted (3 metrics, 1 credential, 1 token, 1 node), variables removed (not secure memory erasure). Both DBs clean. Dedicated scheduler thread names verified by configuration/executor tests; live log evidence not supplied.
+- Tests include real PostgreSQL locks, stale candidate refresh, lifecycle and batch rollback, trigger-induced deletion failure, retries and scheduler isolation. One lock-order test simulates monitor transition directly; bounded Future timeout is not proof of exact PostgreSQL wait location. Temporary trigger/function removed.
+- Preliminary regex secret scan 31 implementation files zero findings; ignored .env/JAR and no tracked sensitive-file candidates verified. Final 37-file staged scan output not supplied. No comprehensive security or dependency vulnerability audit. Do not claim production readiness.
+- Deferred: administrative access control/list/detail HTTP, real Agent, command engine, inventory reconciliation, capacity-aware workload placement, TLS outside isolated local environment, body/rate limits, explicit DB lock/statement timeouts, distributed scheduler coordination, retention scale tuning, non-superuser DB credentials, dependency scanning, JaCoCo, action pinning, source formatting and policy DI cleanup, Mockito future dynamic-agent warning. Retention deletes rows, not necessarily OS disk space. NodeHeartbeatService timestamp validation may change error precedence when multiple inputs are invalid; do not promise precedence for combined-invalid conditions without tests.
+
+## 9. Day 02 — scope from original playbook
+
+Goal: one real Java Agent registers, polls and completes a durable command; restart and stale-result tests pass. P0; planned 10–12 hours in playbook (planning estimate, not verified duration).
+
+1. Create Agent module: Java HTTP client, configuration, shared DTOs.
+2. Enroll Agent: persist credential securely outside Git; authenticate requests.
+3. Collect capacity from actual Linux runtime (CPU millicores, memory MiB; avoid double counting simulated nodes).
+4. Schedule heartbeats independently of command execution.
+5. Create command schema: durable commands, attempts, lease expiry, unique attempt identifiers; add Flyway V2 rather than edit V1.
+6. Define command state machine and terminal transitions.
+7. Persist pending commands transactionally.
+8. Claim atomically using row locking or conditional updates; prevent double claims.
+9. Execute harmless test command and report with attempt ID and lease token.
+10. Bound retries, expire leases, reject stale results, inspect uncertain outcomes before retrying.
+11. Test disconnection, restart, duplicate claims and expired leases.
+12. Run tests, document contracts/gaps, commit/CI and hand off.
+
+Approved planning context: command states PENDING, CLAIMED, SUCCEEDED, FAILED, RECONCILING, CANCELLED, EXPIRED. Exact transition table, SQL schema, command payload, attempt/lease contract and retry policy still need design approval. Use stable idempotency identifiers; do not claim exactly-once execution. Reject stale epoch/generation/sequence as applicable. Keep command execution separate from heartbeat so long commands do not cause false health failures. A harmless command is sufficient for Day 02; real Docker deployment belongs to Day 03. Do not expose unauthenticated administrative command creation; choose a trusted local operator mechanism or design admin access explicitly.
+
+## 10. Starting Day 02
+
+After handoff PR merges and CI succeeds, sync main (`git switch main`, `git pull --ff-only origin main`, `git fetch --prune origin`), verify clean working tree and record actual HEAD. Review playbook Day 02 page and this file, inspect existing source where exact contract matters. Verify DB healthy, environment and baseline tests as appropriate. Create short-lived feature branch only after design review. Start with D2.01 module/contract planning; do not assume command tables or Agent exist. Protect P0 and avoid hundreds of redundant tests; focus on new failure modes and regression. Teach Java concepts alongside exact PowerShell/WSL commands, file paths and focused tests. Wait for user verification at each small subproblem. Update docs and handoff after each day. Never retrieve laptop specifications from unrelated conversations.
+
+Suggested next chat title: `CloudForge | Day 02 | Node Agent and command engine`.
