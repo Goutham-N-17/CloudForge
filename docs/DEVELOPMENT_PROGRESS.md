@@ -1683,3 +1683,110 @@ Day 02 — Node Agent and Command Engine.
 The next milestone introduces the real Java Node Agent, secure enrollment, periodic heartbeat reporting, durable command persistence, atomic command claiming, lease management, bounded retries and stale-result rejection.
 
 Day 02 must preserve all established Day 01 security, transaction and lifecycle guarantees.
+# Day 02 - Node Agent and Command Engine
+
+## D2.01 - Architecture Review and Node Agent Foundation
+
+**Date:** December 2, 2026
+
+**Implementation status:** Implemented and locally verified.
+Git delivery and remote CI verification pending.
+
+**Branch:** feature/node-agent-foundation
+
+**Day 01 starting commit:**
+
+`a4adbd4681d0b6d7d34ade5994592cb1c134bd6f`
+
+### Completed implementation
+
+- Reviewed the Day 01 technical handoff and development playbook.
+- Verified the local and remote Git baseline.
+- Configured OpenJDK 21 inside Ubuntu 24.04 WSL2.
+- Initialized the node-agent Maven module.
+- Registered the module in the root Maven POM.
+- Implemented immutable Agent configuration.
+- Implemented Java HTTP client communication.
+- Implemented Jackson JSON configuration.
+- Implemented the application entry point.
+- Created focused automated tests.
+- Configured executable JAR packaging.
+- Verified real Linux Agent execution.
+
+### Production components
+
+1. NodeAgentApplication
+2. AgentConfig
+3. ControlPlaneClient
+4. AgentJson
+
+### Automated test evidence
+
+| Test suite | Tests | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|
+| AgentConfigTest | 14 | 0 | 0 | 0 |
+| AgentJsonTest | 5 | 0 | 0 | 0 |
+| ControlPlaneClientTest | 8 | 0 | 0 | 0 |
+| Total | 27 | 0 | 0 | 0 |
+
+- Targeted Maven test execution: 8.944 seconds.
+- All three Agent test suites passed.
+- Day 01 baseline: 1,444 passing tests across 78 suites.
+- Combined historical results: 1,471 passing tests across 81 suites.
+- Full combined regression remains pending.
+
+### Packaging verification
+
+- Maven Shade Plugin: 3.6.1.
+- Successful clean packaging execution: 5.411 seconds.
+- Executable JAR: 2,508,420 bytes.
+- Original thin JAR: 9,549 bytes.
+- Main-Class manifest verified.
+- Application and shared dependency classes verified.
+- Jackson runtime classes verified.
+- Zero org/junit entries in the executable artifact.
+
+### Runtime verification
+
+- Windows and Linux Java version: 21.0.13.1.
+- PostgreSQL container healthy.
+- Existing Flyway V1 migration preserved.
+- Control Plane custom health endpoint: UP.
+- Actuator dependency health: UP.
+- Node Agent executed successfully inside WSL.
+- Real HTTP health response processed successfully.
+- Agent exit code: 0.
+
+### Resolved development issues
+
+- Removed leading whitespace before the Node Agent POM
+  XML declaration.
+- Corrected missing or unsaved Java source files.
+- Overrode inherited Maven Shade transformer configuration.
+- Resolved Windows-to-WSL loopback connectivity failure
+  by running both applications inside WSL.
+
+### Source and database impact
+
+- Four new production Java files.
+- Three new automated test files.
+- One new module POM.
+- One modified parent POM.
+- No Control Plane source modifications.
+- No database schema modifications.
+- Generated JAR artifacts and .env remain ignored by Git.
+
+### Known limitations
+
+- Agent startup is currently a one-shot health probe.
+- Enrollment and credential persistence are pending.
+- Actual Linux resource collection is pending.
+- Periodic heartbeats and command execution are pending.
+- Production TLS enforcement is pending.
+- Shaded module descriptors and third-party license
+  and notice metadata require distribution review.
+- Full combined regression and remote CI are pending.
+
+### Next milestone
+
+D2.02 - Secure Agent Enrollment and Credential Persistence.

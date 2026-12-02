@@ -1190,3 +1190,85 @@ Dedicated scheduler threads prevent direct executor-level contention between the
 - Time-aware scheduling eligibility is implemented but not yet connected to workload placement.
 - Inventory reconciliation and administrative node-management workflows remain deferred.
 - The heartbeat service constructs the stateless health policy directly; dependency injection consistency may be improved during later refactoring.
+## Day 02 - Node Agent Foundation
+
+The Node Agent is an independent Java 21 application
+within the CloudForge Maven multi-module repository.
+
+### Module boundaries
+
+- common: shared CloudForge types and contracts.
+- control-plane: central management and persistence.
+- node-agent: Linux node communication and execution.
+
+The Node Agent depends on the common module but does
+not depend on the control-plane module.
+
+The Agent does not directly access PostgreSQL and
+does not host an embedded HTTP server.
+
+### Foundation components
+
+- NodeAgentApplication: application entry point and startup.
+- AgentConfig: immutable environment-based configuration.
+- ControlPlaneClient: Java HTTP communication.
+- AgentJson: Jackson serialization configuration.
+
+The Agent reuses its HTTP client, disables redirects
+and applies connection and request timeouts.
+
+Default configuration:
+
+- Control Plane URL: http://127.0.0.1:8080
+- Connection timeout: five seconds.
+- Request timeout: ten seconds.
+
+The existing registration and heartbeat server DTOs
+remain unchanged. Compatible client-side DTOs will
+be introduced alongside their respective features.
+
+### Local runtime architecture
+
+Windows provides the development environment through
+VS Code, Git, Java 21 and the Maven Wrapper.
+
+The Control Plane and Node Agent execute as separate
+Java processes inside Ubuntu 24.04 WSL2.
+
+PostgreSQL remains hosted in the existing Docker
+container with its loopback-bound published port.
+
+Runtime communication:
+
+- Node Agent to Control Plane: 127.0.0.1:8080.
+- Control Plane to PostgreSQL: 127.0.0.1:5433.
+
+WSL NAT separates the Windows and Linux loopback
+interfaces. Running both applications inside WSL
+avoids unnecessary firewall and networking changes.
+
+### Application packaging
+
+The Node Agent is packaged as a standalone executable
+JAR using Maven Shade Plugin 3.6.1.
+
+Inherited transformer configuration is explicitly
+overridden to avoid Spring Boot parent conflicts.
+
+Runtime dependencies are bundled into the artifact.
+JUnit remains excluded from production packaging.
+
+### Current implementation boundary
+
+The Agent currently performs a one-shot health check
+against GET /api/v1/health.
+
+Successful initialization returns process exit code 0.
+Configuration or connectivity failures return code 1.
+
+Secure enrollment, persistent credentials, resource
+collection, periodic heartbeats and durable command
+execution are not implemented at this checkpoint.
+
+HTTP is used only for isolated local development.
+Production transport security remains deferred.

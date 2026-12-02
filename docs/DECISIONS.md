@@ -1732,3 +1732,102 @@ Keep automatic maintenance coordination local to each control plane process for 
 Distributed scheduler ownership, explicit database lock timeouts, advanced retention optimization and production maintenance observability are deferred.
 
 **Rationale:** Deliver the core PaaS control plane before introducing multi-instance coordination complexity.
+## ADR-089 - Independent Plain Java Node Agent
+
+**Status:** Accepted
+
+Implement the Node Agent as a separate Java 21
+application in the node-agent Maven module.
+
+Depend on common but not on control-plane.
+
+Do not introduce Spring Boot web infrastructure,
+JPA or direct database access into the Agent.
+
+**Rationale:** Preserve distributed component boundaries
+and minimize runtime dependencies.
+
+## ADR-090 - Immutable Agent Configuration
+
+**Status:** Accepted
+
+Represent Agent configuration using an immutable
+Java record with constructor validation.
+
+Read environment-based settings through a testable
+configuration factory.
+
+**Rationale:** Provide predictable configuration and
+deterministic unit testing without framework overhead.
+
+## ADR-091 - Agent HTTP and JSON Communication
+
+**Status:** Accepted
+
+Use the built-in Java HTTP client and Jackson.
+
+Reuse the HTTP client, disable redirects and enforce
+positive connection and request timeouts.
+
+Enable duplicate JSON key and trailing token rejection,
+typed unknown-property rejection and ISO-8601 time
+serialization.
+
+Avoid logging raw HTTP response bodies.
+
+**Rationale:** Establish a lightweight and testable
+communication foundation for authenticated Agent APIs.
+
+## ADR-092 - Preserve Control Plane DTO Contracts
+
+**Status:** Accepted
+
+Keep existing registration and heartbeat server
+DTOs and validation components unchanged.
+
+Introduce compatible client-side wire DTOs where
+server-specific annotations prevent direct reuse.
+
+Continue sharing appropriate types through common.
+
+**Rationale:** Preserve verified Day 01 behavior and
+avoid unnecessary coupling between distributed modules.
+
+## ADR-093 - Standalone Executable Agent Artifact
+
+**Status:** Accepted
+
+Package the Agent using Maven Shade Plugin 3.6.1.
+
+Bundle required runtime dependencies, merge service
+provider declarations and configure the Main-Class
+manifest entry.
+
+Override inherited transformer configuration to
+prevent Spring Boot parent configuration conflicts.
+
+Exclude test dependencies from the runtime artifact.
+
+**Trade-off:** Shaded module descriptors and overlapping
+license and notice metadata require review before
+distributing a release.
+
+## ADR-094 - WSL-Local Runtime Deployment
+
+**Status:** Accepted
+
+Run the Control Plane and Node Agent as separate
+Java processes inside the same WSL distribution
+for the local development environment.
+
+Keep PostgreSQL inside the existing Docker container.
+
+Retain loopback-bound application and database ports.
+
+**Rationale:** WSL NAT networking separates Windows
+and Linux loopback interfaces. A shared Linux runtime
+avoids unnecessary firewall changes, public bindings
+and WSL networking reconfiguration.
+
+**Trade-off:** This local deployment does not establish
+multi-host networking or production TLS readiness.
