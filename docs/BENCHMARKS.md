@@ -1252,3 +1252,115 @@ Heartbeat separation is not HTTP response latency.
 
 No production throughput or scalability benchmarks
 have been established.
+
+## D1.11 — Lifecycle and Health Management Verification
+
+**Verification date:** December 2, 2026
+
+**Build completion:** 14:06:40 IST
+
+**Build command:** `.\mvnw.cmd -B clean verify`
+
+**Branch:** `feature/node-lifecycle-health`
+
+### Automated verification
+
+| Metric | Result |
+|---|---:|
+| Test suites | 78 |
+| Tests executed | 1,444 |
+| Tests passed | 1,444 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Aggregate Surefire test duration | 51.101 seconds |
+| Complete Maven build duration | Approximately 65 seconds |
+| New tests since D1.10 | 206 |
+| Production Java files | 54 |
+| Test Java files | 78 |
+| Test pass rate | 100% |
+
+### Build artifact
+
+Artifact: `control-plane-0.1.0-SNAPSHOT.jar`
+
+Size: 57,672,514 bytes
+
+SHA-256:
+
+`44EA3C41A475BF265E4846E865EB4EF5D66E47AAD8D0988759B1951398D156D0`
+
+### Live node lifecycle experiment
+
+Test node: runtime-lifecycle-worker-01
+
+Monitoring delay: 1 second using a temporary runtime override.
+
+Heartbeat interval: 10 seconds.
+
+Suspect timeout: 30 seconds.
+
+Unreachable timeout: 60 seconds.
+
+| Observation | UTC timestamp |
+|---|---|
+| Node registration | 08:44:28.225409 |
+| First accepted heartbeat | 08:44:44.113539 |
+| SUSPECT transition | 08:45:14.160269 |
+| UNREACHABLE transition | 08:45:44.646152 |
+| Second accepted heartbeat and recovery | 08:45:55.818623 |
+| Second SUSPECT transition | 08:46:26.279363 |
+
+| Measurement | Observed result |
+|---|---:|
+| Initial suspect detection | 30.046730 seconds |
+| Initial suspect detection beyond threshold | 46.730 milliseconds |
+| Unreachable detection since heartbeat | 60.532613 seconds |
+| Unreachable detection beyond threshold | 532.613 milliseconds |
+| Interval between accepted heartbeats | 71.705084 seconds |
+| Second suspect detection | 30.460740 seconds |
+
+Heartbeat recovery restored READY status while preserving the reconciliation requirement.
+
+These measurements represent one local functional experiment using accelerated monitoring configuration. They are not production latency guarantees or load-test results.
+
+### Live historical metric retention experiment
+
+Retention period: seven days.
+
+Cleanup delay: five seconds using a temporary runtime override.
+
+Three synthetic historical records were inserted.
+
+| Fixture | Age | Result |
+|---|---:|---|
+| 900001 | 9 days | Deleted |
+| 900002 | 8 days | Deleted |
+| 900003 | 6 days | Preserved |
+
+Automatic deletion and recent metric preservation were verified through PostgreSQL observations.
+
+Dedicated scheduler thread assignments were verified by automated configuration and executor-isolation tests. Live thread-name log evidence was not captured in the supplied verification output.
+
+### Database integrity
+
+Both cloudforge and cloudforge_test databases contained zero application records after cleanup.
+
+Both databases reported:
+
+- Flyway migration version: 1
+- Migration checksum: -1550451169
+- Migration success: true
+- Idle transactions: 0
+
+### Preliminary security checks
+
+31 changed or newly created implementation files were scanned before documentation updates.
+
+No potential secret findings were reported by the configured regular-expression scan.
+
+No tracked sensitive-file candidates were reported.
+
+The local .env and generated executable JAR were confirmed as ignored by Git.
+
+These checks do not constitute comprehensive secret detection, dependency vulnerability scanning or a security audit.

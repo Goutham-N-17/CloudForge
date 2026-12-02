@@ -1634,3 +1634,101 @@ unchanged.
 
 Direct database deletion is not the production
 node removal mechanism.
+
+## ADR-080 — Automatic Node Lifecycle Management
+
+**Status:** Accepted
+
+Use explicit entity lifecycle operations and a separate health evaluation policy.
+
+Apply inclusive 30-second suspect and 60-second unreachable timeout boundaries.
+
+Administrative lifecycle states are excluded from automatic transitions.
+
+**Rationale:** Centralize lifecycle invariants and provide deterministic health evaluation.
+
+## ADR-081 — Reconciliation Protection During Recovery
+
+**Status:** Accepted
+
+An unreachable transition establishes a workload inventory reconciliation requirement.
+
+Heartbeat recovery preserves this requirement, including recovery when the background monitor has not yet detected the timeout.
+
+**Rationale:** Communication recovery does not prove that the node's workload inventory is consistent.
+
+## ADR-082 — Bounded Health Candidate Discovery
+
+**Status:** Accepted
+
+Use UUID keyset pagination and bounded candidate batches.
+
+Preserve the cursor across batch-limited executions and reset it after completing the scan.
+
+**Rationale:** Avoid offset-related candidate skipping and reduce starvation during sustained monitoring backlogs.
+
+## ADR-083 — Transactional Node Health Evaluation
+
+**Status:** Accepted
+
+Evaluate each candidate in an independent transaction.
+
+Acquire a pessimistic node row lock, refresh persisted entity state and reevaluate timeout conditions before applying transitions.
+
+**Rationale:** Prevent stale candidate discovery from overwriting recently accepted heartbeat information.
+
+## ADR-084 — Time-Aware Scheduling Eligibility
+
+**Status:** Accepted
+
+Require READY status, completed reconciliation, a valid accepted heartbeat and heartbeat freshness below the suspect timeout.
+
+Invalid timestamp information fails closed.
+
+**Rationale:** Background health monitoring may be delayed and must not be the sole scheduling safety mechanism.
+
+## ADR-085 — Bounded Historical Metric Retention
+
+**Status:** Accepted
+
+Retain historical metrics for seven days by default.
+
+Delete only metrics strictly older than a fixed execution cutoff.
+
+Use independent deletion transactions with configurable batch and execution limits.
+
+Stop the current cleanup execution after a failed batch.
+
+**Rationale:** Bound database maintenance work while preserving committed progress and preventing deletion of recent metrics.
+
+## ADR-086 — Dedicated Background Scheduler Isolation
+
+**Status:** Accepted
+
+Use independent single-threaded schedulers for health monitoring and metric retention.
+
+Disable scheduled jobs independently and exclude dedicated schedulers from non-web execution.
+
+**Rationale:** Prevent lengthy metric retention operations from directly occupying the health monitoring executor.
+
+**Trade-off:** Additional threads are required, and database contention remains possible.
+
+## ADR-087 — Deterministic Lifecycle and Retention Verification
+
+**Status:** Accepted
+
+Use controlled clocks, bounded concurrency coordination, PostgreSQL integration tests and temporary test-only failure triggers.
+
+Run database integration suites sequentially against the dedicated cloudforge_test database.
+
+**Rationale:** Verify lifecycle boundaries, transactional rollback and concurrency behavior without relying exclusively on wall-clock timing.
+
+## ADR-088 — Deferred Distributed Maintenance Coordination
+
+**Status:** Accepted
+
+Keep automatic maintenance coordination local to each control plane process for the current development scope.
+
+Distributed scheduler ownership, explicit database lock timeouts, advanced retention optimization and production maintenance observability are deferred.
+
+**Rationale:** Deliver the core PaaS control plane before introducing multi-instance coordination complexity.

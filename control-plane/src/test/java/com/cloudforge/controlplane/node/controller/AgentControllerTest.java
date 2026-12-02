@@ -281,7 +281,7 @@ class AgentControllerTest {
                         NODE_ID,
                         1L,
                         1L,
-                        NodeStatus.REGISTERING,
+                        NodeStatus.READY,
                         true,
                         10,
                         NOW
@@ -301,7 +301,7 @@ class AgentControllerTest {
                 .andExpect(jsonPath("$.acceptedSequence")
                         .value(1))
                 .andExpect(jsonPath("$.status")
-                        .value("REGISTERING"))
+                        .value("READY"))
                 .andExpect(jsonPath("$.reconciliationRequired")
                         .value(true))
                 .andExpect(jsonPath("$.heartbeatIntervalSeconds")

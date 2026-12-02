@@ -14,3 +14,11 @@ spring:
   flyway:
     enabled: true
     clean-disabled: true
+
+cloudforge:
+  node:
+    health-monitor:
+      enabled: false
+
+  metric-retention:
+    enabled: false

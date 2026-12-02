@@ -265,7 +265,7 @@ class NodeHeartbeatServiceTest {
         assertEquals(1L, response.acceptedSequence());
 
         assertEquals(
-                NodeStatus.REGISTERING,
+                NodeStatus.READY,
                 response.status()
         );
 

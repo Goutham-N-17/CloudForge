@@ -1076,3 +1076,117 @@ The Java node agent remains assigned to Day 2.
 External deployment requires HTTPS, stronger
 administrative access controls and additional
 operational security measures.
+
+## Node Lifecycle and Automatic Health Management — D1.11
+
+### Lifecycle states
+
+CloudForge supports the following node lifecycle states:
+
+| State | Description |
+|---|---|
+| REGISTERING | Node registered but has not yet established healthy communication |
+| READY | Node has accepted a valid heartbeat and is considered operational |
+| SUSPECT | Heartbeat age has reached the suspect timeout |
+| UNREACHABLE | Heartbeat age has reached the unreachable timeout |
+| DRAINING | Administrative state reserved for controlled workload evacuation |
+| DISABLED | Administrative state that prevents node authentication and heartbeat acceptance |
+| REMOVED | Terminal administrative state representing a removed node |
+
+Administrative state-management workflows are reserved for later implementation.
+
+### Automatic lifecycle transitions
+
+- REGISTERING to READY after the first accepted heartbeat.
+- REGISTERING or READY to SUSPECT after 30 seconds without communication.
+- REGISTERING, READY or SUSPECT to UNREACHABLE after 60 seconds without communication.
+- SUSPECT or UNREACHABLE to READY after an accepted heartbeat.
+- DRAINING, DISABLED and REMOVED are excluded from automatic health transitions.
+
+For nodes without an accepted heartbeat, the registration creation timestamp is used as the initial timeout reference.
+
+Timeout boundaries are inclusive.
+
+### Reconciliation protection
+
+Newly registered nodes require workload inventory reconciliation.
+
+A SUSPECT transition preserves the existing reconciliation requirement. An UNREACHABLE transition establishes a reconciliation requirement.
+
+Heartbeat recovery does not clear this requirement.
+
+Heartbeat processing also detects an exceeded unreachable timeout independently of the background monitor. This prevents delayed monitoring from bypassing reconciliation protection.
+
+Only the future workload inventory reconciliation workflow may clear the requirement.
+
+### Scheduling eligibility
+
+Persisted-state scheduling eligibility requires READY status and reconciliationRequired=false.
+
+Time-aware scheduling eligibility additionally requires an accepted heartbeat, consistent timestamps and a heartbeat age below the suspect timeout.
+
+The future workload scheduler must reevaluate eligibility while holding the node lock before committing workload placement.
+
+### Health monitoring components
+
+- NodeHealthPolicy: pure lifecycle evaluation and time-aware scheduling eligibility.
+- NodeHealthService: transactional node evaluation and lifecycle persistence.
+- NodeHealthMonitor: scheduled candidate discovery and bounded batch coordination.
+- NodeRepository: native PostgreSQL candidate discovery with UUID keyset pagination.
+
+The default monitoring delay is five seconds. Each execution processes up to ten batches of 100 candidate nodes.
+
+The pagination cursor is retained across batch-limited executions to reduce candidate starvation. It resets when the candidate scan is completed.
+
+Each node evaluation executes in an independent transaction using pessimistic row locking and refreshed entity state.
+
+Heartbeat processing and health evaluation serialize modifications through the same node row.
+
+### Historical metric retention
+
+Historical node metrics are sampled at a default interval of 60 seconds.
+
+MetricRetentionService validates retention boundaries and executes independent deletion transactions.
+
+MetricRetentionScheduler coordinates bounded cleanup executions.
+
+Default configuration:
+
+- Retention period: seven days.
+- Cleanup delay: one hour.
+- Initial cleanup delay: 60 seconds.
+- Deletion batch size: 1,000 rows.
+- Maximum batches per execution: ten.
+
+Only metrics strictly older than the retention cutoff are deleted.
+
+Deletion proceeds in ascending sampled timestamp and metric ID order.
+
+Previously committed batches remain committed if a later batch fails.
+
+Current telemetry in the nodes table is independent of historical retention.
+
+### Scheduler isolation
+
+Node health monitoring and metric retention use separate Spring-managed, single-threaded task schedulers.
+
+Thread name prefixes:
+
+- cloudforge-health-
+- cloudforge-retention-
+
+Both scheduled jobs have independent configuration flags.
+
+Ordinary test contexts disable both jobs. Non-web operator CLI execution does not initialize the dedicated schedulers.
+
+Dedicated scheduler threads prevent direct executor-level contention between the two jobs, but database and system resources remain shared.
+
+### Current limitations
+
+- No distributed scheduler coordination across multiple control plane instances.
+- Database lock acquisition and total monitoring execution duration are not explicitly bounded.
+- Retention capacity requires tuning as node count increases.
+- PostgreSQL row deletion does not guarantee immediate operating-system disk-space reclamation.
+- Time-aware scheduling eligibility is implemented but not yet connected to workload placement.
+- Inventory reconciliation and administrative node-management workflows remain deferred.
+- The heartbeat service constructs the stateless health policy directly; dependency injection consistency may be improved during later refactoring.

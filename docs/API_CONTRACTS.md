@@ -934,3 +934,67 @@ Successful heartbeat responses use
 Cache-Control: no-store.
 
 Administrative query endpoints remain unexposed.
+
+## D1.11 — Node Lifecycle Contract Updates
+
+### POST /api/v1/agents/register
+
+Successful registration continues to return HTTP 201 Created.
+
+Initial node status remains REGISTERING.
+
+The initial registration epoch is 1, and workload inventory reconciliation is required.
+
+### POST /api/v1/agents/{nodeId}/heartbeat
+
+The request schema and bearer credential authentication contract remain unchanged.
+
+Successful heartbeat processing returns HTTP 200 OK.
+
+Example response:
+
+```json
+{
+  "nodeId": "a8f6824d-0e3e-4b24-a382-6df755a67de5",
+  "registrationEpoch": 1,
+  "acceptedSequence": 1,
+  "status": "READY",
+  "reconciliationRequired": true,
+  "heartbeatIntervalSeconds": 10,
+  "serverTime": "2026-12-02T08:44:44.113539Z"
+}
+```
+
+### Updated response semantics
+
+An accepted heartbeat transitions REGISTERING, SUSPECT or UNREACHABLE nodes to READY.
+
+READY nodes remain READY.
+
+DRAINING nodes may continue reporting telemetry but retain their administrative lifecycle state.
+
+DISABLED and REMOVED nodes cannot accept authenticated heartbeats.
+
+A successful heartbeat does not establish workload inventory reconciliation.
+
+Recovery following an unreachable timeout requires reconciliation before workload placement.
+
+Existing epoch, sequence, credential and resource validation requirements remain applicable.
+
+Rejected heartbeat requests do not commit lifecycle or telemetry changes.
+
+### Internal node query semantics
+
+The existing NodeQueryResponse schedulable property represents persisted-state eligibility:
+
+READY status and reconciliationRequired=false.
+
+The time-aware NodeHealthPolicy provides an additional heartbeat freshness check for future scheduling decisions.
+
+The administrative node-list and node-detail HTTP endpoints remain deferred until administrative access control is implemented.
+
+### Background operations
+
+Automatic node health monitoring and historical metric retention are internal scheduled operations.
+
+No additional public HTTP endpoints are introduced by D1.11.

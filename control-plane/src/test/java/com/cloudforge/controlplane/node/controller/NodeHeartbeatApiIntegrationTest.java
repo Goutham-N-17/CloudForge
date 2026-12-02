@@ -454,7 +454,7 @@ class NodeHeartbeatApiIntegrationTest {
                 .andExpect(jsonPath("$.registrationEpoch")
                         .value(1))
                 .andExpect(jsonPath("$.status")
-                        .value("REGISTERING"))
+                        .value("READY"))
                 .andExpect(jsonPath("$.reconciliationRequired")
                         .value(true))
                 .andExpect(jsonPath("$.heartbeatIntervalSeconds")
