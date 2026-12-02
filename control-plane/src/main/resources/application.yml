@@ -70,6 +70,7 @@ cloudforge:
     heartbeat-interval-seconds: ${CLOUDFORGE_HEARTBEAT_INTERVAL_SECONDS:10}
     suspect-timeout-seconds: ${CLOUDFORGE_NODE_SUSPECT_TIMEOUT_SECONDS:30}
     unreachable-timeout-seconds: ${CLOUDFORGE_NODE_UNREACHABLE_TIMEOUT_SECONDS:60}
+    metrics-sample-interval-seconds: ${CLOUDFORGE_NODE_METRICS_SAMPLE_INTERVAL_SECONDS:60}
 
   security:
     enrollment:

@@ -577,3 +577,502 @@ outside MVC require separate integration where applicable.
 
 Safe HTTP responses do not guarantee sanitization of logs
 generated independently by database or framework components.
+
+
+## Node API Boundary Architecture
+
+Implemented during D1.10.2.
+
+### Data flow
+
+Node Agent
+    -> JSON deserialization
+    -> Request DTO
+    -> Bean Validation
+    -> Controller (pending)
+    -> Transactional business service (pending)
+    -> Security and persistence layers
+    -> Response DTO
+    -> JSON serialization
+
+### Implemented DTOs
+
+- NodeRegistrationRequest
+- NodeRegistrationResponse
+- NodeHeartbeatRequest
+- NodeHeartbeatResponse
+- NodeQueryResponse
+- NodePageResponse
+
+### JSON infrastructure
+
+JsonConfiguration customizes the existing Spring Boot
+Jackson mapper.
+
+StrictDoubleDeserializer enforces finite numeric JSON
+values for heartbeat CPU utilization.
+
+### Validation responsibilities
+
+1. Jackson validates JSON structure and value types.
+2. Bean Validation validates request field constraints.
+3. Business services validate credentials, node identity,
+   registered capacities and heartbeat ordering.
+4. PostgreSQL enforces persistence integrity.
+
+### Security boundary
+
+Secret-bearing DTOs redact their string representations.
+
+Enrollment token serialization is disabled.
+
+Registration response credentials are deliberately
+serialized for delivery to the registered agent.
+
+JPA entities are not used as public API responses.
+
+Administrative node query endpoints remain protected
+by design and will not be exposed prematurely.
+
+### Persistence compatibility
+
+The DTO implementation requires no database schema
+changes.
+
+Flyway migration version 1 remains unchanged.
+
+
+## Transactional Node Registration Architecture
+
+Implemented: 2026-12-01
+
+### Components
+
+- NodeRegistrationService
+- NodeRegistrationException
+- NodeProperties
+
+### Registration workflow
+
+1. Validate registration request.
+2. Lock and authenticate enrollment token.
+3. Normalize node name.
+4. Check preliminary name availability.
+5. Construct node with server-controlled timestamp.
+6. Persist and flush node.
+7. Consume enrollment token.
+8. Issue initial node credential.
+9. Construct registration response.
+10. Commit transaction before returning to a
+    nontransactional caller.
+
+### Transaction management
+
+The registration service owns the transaction boundary.
+
+Existing enrollment and credential services participate
+in the same transaction.
+
+Database flushing does not commit the transaction.
+
+Any registration failure must roll back all incomplete
+registration writes.
+
+### Concurrency control
+
+Enrollment token access uses pessimistic locking.
+
+Node name uniqueness is enforced by PostgreSQL.
+
+Concurrent conflicting registrations cannot both
+successfully persist the same node name.
+
+Failed duplicate-name registrations preserve their
+unused enrollment tokens.
+
+### Test verification
+
+Transaction atomicity, concurrent token consumption
+and actual database uniqueness contention were verified
+against PostgreSQL 17.12.
+
+No production schema changes were required.
+
+### Remaining integration
+
+HTTP controllers, bearer credential extraction,
+heartbeat processing and administrative node queries
+remain pending.
+
+
+## Node Bearer Authentication Boundary
+
+Implemented: 2026-12-01
+
+### Component
+
+auth/web/BearerCredentialExtractor.java
+
+### Authentication flow
+
+Incoming HTTP request
+    -> BearerCredentialExtractor
+    -> Canonical credential validation
+    -> Transactional heartbeat service (pending)
+    -> NodeAuthenticationService
+    -> Authenticated node operation (pending)
+
+### Responsibilities
+
+BearerCredentialExtractor validates HTTP header
+structure and returns the raw credential.
+
+SecretHasher validates canonical credential encoding.
+
+NodeAuthenticationService verifies the stored credential
+hash, ownership and node eligibility.
+
+GlobalExceptionHandler maps authentication exceptions
+to safe HTTP error responses.
+
+### Implementation properties
+
+- Stateless Spring component.
+- Constructor dependency injection.
+- No database access during extraction.
+- No additional Maven dependencies.
+- No database schema changes.
+
+### Testing
+
+72 tests using MockHttpServletRequest passed.
+
+Actual network-level HTTP behavior remains subject
+to controller and server integration testing.
+
+
+## Heartbeat Domain and Persistence Architecture
+
+Implemented: 2026-12-01
+
+### Components
+
+- Node.acceptHeartbeat()
+- Node.isSchedulable()
+- NodeHeartbeatException
+
+### Domain operation workflow
+
+1. Validate node eligibility.
+2. Validate registration epoch and sequence.
+3. Validate resource utilization.
+4. Validate server timestamp.
+5. Mutate latest resource utilization.
+6. Update heartbeat sequence and timestamps.
+
+All validations precede entity mutation.
+
+### Persistence behavior
+
+Managed entity mutations are automatically
+persisted through Hibernate dirty checking.
+
+The existing JPA optimistic version tracks
+committed entity updates.
+
+Transaction rollback restores the previous
+database state even after explicit flushing.
+
+### Scheduling eligibility
+
+A node must be READY and must not require
+workload reconciliation before scheduling.
+
+Heartbeat processing does not automatically
+make a node schedulable.
+
+### Responsibility separation
+
+Node entity:
+
+- Domain validation.
+- Latest heartbeat state.
+- Scheduling eligibility.
+
+Authenticated heartbeat service (pending):
+
+- Transaction ownership.
+- Node-level pessimistic locking.
+- Credential authentication.
+- Historical metric sampling.
+- Response construction.
+
+Node lifecycle management (D1.11):
+
+- Heartbeat timeout detection.
+- Lifecycle transitions.
+- Recovery and reconciliation safeguards.
+
+No database schema changes were required.
+
+
+## Authenticated Heartbeat Service Architecture
+
+Implemented: 2026-12-01.
+
+### Components
+
+- NodeHeartbeatService
+- MetricSamplingPolicy
+- NodeProperties
+- NodeAuthenticationService
+- NodeRepository
+- NodeMetricRepository
+- Node.acceptHeartbeat()
+
+### Transaction workflow
+
+1. Validate heartbeat request.
+2. Load and pessimistically lock the node.
+3. Authenticate node credentials.
+4. Obtain server-generated UTC timestamp.
+5. Validate and mutate the node entity.
+6. Retrieve the latest historical metric.
+7. Evaluate metric sampling eligibility.
+8. Insert a historical metric when due.
+9. Flush managed entity changes.
+10. Construct the heartbeat response.
+11. Commit the transaction.
+
+The service uses Hibernate dirty checking for
+latest node state persistence.
+
+### Concurrency guarantees tested
+
+- Duplicate heartbeat rejection.
+- Highest sequence preservation.
+- Independent node processing.
+- Single metric sampling at a shared boundary.
+- Serialized credential rotation.
+- Serialized credential revocation.
+
+### Transaction guarantees tested
+
+- Rejected heartbeat rollback.
+- Credential usage update rollback.
+- Metric insertion failure rollback.
+- Node update failure rollback.
+- Outer transaction rollback.
+- Retry after database failure.
+
+### Responsibility boundaries
+
+Heartbeat processing does not modify node lifecycle
+status or complete workload reconciliation.
+
+Lifecycle management remains assigned to D1.11.
+
+Metric retention and cleanup remain pending.
+
+No new production dependencies or database
+migrations were required.
+
+
+## Agent REST and Internal Query Architecture
+
+Implemented: 2026-12-01.
+
+### Agent HTTP processing
+
+AgentController delegates registration requests
+to NodeRegistrationService.
+
+Heartbeat requests pass through
+BearerCredentialExtractor before delegation
+to NodeHeartbeatService.
+
+Spring MVC performs request deserialization and
+validation using the existing strict JSON
+configuration.
+
+GlobalExceptionHandler translates domain
+exceptions into sanitized HTTP responses.
+
+Controllers do not directly access repositories
+or manage business transactions.
+
+### Internal node query processing
+
+NodeQueryService uses NodeRepository through
+read-only transactional service methods.
+
+NodeQueryResponse represents individual nodes.
+
+NodePageResponse represents paginated results.
+
+Credentials, credential hashes and persistence
+version fields are excluded from response DTOs.
+
+Scheduling eligibility requires READY status
+and completed reconciliation.
+
+### Pagination
+
+Offset-based pagination is used for v1.
+
+Ordering is deterministic for a fixed dataset.
+
+Concurrent changes can affect results between
+different page requests.
+
+Cursor-based pagination may be considered later.
+
+### Security boundaries
+
+Administrative query endpoints are not exposed.
+
+Enrollment token issuance remains an internal
+service operation.
+
+External deployments require HTTPS and suitable
+administrative access controls.
+
+### Verification
+
+- 22 query service unit tests.
+- 38 AgentController HTTP tests.
+- 22 PostgreSQL query integration tests.
+- 1136 full regression tests.
+
+No production dependency or database migration
+changes were required.
+
+
+## Agent API Integration and Transaction Verification
+
+Implemented and verified: 2026-12-02.
+
+### Integration boundaries
+
+The full Spring application context is used
+to verify the following processing chain:
+
+Spring MVC
+    -> AgentController
+    -> Authentication and validation
+    -> Transactional business services
+    -> JPA and Hibernate
+    -> PostgreSQL
+
+Independent JDBC assertions inspect committed
+database state after requests complete.
+
+MockMvc does not open a real network socket.
+
+### Concurrency guarantees
+
+Node-level pessimistic locking serializes
+conflicting heartbeat and credential operations.
+
+Enrollment token locking prevents concurrent
+consumption of the same token.
+
+Database uniqueness constraints remain the
+authoritative protection against duplicate
+node names.
+
+Deterministic lock contention tests explicitly
+observe blocked PostgreSQL transactions.
+
+Independent node processing was verified while
+another node remained locked.
+
+### Transaction atomicity
+
+Registration persists the node, consumes the
+enrollment token and issues a credential inside
+one business transaction.
+
+Heartbeat processing authenticates credentials,
+updates latest node state and conditionally
+persists historical metrics inside one business
+transaction.
+
+Injected database write failures verified
+rollback behavior for both APIs.
+
+### Integration test infrastructure
+
+- PostgreSQL 17 test database.
+- Mutable test clock.
+- Concurrent request execution.
+- Database activity inspection.
+- Independent committed-state snapshots.
+- Temporary failure-injection triggers.
+
+Failure injection is restricted to cloudforge_test.
+
+Test fixtures and temporary database objects
+were successfully removed.
+
+No production code, dependency or Flyway
+migration changes were required for D1.10.8.
+
+
+## Operator Bootstrap and Runtime Architecture
+
+Implemented: 2026-12-02.
+
+The control plane supports two execution modes.
+
+### Normal server mode
+
+- Spring Boot web application.
+- Embedded Tomcat.
+- REST controllers.
+- Transactional business services.
+- PostgreSQL persistence.
+
+### Enrollment operator mode
+
+- Spring Boot non-web application.
+- Explicit operator command activation.
+- EnrollmentTokenCommand ApplicationRunner.
+- Existing EnrollmentTokenService.
+- One-time raw token output.
+- Database persistence of token hashes.
+
+The operator process shuts down after command
+execution.
+
+Normal server mode does not activate the operator
+command under default configuration.
+
+### Verified runtime processing
+
+PowerShell HTTP client
+    -> TCP loopback connection
+    -> Embedded Tomcat
+    -> Spring MVC
+    -> AgentController
+    -> Transactional services
+    -> PostgreSQL
+
+The first runtime worker was registered and
+authenticated successfully.
+
+Two accepted heartbeats updated the latest
+node state.
+
+Only the first heartbeat created a historical
+metric because the second arrived before the
+60-second sampling boundary.
+
+Node status remains REGISTERING until lifecycle
+management is implemented.
+
+The Java node agent remains assigned to Day 2.
+
+External deployment requires HTTPS, stronger
+administrative access controls and additional
+operational security measures.

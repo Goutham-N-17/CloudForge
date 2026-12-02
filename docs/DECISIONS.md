@@ -808,3 +808,829 @@ across 39 test classes.
 
 Sensitive database logging and comprehensive security
 scanning remain separate hardening responsibilities.
+
+
+## ADR-051: Atomic Node Registration
+
+Date: 2026-11-30
+
+Status: Accepted
+
+### Decision
+
+Node registration will execute within a single database
+transaction containing enrollment token validation,
+node creation, token consumption and initial credential
+issuance.
+
+The initial node status is REGISTERING, registration
+epoch is 1 and heartbeat sequence is 0.
+
+### Rationale
+
+Prevents partially registered nodes and enrollment
+tokens being consumed without successful credential
+issuance.
+
+### Implementation status
+
+API contract and DTO implementation completed.
+Transactional service implementation pending.
+
+
+## ADR-052: Explicit API Data Transfer Objects
+
+Date: 2026-11-30
+
+Status: Accepted
+
+### Decision
+
+Use immutable Java records for node registration,
+heartbeat and query contracts.
+
+Do not expose JPA entities directly through HTTP APIs.
+
+Required numeric request properties use wrapper types
+to distinguish missing values from zero.
+
+### Security considerations
+
+Enrollment tokens are write-only JSON properties.
+Secret-bearing records override toString() to redact
+credentials.
+
+Registration responses intentionally serialize newly
+issued node credentials.
+
+### Implementation status
+
+Implemented and tested.
+
+
+## ADR-053: Strict JSON Deserialization
+
+Date: 2026-11-30
+
+Status: Accepted
+
+### Decision
+
+Customize the Spring Boot-managed Jackson mapper to
+reject unknown properties, duplicate properties,
+trailing tokens and unsupported type coercion.
+
+Use a dedicated StrictDoubleDeserializer for heartbeat
+CPU utilization to reject nonnumeric JSON tokens and
+non-finite floating-point values.
+
+Retain Bean Validation for domain-level input bounds.
+
+### Implementation status
+
+Implemented and verified through 51 JSON boundary tests.
+
+The complete 697-test regression passed.
+
+### Limitations
+
+HTTP integration, request-size limits and handling of
+explicitly ignored JSON properties require additional
+verification.
+
+
+## ADR-054: Heartbeat Ordering and Metric Sampling
+
+Date: 2026-11-30
+
+Status: Accepted
+
+### Decision
+
+Heartbeat acceptance requires a matching registration
+epoch and a sequence strictly greater than the last
+accepted sequence.
+
+Sequence gaps are permitted.
+
+Duplicate and stale heartbeats are rejected.
+
+Registered resource capacities remain fixed in v1.
+
+Latest resource metrics are updated on every accepted
+heartbeat.
+
+Historical metrics are sampled on the first heartbeat
+and subsequently at intervals of at least 60 seconds.
+
+Node-first locking is required for authenticated
+state-changing operations.
+
+### Implementation status
+
+Request and response contracts implemented.
+Heartbeat processing and persistence pending.
+
+
+## ADR-055: Protected Node Queries and Scheduling Eligibility
+
+Date: 2026-11-30
+
+Status: Accepted
+
+### Decision
+
+Use explicit node query DTOs and zero-based pagination.
+
+Preserve unknown resource metrics as null.
+
+A node is eligible for scheduling only when its status
+is READY and workload reconciliation is not required.
+
+Administrative node query endpoints must not be exposed
+without administrator authentication.
+
+### Implementation status
+
+Node query and pagination DTOs implemented and tested.
+
+Query services, pagination limits and administrative
+authorization remain pending.
+
+
+## ADR-056: Validated Node Lifecycle Configuration
+
+Date: 2026-12-01
+
+Status: Accepted and implemented.
+
+NodeProperties centralizes heartbeat intervals and
+node lifecycle timeout configuration.
+
+Default values:
+
+- Heartbeat interval: 10 seconds.
+- Suspect timeout: 30 seconds.
+- Unreachable timeout: 60 seconds.
+
+All values must be positive and satisfy:
+
+heartbeat interval < suspect timeout < unreachable timeout.
+
+Invalid configuration prevents application startup.
+
+Verification: 18 configuration tests passed.
+
+
+## ADR-057: Transactional Registration Orchestration
+
+Date: 2026-12-01
+
+Status: Accepted and implemented.
+
+NodeRegistrationService coordinates request validation,
+enrollment token locking, node persistence, token
+consumption and initial credential issuance within
+a single transaction.
+
+Registration uses REQUIRED transaction propagation.
+
+Token locking, consumption and initial credential
+issuance retain MANDATORY transaction propagation.
+
+Registration timestamps use UTC with microsecond
+precision.
+
+Any unchecked registration failure rolls back
+the incomplete operation.
+
+
+## ADR-058: Database-Enforced Node Name Uniqueness
+
+Date: 2026-12-01
+
+Status: Accepted and implemented.
+
+Node names are normalized before uniqueness lookup.
+
+The preliminary existence check is not sufficient
+to guarantee uniqueness under concurrent execution.
+
+PostgreSQL constraint uq_nodes_node_name remains
+the authoritative uniqueness mechanism.
+
+SQLState 23505 is translated into NODE_NAME_CONFLICT
+only when the violated constraint matches the
+node name constraint.
+
+Unrelated persistence exceptions propagate unchanged.
+
+
+## ADR-059: Registration Atomicity Verification
+
+Date: 2026-12-01
+
+Status: Accepted and implemented.
+
+Registration transaction testing uses real PostgreSQL
+transactions without an enclosing test transaction.
+
+A test-only BeanPostProcessor and MethodInterceptor
+inject controlled failures into security operations.
+
+This avoids Mockito stubbing conflicts with Spring
+transactional proxies.
+
+Independent JDBC queries verify database state before
+and after rollback.
+
+Seven rollback tests passed.
+
+
+## ADR-060: Deterministic Registration Contention Testing
+
+Date: 2026-12-01
+
+Status: Accepted and implemented.
+
+Concurrent registration tests use independent worker
+threads and synchronized start signals.
+
+A deterministic contention test holds an uncommitted
+node insertion while another transaction attempts
+to insert the same node name.
+
+PostgreSQL pg_blocking_pids and refreshed activity
+snapshots verify actual database contention.
+
+The rejected registration must preserve its
+unused enrollment token.
+
+Seven registration concurrency tests passed.
+
+The complete 784-test regression passed.
+
+
+## ADR-061: Strict Bearer Credential Extraction
+
+Date: 2026-12-01
+
+Status: Accepted and implemented.
+
+BearerCredentialExtractor is responsible for extracting
+node credentials from HTTP Authorization headers.
+
+### Validation policy
+
+- Exactly one Authorization header is permitted.
+- The Bearer scheme is case-insensitive.
+- One or more ASCII spaces separate the scheme
+  and credential.
+- Credentials must contain exactly 43 canonical
+  Base64URL characters without padding.
+- Maximum accepted header length: 256 characters.
+- Duplicate and comma-separated headers are rejected.
+- Credentials from query parameters and alternative
+  headers are not accepted.
+
+### Security
+
+Existing SecretHasher validation is reused.
+
+Authentication exceptions do not expose credentials.
+
+Credential extraction does not perform database
+authentication.
+
+### Verification
+
+72 focused security tests passed.
+
+Complete 856-test regression passed.
+
+Actual HTTP server integration remains pending.
+
+
+## ADR-062: Validated Heartbeat Entity Mutation
+
+Date: 2026-12-01
+
+Status: Accepted and implemented.
+
+Node.acceptHeartbeat() centralizes heartbeat
+validation and latest resource utilization updates.
+
+All validation must complete before entity mutation.
+
+Validation includes:
+
+- Node lifecycle eligibility.
+- Positive registration epoch and sequence.
+- Matching registration epoch.
+- Strictly increasing heartbeat sequence.
+- Finite CPU utilization between 0 and 100 percent.
+- Memory utilization within registered capacity.
+- Nonnegative disk free space.
+- Disk free space within known capacity.
+- Nonnegative running workload count.
+- Nondecreasing server timestamps.
+
+Sequence gaps and equal timestamps are permitted.
+
+Rejected heartbeats preserve existing entity state.
+
+Heartbeat operations do not modify resource
+capacities, registration epoch, lifecycle status
+or workload reconciliation state.
+
+Lifecycle transitions remain assigned to D1.11.
+
+
+## ADR-063: Reconciliation-Aware Scheduling Eligibility
+
+Date: 2026-12-01
+
+Status: Accepted and implemented.
+
+A node is schedulable only when:
+
+- Node status is READY.
+- Workload reconciliation is not required.
+
+Node.isSchedulable() enforces both requirements.
+
+Receiving a heartbeat does not automatically
+complete workload reconciliation.
+
+All seven lifecycle statuses were tested with
+both reconciliation flag values.
+
+
+## ADR-064: Transactional Heartbeat Persistence
+
+Date: 2026-12-01
+
+Status: Accepted and implemented at entity level.
+
+Heartbeat mutations on managed Node entities are
+persisted through Hibernate dirty checking.
+
+Explicit repository save operations are unnecessary
+for managed entities inside a transaction.
+
+The existing optimistic locking version increases
+after successful heartbeat updates.
+
+Flushed but uncommitted heartbeat changes remain
+subject to transaction rollback.
+
+Historical metric creation remains a service-layer
+responsibility.
+
+The authenticated heartbeat service will acquire
+node-level pessimistic locks before mutation.
+
+Verification:
+
+- 76 entity unit tests passed.
+- 14 PostgreSQL integration tests passed.
+- Complete 946-test regression passed.
+
+
+## ADR-065: Configurable Historical Metric Sampling
+
+Date: 2026-12-01
+Status: Accepted and implemented.
+
+Every accepted heartbeat updates the latest node state.
+
+Historical resource metrics are stored:
+
+- On the first accepted heartbeat.
+- When the configured sampling interval has elapsed.
+- When a newer registration epoch is encountered.
+
+The default sampling interval is 60 seconds.
+
+MetricSamplingPolicy independently evaluates sampling
+eligibility without performing database operations.
+
+Backward timestamps and inconsistent stored epochs
+are rejected.
+
+Missed historical samples are not backfilled.
+
+
+## ADR-066: Atomic Authenticated Heartbeat Processing
+
+Date: 2026-12-01
+Status: Accepted and implemented.
+
+NodeHeartbeatService processes heartbeat requests
+within a single REQUIRED transaction.
+
+The transaction includes:
+
+- Node locking.
+- Credential authentication.
+- Credential usage timestamp updates.
+- Latest node state mutation.
+- Historical metric insertion when due.
+
+Server timestamps are obtained after authentication
+and truncated to microsecond precision.
+
+Unknown nodes produce authentication failures rather
+than resource-not-found responses.
+
+Failed operations must not commit partial updates.
+
+
+## ADR-067: Node-First Pessimistic Locking
+
+Date: 2026-12-01
+Status: Accepted and implemented.
+
+Heartbeat processing acquires a pessimistic write
+lock on the node before credential authentication.
+
+Credential rotation and revocation follow the same
+node-first lock ordering.
+
+Managed node state is refreshed when acquiring the
+lock to avoid processing outdated entity state.
+
+Concurrent heartbeats must preserve the highest
+accepted sequence and prevent duplicate sampling.
+
+Eight concurrency scenarios passed across six
+separate test runs.
+
+Deterministic database contention verification
+remains scheduled for D1.10.8.
+
+
+## ADR-068: Database Failure Injection Testing
+
+Date: 2026-12-01
+Status: Accepted and implemented in tests.
+
+PostgreSQL triggers are used to simulate genuine
+database failures during heartbeat persistence.
+
+Failure injection is restricted to cloudforge_test.
+
+Temporary database functions and triggers are
+created inside transactions that roll back.
+
+Tests verify SQLSTATE P0001, the expected failure
+marker and preservation of previously committed
+database state.
+
+Six rollback tests passed.
+
+No temporary test database objects remained.
+
+
+## ADR-069: Thin Agent REST Controllers
+
+Date: 2026-12-01
+Status: Accepted and implemented.
+
+AgentController exposes registration and heartbeat
+operations through JSON-based HTTP endpoints.
+
+Controllers are responsible for:
+
+- Request deserialization.
+- Bean Validation.
+- Bearer credential extraction.
+- Delegation to transactional services.
+- HTTP response construction.
+
+Business logic and database transactions remain
+inside the service layer.
+
+Successful responses use Cache-Control: no-store.
+
+Request body validation may occur before Bearer
+credential extraction.
+
+
+## ADR-070: Domain-Specific HTTP Exception Mapping
+
+Date: 2026-12-01
+Status: Accepted and implemented.
+
+GlobalExceptionHandler translates registration
+and heartbeat exceptions into consistent HTTP
+error responses.
+
+All eight domain exception reasons are covered
+using exhaustive Java switch expressions.
+
+Existing response-building helpers are reused.
+
+Internal timestamp failures return sanitized
+HTTP 500 responses.
+
+Public responses must not expose credentials,
+database exception details or stack traces.
+
+All eight new mappings passed HTTP-level tests.
+
+
+## ADR-071: Internal Node Query Service
+
+Date: 2026-12-01
+Status: Accepted and implemented.
+
+NodeQueryService provides internal read-only
+node retrieval and paginated listing operations.
+
+Pagination defaults:
+
+- Page index: 0.
+- Page size: 20.
+- Maximum page size: 100.
+
+Sorting:
+
+- createdAt descending.
+- id ascending.
+
+Removed nodes are excluded from unfiltered lists
+but remain available through explicit status
+filters and individual node retrieval.
+
+Invalid pagination and integer-overflowing
+offsets are rejected before repository access.
+
+Query results use dedicated DTOs rather than
+exposing persistence entities.
+
+Administrative HTTP endpoints remain unavailable
+until administrative authentication is implemented.
+
+
+## ADR-072: Layered HTTP and Query Verification
+
+Date: 2026-12-01
+Status: Accepted and implemented.
+
+Controller tests use Spring WebMvcTest and MockMvc
+with mocked business services and real JSON,
+credential extraction and exception handling.
+
+Node query unit tests use mocked repositories.
+
+Node query integration tests use real PostgreSQL
+repositories and transactional services.
+
+SQL-based lifecycle fixtures are permitted in
+the isolated test database before the production
+lifecycle transition service is implemented.
+
+All 82 newly introduced tests passed.
+
+Full regression: 1136 tests passed across
+60 test classes.
+
+Full HTTP-to-database verification remains
+assigned to D1.10.8.
+
+
+## ADR-073: Full Application API Integration Testing
+
+Date: 2026-12-02.
+Status: Accepted and verified.
+
+Full application API integration tests use:
+
+- SpringBootTest.
+- AutoConfigureMockMvc.
+- Real production controllers.
+- Real transactional business services.
+- Real JPA repositories.
+- PostgreSQL test database.
+- Independent JDBC state verification.
+
+Business services and repositories are not mocked.
+
+Enrollment tokens are issued through the internal
+EnrollmentTokenService during test preparation.
+
+Heartbeat integration tests authenticate using
+credentials obtained from the registration API.
+
+Test-controlled clocks provide deterministic
+verification of time-dependent behavior.
+
+The tests do not own an outer business transaction.
+
+Registration API integration: 18 tests passed.
+Heartbeat API integration: 24 tests passed.
+
+Actual network socket communication remains
+assigned to D1.10.9.
+
+
+## ADR-074: Concurrent API Request Verification
+
+Date: 2026-12-02.
+Status: Accepted and verified.
+
+Concurrent API requests are generated using
+ExecutorService, Callable, Future and
+CountDownLatch.
+
+Verified invariants:
+
+- An enrollment token can be consumed only once.
+- Duplicate node names cannot create multiple nodes.
+- Rejected duplicate-name registrations preserve
+  their unused enrollment tokens.
+- Independent registrations can succeed concurrently.
+- Duplicate heartbeat sequences cannot be accepted twice.
+- Lower sequences cannot overwrite higher sequences.
+- Independent nodes can process heartbeats concurrently.
+- Concurrent heartbeats cannot create extra samples
+  within the same sampling interval.
+
+Eight distinct concurrency scenarios passed.
+
+Four successful repeated suite executions are
+explicitly confirmed by the supplied logs.
+
+Repeated execution increases confidence but does
+not constitute exhaustive concurrency verification.
+
+
+## ADR-075: Deterministic Database Lock Contention
+
+Date: 2026-12-02.
+Status: Accepted and verified.
+
+PostgreSQL row locks are deliberately held using
+SELECT FOR UPDATE inside test-controlled transactions.
+
+Blocked transactions are observed using:
+
+- pg_stat_activity.
+- pg_blocking_pids().
+- pg_stat_clear_snapshot().
+
+The tests verify that heartbeat processing:
+
+- Waits for a conflicting node lock.
+- Respects a newer committed heartbeat sequence.
+- Respects committed credential revocation.
+- Allows independent node processing.
+
+All four deterministic contention tests passed.
+
+Four database contention verification markers
+were confirmed during the full regression.
+
+
+## ADR-076: Service-Owned Transaction Failure Testing
+
+Date: 2026-12-02.
+Status: Accepted and verified.
+
+Committed PostgreSQL failure-injection triggers
+are used exclusively in the isolated test database.
+
+The test does not own an outer transaction.
+
+Failure injection targets:
+
+- Historical metric insertion.
+- Latest node state update.
+- Registration credential insertion.
+
+The PostgreSQL SQLSTATE P0001 failure and its
+expected marker are verified through the Java
+exception cause chain.
+
+HTTP responses must be sanitized.
+
+Independent JDBC assertions verify rollback of
+node state, credentials, token consumption and
+historical metrics as applicable.
+
+Retries are verified after failure removal.
+
+All four tests passed.
+
+Five intended database failure markers were
+confirmed during the full regression.
+
+Failure triggers and functions were removed
+successfully.
+
+Database integration suites sharing these tables
+must not execute concurrently with failure
+injection tests.
+
+
+## ADR-077: Local Operator Enrollment Command
+
+Date: 2026-12-02.
+Status: Accepted, implemented and verified.
+
+Enrollment tokens can be issued through a dedicated
+Spring Boot ApplicationRunner.
+
+The operator command requires explicit command-line
+activation and non-web application mode.
+
+The existing EnrollmentTokenService is reused for
+secure token generation and persistence.
+
+Supported options:
+
+- cloudforge.operator.command
+- cloudforge.operator.description
+- cloudforge.operator.lifetime-minutes
+- spring.main.web-application-type
+
+Token lifetime remains restricted to the configured
+enrollment policy.
+
+Raw tokens are displayed once through operator output.
+
+Operating-system access and database access define
+the current operator trust boundary.
+
+No unauthenticated enrollment issuance endpoint
+is exposed.
+
+Verification:
+
+- 32 command unit tests.
+- 12 command integration tests.
+- Successful packaged operator execution.
+- Graceful application shutdown.
+
+
+## ADR-078: Real HTTP Runtime Verification
+
+Date: 2026-12-02.
+Status: Accepted and verified.
+
+PowerShell acts as a simulated node agent during
+Day 1 runtime verification.
+
+The packaged control plane runs with embedded
+Tomcat bound to 127.0.0.1:8080.
+
+Verified operations:
+
+- Enrollment token issuance.
+- Node registration over HTTP.
+- Credential authentication.
+- Two accepted heartbeat sequences.
+- Duplicate heartbeat rejection with HTTP 409.
+- Missing authentication rejection with HTTP 401.
+- Latest resource utilization persistence.
+- Historical metric sampling.
+- Credential usage timestamp throttling.
+
+The original runtime registration HTTP 401 was
+resolved by restarting the server and issuing
+a fresh enrollment token.
+
+Its precise cause remains unconfirmed.
+
+The original token was observed to be unexpired
+during subsequent database inspection.
+
+
+## ADR-079: Disposable Runtime Fixture Cleanup
+
+Date: 2026-12-02.
+Status: Accepted and verified.
+
+Runtime verification records are temporary
+development fixtures.
+
+Cleanup targets only explicitly identified
+runtime node and enrollment token records.
+
+Dependent records are removed before deleting
+the associated node.
+
+Cleanup executes inside one database transaction.
+
+Temporary PowerShell secret variables are removed
+after verification.
+
+Both development and test databases were verified
+empty after cleanup.
+
+Flyway migration version and checksum remained
+unchanged.
+
+Direct database deletion is not the production
+node removal mechanism.

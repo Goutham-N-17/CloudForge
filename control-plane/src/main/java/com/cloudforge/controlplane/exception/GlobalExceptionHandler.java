@@ -5,6 +5,8 @@ import com.cloudforge.controlplane.auth.exception.AuthenticationException;
 import com.cloudforge.controlplane.auth.exception.CredentialConflictException;
 import com.cloudforge.controlplane.auth.exception.EnrollmentTokenException;
 import com.cloudforge.controlplane.auth.exception.NodeAccessDeniedException;
+import com.cloudforge.controlplane.node.exception.NodeRegistrationException;
+import com.cloudforge.controlplane.node.exception.NodeHeartbeatException;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -34,619 +36,618 @@ import java.util.Objects;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    private static final Logger LOGGER =
-            LoggerFactory.getLogger(
-                    GlobalExceptionHandler.class
-            );
+        private static final Logger LOGGER = LoggerFactory.getLogger(
+                        GlobalExceptionHandler.class);
 
-    private static final String INTERNAL_ERROR_MESSAGE =
-            "An unexpected internal error occurred";
+        private static final String INTERNAL_ERROR_MESSAGE = "An unexpected internal error occurred";
 
-    private static final int MAX_PATH_LENGTH = 512;
+        private static final int MAX_PATH_LENGTH = 512;
 
-    private final Clock clock;
+        private final Clock clock;
 
+        public GlobalExceptionHandler(Clock clock) {
 
-    public GlobalExceptionHandler(Clock clock) {
+                this.clock = Objects.requireNonNull(
+                                clock,
+                                "Clock is required");
+        }
 
-        this.clock = Objects.requireNonNull(
-                clock,
-                "Clock is required"
-        );
-    }
+        // ==========================================
+        // Node authentication
+        // ==========================================
 
+        @ExceptionHandler(AuthenticationException.class)
+        public ResponseEntity<ApiErrorResponse> handleAuthentication(
 
-    // ==========================================
-    // Node authentication
-    // ==========================================
+                        AuthenticationException exception,
 
-    @ExceptionHandler(AuthenticationException.class)
-    public ResponseEntity<ApiErrorResponse>
-    handleAuthentication(
+                        HttpServletRequest request
 
-            AuthenticationException exception,
-
-            HttpServletRequest request
-
-    ) {
-
-        HttpHeaders headers = new HttpHeaders();
-
-        headers.set(
-                HttpHeaders.WWW_AUTHENTICATE,
-                "Bearer"
-        );
-
-        return buildResponse(
-                HttpStatus.UNAUTHORIZED,
-                "AUTHENTICATION_FAILED",
-                "Node authentication failed",
-                request,
-                headers
-        );
-    }
-
-
-    // ==========================================
-    // Node authorization
-    // ==========================================
-
-    @ExceptionHandler(NodeAccessDeniedException.class)
-    public ResponseEntity<ApiErrorResponse>
-    handleAccessDenied(
-
-            NodeAccessDeniedException exception,
-
-            HttpServletRequest request
-
-    ) {
-
-        return buildResponse(
-                HttpStatus.FORBIDDEN,
-                "ACCESS_DENIED",
-                "Node access denied",
-                request
-        );
-    }
-
-
-    // ==========================================
-    // Enrollment token failures
-    // ==========================================
-
-    @ExceptionHandler(EnrollmentTokenException.class)
-    public ResponseEntity<ApiErrorResponse>
-    handleEnrollmentToken(
-
-            EnrollmentTokenException exception,
-
-            HttpServletRequest request
-
-    ) {
-
-        return switch (exception.getReason()) {
-
-            case INVALID_TOKEN,
-                 TOKEN_EXPIRED,
-                 TOKEN_CONSUMED,
-                 TOKEN_REVOKED -> {
+        ) {
 
                 HttpHeaders headers = new HttpHeaders();
 
                 headers.set(
-                        HttpHeaders.WWW_AUTHENTICATE,
-                        "CloudForgeEnrollment"
-                );
+                                HttpHeaders.WWW_AUTHENTICATE,
+                                "Bearer");
 
-                yield buildResponse(
-                        HttpStatus.UNAUTHORIZED,
-                        "INVALID_ENROLLMENT_TOKEN",
-                        "Enrollment token is invalid or unavailable",
-                        request,
-                        headers
-                );
-            }
+                return buildResponse(
+                                HttpStatus.UNAUTHORIZED,
+                                "AUTHENTICATION_FAILED",
+                                "Node authentication failed",
+                                request,
+                                headers);
+        }
 
-            case INVALID_LIFETIME,
-                 INVALID_DESCRIPTION -> buildResponse(
-                    HttpStatus.BAD_REQUEST,
-                    "VALIDATION_FAILED",
-                    "Enrollment token parameters are invalid",
-                    request
-            );
+        // ==========================================
+        // Node authorization
+        // ==========================================
 
-            case TOKEN_NOT_FOUND -> buildResponse(
-                    HttpStatus.NOT_FOUND,
-                    "RESOURCE_NOT_FOUND",
-                    "Enrollment token was not found",
-                    request
-            );
+        @ExceptionHandler(NodeAccessDeniedException.class)
+        public ResponseEntity<ApiErrorResponse> handleAccessDenied(
 
-            case REVOCATION_NOT_ALLOWED -> buildResponse(
-                    HttpStatus.CONFLICT,
-                    "RESOURCE_CONFLICT",
-                    "Enrollment token cannot be revoked",
-                    request
-            );
-        };
-    }
+                        NodeAccessDeniedException exception,
 
+                        HttpServletRequest request
 
-    // ==========================================
-    // Node credential management failures
-    // ==========================================
+        ) {
 
-    @ExceptionHandler(CredentialConflictException.class)
-    public ResponseEntity<ApiErrorResponse>
-    handleCredentialConflict(
+                return buildResponse(
+                                HttpStatus.FORBIDDEN,
+                                "ACCESS_DENIED",
+                                "Node access denied",
+                                request);
+        }
 
-            CredentialConflictException exception,
+        // ==========================================
+        // Enrollment token failures
+        // ==========================================
 
-            HttpServletRequest request
+        @ExceptionHandler(EnrollmentTokenException.class)
+        public ResponseEntity<ApiErrorResponse> handleEnrollmentToken(
 
-    ) {
+                        EnrollmentTokenException exception,
 
-        return switch (exception.getReason()) {
+                        HttpServletRequest request
 
-            case NODE_NOT_FOUND -> buildResponse(
-                    HttpStatus.NOT_FOUND,
-                    "RESOURCE_NOT_FOUND",
-                    "Node was not found",
-                    request
-            );
+        ) {
 
-            case NODE_NOT_ELIGIBLE,
-                 ACTIVE_CREDENTIAL_EXISTS,
-                 ACTIVE_CREDENTIAL_NOT_FOUND -> buildResponse(
-                    HttpStatus.CONFLICT,
-                    "CREDENTIAL_CONFLICT",
-                    "Credential operation conflicts with the current state",
-                    request
-            );
+                return switch (exception.getReason()) {
 
-            case INVALID_REVOCATION_REASON -> buildResponse(
-                    HttpStatus.BAD_REQUEST,
-                    "VALIDATION_FAILED",
-                    "Credential revocation reason is invalid",
-                    request
-            );
+                        case INVALID_TOKEN,
+                                        TOKEN_EXPIRED,
+                                        TOKEN_CONSUMED,
+                                        TOKEN_REVOKED -> {
 
-            case INVALID_CREDENTIAL_TIMESTAMP -> {
+                                HttpHeaders headers = new HttpHeaders();
+
+                                headers.set(
+                                                HttpHeaders.WWW_AUTHENTICATE,
+                                                "CloudForgeEnrollment");
+
+                                yield buildResponse(
+                                                HttpStatus.UNAUTHORIZED,
+                                                "INVALID_ENROLLMENT_TOKEN",
+                                                "Enrollment token is invalid or unavailable",
+                                                request,
+                                                headers);
+                        }
+
+                        case INVALID_LIFETIME,
+                                        INVALID_DESCRIPTION ->
+                                buildResponse(
+                                                HttpStatus.BAD_REQUEST,
+                                                "VALIDATION_FAILED",
+                                                "Enrollment token parameters are invalid",
+                                                request);
+
+                        case TOKEN_NOT_FOUND -> buildResponse(
+                                        HttpStatus.NOT_FOUND,
+                                        "RESOURCE_NOT_FOUND",
+                                        "Enrollment token was not found",
+                                        request);
+
+                        case REVOCATION_NOT_ALLOWED -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "RESOURCE_CONFLICT",
+                                        "Enrollment token cannot be revoked",
+                                        request);
+                };
+        }
+
+        // ==========================================
+        // Node credential management failures
+        // ==========================================
+
+        @ExceptionHandler(CredentialConflictException.class)
+        public ResponseEntity<ApiErrorResponse> handleCredentialConflict(
+
+                        CredentialConflictException exception,
+
+                        HttpServletRequest request
+
+        ) {
+
+                return switch (exception.getReason()) {
+
+                        case NODE_NOT_FOUND -> buildResponse(
+                                        HttpStatus.NOT_FOUND,
+                                        "RESOURCE_NOT_FOUND",
+                                        "Node was not found",
+                                        request);
+
+                        case NODE_NOT_ELIGIBLE,
+                                        ACTIVE_CREDENTIAL_EXISTS,
+                                        ACTIVE_CREDENTIAL_NOT_FOUND ->
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "CREDENTIAL_CONFLICT",
+                                                "Credential operation conflicts with the current state",
+                                                request);
+
+                        case INVALID_REVOCATION_REASON -> buildResponse(
+                                        HttpStatus.BAD_REQUEST,
+                                        "VALIDATION_FAILED",
+                                        "Credential revocation reason is invalid",
+                                        request);
+
+                        case INVALID_CREDENTIAL_TIMESTAMP -> {
+
+                                LOGGER.error(
+                                                "Credential operation failed timestamp validation");
+
+                                yield internalError(request);
+                        }
+                };
+        }
+
+        // ==========================================
+        // Invalid HTTP request
+        // ==========================================
+
+        @ExceptionHandler({
+
+                        HttpMessageNotReadableException.class,
+
+                        MethodArgumentTypeMismatchException.class,
+
+                        ServletRequestBindingException.class
+
+        })
+        public ResponseEntity<ApiErrorResponse> handleInvalidRequest(
+
+                        Exception exception,
+
+                        HttpServletRequest request
+
+        ) {
+
+                return buildResponse(
+                                HttpStatus.BAD_REQUEST,
+                                "INVALID_REQUEST",
+                                "The request is invalid",
+                                request);
+        }
+
+        // ==========================================
+        // Request validation
+        // ==========================================
+
+        @ExceptionHandler(MethodArgumentNotValidException.class)
+        public ResponseEntity<ApiErrorResponse> handleBeanValidation(
+
+                        MethodArgumentNotValidException exception,
+
+                        HttpServletRequest request
+
+        ) {
+
+                return validationError(request);
+        }
+
+        @ExceptionHandler(HandlerMethodValidationException.class)
+        public ResponseEntity<ApiErrorResponse> handleMethodValidation(
+
+                        HandlerMethodValidationException exception,
+
+                        HttpServletRequest request
+
+        ) {
+
+                // A return-value validation failure indicates
+                // a server defect, not an invalid client request.
+
+                if (exception.isForReturnValue()) {
+
+                        LOGGER.error(
+                                        "Controller return-value validation failed");
+
+                        return internalError(request);
+                }
+
+                return validationError(request);
+        }
+
+        // ==========================================
+        // Node registration failures
+        // ==========================================
+
+        @ExceptionHandler(NodeRegistrationException.class)
+        public ResponseEntity<ApiErrorResponse> handleNodeRegistration(
+                        NodeRegistrationException exception,
+                        HttpServletRequest request) {
+
+                return switch (exception.getReason()) {
+
+                        case INVALID_REQUEST ->
+                                validationError(request);
+
+                        case NODE_NAME_CONFLICT -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "NODE_NAME_CONFLICT",
+                                        "A node with this name already exists",
+                                        request);
+                };
+        }
+
+        // ==========================================
+        // Node heartbeat failures
+        // ==========================================
+
+        @ExceptionHandler(NodeHeartbeatException.class)
+        public ResponseEntity<ApiErrorResponse> handleNodeHeartbeat(
+                        NodeHeartbeatException exception,
+                        HttpServletRequest request) {
+
+                return switch (exception.getReason()) {
+
+                        case INVALID_REQUEST,
+                                        INVALID_RESOURCE_USAGE ->
+                                validationError(request);
+
+                        case REGISTRATION_EPOCH_MISMATCH ->
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "REGISTRATION_EPOCH_MISMATCH",
+                                                "Node registration epoch does not match",
+                                                request);
+
+                        case STALE_HEARTBEAT -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "STALE_HEARTBEAT",
+                                        "Heartbeat sequence is stale or duplicated",
+                                        request);
+
+                        case NODE_NOT_ELIGIBLE -> buildResponse(
+                                        HttpStatus.FORBIDDEN,
+                                        "ACCESS_DENIED",
+                                        "Node access denied",
+                                        request);
+
+                        case INVALID_TIMESTAMP -> {
+
+                                LOGGER.error(
+                                                "Heartbeat operation failed timestamp validation");
+
+                                yield internalError(request);
+                        }
+                };
+        }
+
+        @ExceptionHandler(ConstraintViolationException.class)
+        public ResponseEntity<ApiErrorResponse> handleConstraintViolation(
+
+                        ConstraintViolationException exception,
+
+                        HttpServletRequest request
+
+        ) {
+
+                // A generic constraint violation may originate
+                // from internal service or persistence validation.
+                // Its origin cannot always be safely classified
+                // as an invalid HTTP request.
 
                 LOGGER.error(
-                        "Credential operation failed timestamp validation"
-                );
+                                "Application constraint validation failed");
 
-                yield internalError(request);
-            }
-        };
-    }
-
-
-    // ==========================================
-    // Invalid HTTP request
-    // ==========================================
-
-    @ExceptionHandler({
-
-            HttpMessageNotReadableException.class,
-
-            MethodArgumentTypeMismatchException.class,
-
-            ServletRequestBindingException.class
-
-    })
-    public ResponseEntity<ApiErrorResponse>
-    handleInvalidRequest(
-
-            Exception exception,
-
-            HttpServletRequest request
-
-    ) {
-
-        return buildResponse(
-                HttpStatus.BAD_REQUEST,
-                "INVALID_REQUEST",
-                "The request is invalid",
-                request
-        );
-    }
-
-
-    // ==========================================
-    // Request validation
-    // ==========================================
-
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiErrorResponse>
-    handleBeanValidation(
-
-            MethodArgumentNotValidException exception,
-
-            HttpServletRequest request
-
-    ) {
-
-        return validationError(request);
-    }
-
-
-    @ExceptionHandler(HandlerMethodValidationException.class)
-    public ResponseEntity<ApiErrorResponse>
-    handleMethodValidation(
-
-            HandlerMethodValidationException exception,
-
-            HttpServletRequest request
-
-    ) {
-
-        // A return-value validation failure indicates
-        // a server defect, not an invalid client request.
-
-        if (exception.isForReturnValue()) {
-
-            LOGGER.error(
-                    "Controller return-value validation failed"
-            );
-
-            return internalError(request);
+                return internalError(request);
         }
 
-        return validationError(request);
-    }
+        // ==========================================
+        // Framework and unexpected application errors
+        // ==========================================
+        // ==========================================
+        // Response content negotiation failure
+        // ==========================================
 
+        @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+        public ResponseEntity<Void> handleNotAcceptable(
+                        HttpMediaTypeNotAcceptableException exception) {
 
-    @ExceptionHandler(ConstraintViolationException.class)
-    public ResponseEntity<ApiErrorResponse>
-    handleConstraintViolation(
+                HttpHeaders headers = new HttpHeaders();
 
-            ConstraintViolationException exception,
+                headers.setCacheControl("no-store");
 
-            HttpServletRequest request
+                if (!exception.getSupportedMediaTypes().isEmpty()) {
 
-    ) {
+                        headers.setAccept(
+                                        exception.getSupportedMediaTypes());
+                }
 
-        // A generic constraint violation may originate
-        // from internal service or persistence validation.
-        // Its origin cannot always be safely classified
-        // as an invalid HTTP request.
-
-        LOGGER.error(
-                "Application constraint validation failed"
-        );
-
-        return internalError(request);
-    }
-
-
-    // ==========================================
-    // Framework and unexpected application errors
-    // ==========================================
-    // ==========================================
-    // Response content negotiation failure
-    // ==========================================
-
-    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
-    public ResponseEntity<Void> handleNotAcceptable(
-            HttpMediaTypeNotAcceptableException exception
-    ) {
-
-        HttpHeaders headers = new HttpHeaders();
-
-        headers.setCacheControl("no-store");
-
-        if (!exception.getSupportedMediaTypes().isEmpty()) {
-
-                headers.setAccept(
-                    exception.getSupportedMediaTypes()
-            );
+                return ResponseEntity
+                                .status(HttpStatus.NOT_ACCEPTABLE)
+                                .headers(headers)
+                                .build();
         }
 
-        return ResponseEntity
-                .status(HttpStatus.NOT_ACCEPTABLE)
-                .headers(headers)
-                .build();
-    }
-    @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiErrorResponse>
-    handleUnexpectedException(
+        @ExceptionHandler(Exception.class)
+        public ResponseEntity<ApiErrorResponse> handleUnexpectedException(
 
-            Exception exception,
+                        Exception exception,
 
-            HttpServletRequest request
+                        HttpServletRequest request
 
-    ) {
+        ) {
 
-        // Preserve Spring MVC's known HTTP error semantics.
+                // Preserve Spring MVC's known HTTP error semantics.
 
-        if (exception instanceof ErrorResponse errorResponse) {
+                if (exception instanceof ErrorResponse errorResponse) {
 
-            return handleFrameworkError(
-                    errorResponse,
-                    request
-            );
+                        return handleFrameworkError(
+                                        errorResponse,
+                                        request);
+                }
+
+                // Do not log exception messages or stack traces
+                // through this handler. They may contain secrets,
+                // rejected values or database exception details.
+
+                LOGGER.error(
+                                "Unhandled API exception of type {}",
+                                exception.getClass().getName());
+
+                return internalError(request);
         }
 
-        // Do not log exception messages or stack traces
-        // through this handler. They may contain secrets,
-        // rejected values or database exception details.
+        private ResponseEntity<ApiErrorResponse> handleFrameworkError(
 
-        LOGGER.error(
-                "Unhandled API exception of type {}",
-                exception.getClass().getName()
-        );
+                        ErrorResponse errorResponse,
 
-        return internalError(request);
-    }
+                        HttpServletRequest request
 
+        ) {
 
-    private ResponseEntity<ApiErrorResponse>
-    handleFrameworkError(
+                HttpStatusCode status = errorResponse.getStatusCode();
 
-            ErrorResponse errorResponse,
+                if (!status.isError()) {
 
-            HttpServletRequest request
+                        LOGGER.error(
+                                        "Unexpected non-error framework exception status");
 
-    ) {
+                        return internalError(request);
+                }
 
-        HttpStatusCode status =
-                errorResponse.getStatusCode();
+                if (status.is5xxServerError()) {
 
-        if (!status.isError()) {
+                        LOGGER.error(
+                                        "Framework server error with status {}",
+                                        status.value());
 
-            LOGGER.error(
-                    "Unexpected non-error framework exception status"
-            );
+                        return buildResponse(
+                                        status,
+                                        "INTERNAL_ERROR",
+                                        INTERNAL_ERROR_MESSAGE,
+                                        request);
+                }
 
-            return internalError(request);
+                // Preserve only recognized protocol headers.
+                // Do not copy arbitrary exception-supplied headers.
+
+                HttpHeaders headers = new HttpHeaders();
+
+                HttpHeaders sourceHeaders = errorResponse.getHeaders();
+
+                if (status.value() == 405) {
+
+                        headers.setAllow(
+                                        sourceHeaders.getAllow());
+                }
+
+                if (status.value() == 415) {
+
+                        headers.setAccept(
+                                        sourceHeaders.getAccept());
+                }
+
+                if (status.value() == 401) {
+
+                        headers.set(
+                                        HttpHeaders.WWW_AUTHENTICATE,
+                                        "Bearer");
+                }
+
+                String code = switch (status.value()) {
+
+                        case 400 -> "INVALID_REQUEST";
+
+                        case 401 -> "AUTHENTICATION_FAILED";
+
+                        case 403 -> "ACCESS_DENIED";
+
+                        case 404 -> "RESOURCE_NOT_FOUND";
+
+                        case 405 -> "METHOD_NOT_ALLOWED";
+
+                        case 406 -> "NOT_ACCEPTABLE";
+
+                        case 409 -> "RESOURCE_CONFLICT";
+
+                        case 413 -> "PAYLOAD_TOO_LARGE";
+
+                        case 415 -> "UNSUPPORTED_MEDIA_TYPE";
+
+                        case 429 -> "TOO_MANY_REQUESTS";
+
+                        default -> "REQUEST_FAILED";
+                };
+
+                String message = switch (status.value()) {
+
+                        case 400 -> "The request is invalid";
+
+                        case 401 -> "Authentication failed";
+
+                        case 403 -> "Access denied";
+
+                        case 404 -> "The requested resource was not found";
+
+                        case 405 -> "The HTTP method is not supported";
+
+                        case 406 -> "The requested response media type is not supported";
+
+                        case 409 -> "The request conflicts with the current state";
+
+                        case 413 -> "The request payload is too large";
+
+                        case 415 -> "The request media type is not supported";
+
+                        case 429 -> "Too many requests";
+
+                        default -> "The request could not be completed";
+                };
+
+                return buildResponse(
+                                status,
+                                code,
+                                message,
+                                request,
+                                headers);
         }
 
-        if (status.is5xxServerError()) {
+        // ==========================================
+        // Standard error response helpers
+        // ==========================================
 
-            LOGGER.error(
-                    "Framework server error with status {}",
-                    status.value()
-            );
+        private ResponseEntity<ApiErrorResponse> validationError(HttpServletRequest request) {
 
-            return buildResponse(
-                    status,
-                    "INTERNAL_ERROR",
-                    INTERNAL_ERROR_MESSAGE,
-                    request
-            );
+                return buildResponse(
+                                HttpStatus.BAD_REQUEST,
+                                "VALIDATION_FAILED",
+                                "Request validation failed",
+                                request);
         }
 
-        // Preserve only recognized protocol headers.
-        // Do not copy arbitrary exception-supplied headers.
+        private ResponseEntity<ApiErrorResponse> internalError(HttpServletRequest request) {
 
-        HttpHeaders headers = new HttpHeaders();
-
-        HttpHeaders sourceHeaders =
-                errorResponse.getHeaders();
-
-        if (status.value() == 405) {
-
-            headers.setAllow(
-                    sourceHeaders.getAllow()
-            );
+                return buildResponse(
+                                HttpStatus.INTERNAL_SERVER_ERROR,
+                                "INTERNAL_ERROR",
+                                INTERNAL_ERROR_MESSAGE,
+                                request);
         }
 
-        if (status.value() == 415) {
+        private ResponseEntity<ApiErrorResponse> buildResponse(
 
-            headers.setAccept(
-                    sourceHeaders.getAccept()
-            );
+                        HttpStatusCode status,
+
+                        String code,
+
+                        String message,
+
+                        HttpServletRequest request
+
+        ) {
+
+                return buildResponse(
+                                status,
+                                code,
+                                message,
+                                request,
+                                new HttpHeaders());
         }
 
-        if (status.value() == 401) {
+        private ResponseEntity<ApiErrorResponse> buildResponse(
 
-            headers.set(
-                    HttpHeaders.WWW_AUTHENTICATE,
-                    "Bearer"
-            );
+                        HttpStatusCode status,
+
+                        String code,
+
+                        String message,
+
+                        HttpServletRequest request,
+
+                        HttpHeaders headers
+
+        ) {
+
+                ApiErrorResponse response = new ApiErrorResponse(
+                                clock.instant(),
+                                status.value(),
+                                code,
+                                message,
+                                resolveSafePath(request));
+
+                headers.setCacheControl("no-store");
+
+                return ResponseEntity
+                                .status(status)
+                                .headers(headers)
+                                .body(response);
         }
 
-        String code = switch (status.value()) {
+        // ==========================================
+        // Safe request path resolution
+        // ==========================================
 
-            case 400 -> "INVALID_REQUEST";
+        private String resolveSafePath(
+                        HttpServletRequest request) {
 
-            case 401 -> "AUTHENTICATION_FAILED";
+                if (request == null) {
 
-            case 403 -> "ACCESS_DENIED";
+                        return "/";
+                }
 
-            case 404 -> "RESOURCE_NOT_FOUND";
+                // Prefer the server-defined route template.
+                // Never reflect arbitrary request URI values
+                // directly into the public response.
 
-            case 405 -> "METHOD_NOT_ALLOWED";
+                Object routePattern = request.getAttribute(
+                                HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
 
-            case 406 -> "NOT_ACCEPTABLE";
+                if (routePattern == null) {
 
-            case 409 -> "RESOURCE_CONFLICT";
+                        return "/";
+                }
 
-            case 413 -> "PAYLOAD_TOO_LARGE";
+                String path = routePattern.toString();
 
-            case 415 -> "UNSUPPORTED_MEDIA_TYPE";
+                // Generic resource fallback patterns are not
+                // useful public API route identifiers.
 
-            case 429 -> "TOO_MANY_REQUESTS";
+                if (path.contains("*")) {
 
-            default -> "REQUEST_FAILED";
-        };
+                        return "/";
+                }
 
-        String message = switch (status.value()) {
+                if (path.length() > MAX_PATH_LENGTH
 
-            case 400 -> "The request is invalid";
+                                || path.isBlank()
 
-            case 401 -> "Authentication failed";
+                                || !path.startsWith("/")
 
-            case 403 -> "Access denied";
+                                || path.startsWith("//")
 
-            case 404 -> "The requested resource was not found";
+                                || path.contains("?")
 
-            case 405 -> "The HTTP method is not supported";
+                                || path.contains("#")
 
-            case 406 -> "The requested response media type is not supported";
+                                || path.codePoints().anyMatch(
+                                                Character::isISOControl)) {
 
-            case 409 -> "The request conflicts with the current state";
+                        return "/";
+                }
 
-            case 413 -> "The request payload is too large";
-
-            case 415 -> "The request media type is not supported";
-
-            case 429 -> "Too many requests";
-
-            default -> "The request could not be completed";
-        };
-
-        return buildResponse(
-                status,
-                code,
-                message,
-                request,
-                headers
-        );
-    }
-
-
-    // ==========================================
-    // Standard error response helpers
-    // ==========================================
-
-    private ResponseEntity<ApiErrorResponse>
-    validationError(HttpServletRequest request) {
-
-        return buildResponse(
-                HttpStatus.BAD_REQUEST,
-                "VALIDATION_FAILED",
-                "Request validation failed",
-                request
-        );
-    }
-
-
-    private ResponseEntity<ApiErrorResponse>
-    internalError(HttpServletRequest request) {
-
-        return buildResponse(
-                HttpStatus.INTERNAL_SERVER_ERROR,
-                "INTERNAL_ERROR",
-                INTERNAL_ERROR_MESSAGE,
-                request
-        );
-    }
-
-
-    private ResponseEntity<ApiErrorResponse>
-    buildResponse(
-
-            HttpStatusCode status,
-
-            String code,
-
-            String message,
-
-            HttpServletRequest request
-
-    ) {
-
-        return buildResponse(
-                status,
-                code,
-                message,
-                request,
-                new HttpHeaders()
-        );
-    }
-
-
-    private ResponseEntity<ApiErrorResponse>
-    buildResponse(
-
-            HttpStatusCode status,
-
-            String code,
-
-            String message,
-
-            HttpServletRequest request,
-
-            HttpHeaders headers
-
-    ) {
-
-        ApiErrorResponse response =
-                new ApiErrorResponse(
-                        clock.instant(),
-                        status.value(),
-                        code,
-                        message,
-                        resolveSafePath(request)
-                );
-
-        headers.setCacheControl("no-store");
-
-        return ResponseEntity
-                .status(status)
-                .headers(headers)
-                .body(response);
-    }
-
-
-    // ==========================================
-    // Safe request path resolution
-    // ==========================================
-
-    private String resolveSafePath(
-            HttpServletRequest request
-    ) {
-
-        if (request == null) {
-
-            return "/";
+                return path;
         }
-
-        // Prefer the server-defined route template.
-        // Never reflect arbitrary request URI values
-        // directly into the public response.
-
-        Object routePattern = request.getAttribute(
-                HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE
-        );
-
-        if (routePattern == null) {
-
-            return "/";
-        }
-
-        String path = routePattern.toString();
-
-        // Generic resource fallback patterns are not
-        // useful public API route identifiers.
-
-        if (path.contains("*")) {
-
-            return "/";
-        }
-
-        if (path.length() > MAX_PATH_LENGTH
-
-                || path.isBlank()
-
-                || !path.startsWith("/")
-
-                || path.startsWith("//")
-
-                || path.contains("?")
-
-                || path.contains("#")
-
-                || path.codePoints().anyMatch(
-                        Character::isISOControl
-                )) {
-
-            return "/";
-        }
-
-        return path;
-    }
 }
