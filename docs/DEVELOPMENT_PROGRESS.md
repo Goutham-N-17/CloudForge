@@ -1631,3 +1631,55 @@ Proceed to D1.11 node lifecycle management.
 ### Next milestone
 
 D1.12 — Final Day 01 delivery verification and development handoff for Day 02.
+
+## D1.12 — Final Day 01 Delivery and Handoff
+
+**Date:** December 2, 2026
+
+**Implementation status:** Complete for the mandatory Day 01 acceptance gates.
+
+**Verified implementation commit:**
+
+`b5081676a37a3cccd77977ba6ee4359ab9f78d5c`
+
+### Delivery verification
+
+- Pull request #7 successfully merged into main.
+- CloudForge CI executions #18, #19 and #20 passed.
+- Local main synchronized with origin/main.
+- Complete local regression: 1,444 passing tests across 78 suites.
+- Zero test failures, errors or skipped tests.
+- PostgreSQL infrastructure healthy.
+- Development and test databases cleaned successfully.
+- Flyway V1 migration preserved.
+- Runtime node lifecycle and historical metric retention verified.
+
+### Final acceptance criteria
+
+| Acceptance criterion | Result |
+|---|---|
+| Health endpoints operational | Passed |
+| PostgreSQL connectivity | Passed |
+| Persistent node registration and heartbeat | Passed |
+| Unauthorized requests rejected | Passed |
+| Continuous integration | Passed |
+
+All mandatory Day 01 functional acceptance gates are satisfied.
+
+Administrative node listing and detail HTTP endpoints remain deferred until administrative access control is implemented. The underlying internal query services are available.
+
+### Development handoff
+
+The technical handoff is available in `docs/DAILY_HANDOFF.md`.
+
+It records the verified implementation baseline, environment, architecture, API contracts, schema, configuration, operating commands, test evidence, known limitations and Day 02 scope.
+
+The final documentation pull request and post-merge CI verification remain pending at the time of this entry.
+
+### Next development milestone
+
+Day 02 — Node Agent and Command Engine.
+
+The next milestone introduces the real Java Node Agent, secure enrollment, periodic heartbeat reporting, durable command persistence, atomic command claiming, lease management, bounded retries and stale-result rejection.
+
+Day 02 must preserve all established Day 01 security, transaction and lifecycle guarantees.
