@@ -938,3 +938,625 @@ No redundant test execution was required.
 ### Next milestone
 
 D1.09.9 — Git commit, pull request and CI verification.
+
+
+## D1.09 — Security Subsystem Closure
+
+Status: Completed.
+
+Completion date: 2026-11-30.
+
+Feature commit: 781e20a.
+
+Pull request: #5.
+
+Merge commit: 117c2ac.
+
+GitHub Actions workflows:
+
+- CI #12: Passed.
+- CI #13: Passed.
+- CI #14: Passed.
+
+Local and remote main synchronization verified.
+
+Security commit ancestry verified.
+
+Local regression baseline: 573 tests.
+
+
+## D1.10.1 — Node API Architecture
+
+Status: Completed.
+
+The user approved all eight API architecture decisions.
+
+The API design is frozen for v1 implementation.
+
+Development branch:
+
+feature/node-registration-heartbeat
+
+Base commit:
+
+117c2ac5b5ca9badaec0c614c795c90ed8196bc7
+
+
+## D1.10.2 — Request and Response DTO Implementation
+
+Status: Completed locally, subject to final packaged
+class inventory confirmation.
+
+Completion date: 2026-11-30.
+
+### Implemented components
+
+- NodeRegistrationRequest
+- NodeRegistrationResponse
+- NodeHeartbeatRequest
+- NodeHeartbeatResponse
+- NodeQueryResponse
+- NodePageResponse
+- JsonConfiguration
+- StrictDoubleDeserializer
+
+### Verification
+
+- Registration DTO tests: 13 passed.
+- Heartbeat DTO tests: 38 passed.
+- Query DTO tests: 22 passed.
+- JSON boundary tests: 51 passed.
+- Combined DTO tests: 124 passed.
+- Complete clean regression: 697 passed.
+- Test classes: 43.
+- Zero failures, errors or skipped tests.
+- Full build duration: 54.444 seconds.
+- Aggregate test duration: 35.830 seconds.
+- Independent Surefire XML aggregation verified.
+- Database integrity verified.
+- Original migration unchanged.
+- Repository inventory: 12 new Java files.
+
+### Resolved issues
+
+- Incorrect registration test filename.
+- Mockito default numeric wrapper values.
+- Jackson acceptance of quoted NaN and Infinity.
+- Deprecated Jackson parser feature usage.
+- PowerShell XML report aggregation failure.
+
+### Remaining technical debt
+
+- Mockito dynamic agent configuration.
+- Sensitive database exception logging.
+- HTTP request-size restrictions.
+- Additional DTO invariant validation where needed.
+- Administrative authentication.
+- Protected node query endpoints.
+- Registration and heartbeat transactional services.
+
+### Next milestone
+
+D1.10.3 — Transactional Node Registration Service.
+
+
+## D1.10.3 — Transactional Node Registration Service
+
+Status: Completed locally.
+
+Completion date: 2026-12-01.
+
+Branch: feature/node-registration-heartbeat
+
+### Completed subproblems
+
+- D1.10.3.1: Configuration and exceptions.
+- D1.10.3.2: Registration service implementation.
+- D1.10.3.3: Service unit testing.
+- D1.10.3.4: PostgreSQL integration testing.
+- D1.10.3.5: Transaction atomicity testing.
+- D1.10.3.6: Concurrent registration testing.
+- D1.10.3.7: Final regression and documentation.
+
+### Production components
+
+- NodeProperties
+- NodeRegistrationException
+- NodeRegistrationService
+
+CloudForgeApplication registers NodeProperties.
+
+### Automated test verification
+
+- Configuration tests: 18.
+- Registration exception tests: 8.
+- Registration unit tests: 35.
+- Registration integration tests: 12.
+- Registration rollback tests: 7.
+- Registration concurrency tests: 7.
+
+New automated tests: 87.
+
+Full regression baseline: 784 tests.
+
+Test classes: 49.
+
+Failures, errors and skipped tests: 0.
+
+Full build duration: 46.495 seconds.
+
+Aggregate test duration: 32.910 seconds.
+
+Independent Surefire XML aggregation passed.
+
+Executable JAR inventory verified.
+
+### Resolved issues
+
+- Mockito spy stubbing intercepted by Spring
+  MANDATORY transactional proxies.
+- Test infrastructure bean initialization warning.
+- Unused UUID import.
+- Cached PostgreSQL activity snapshots during
+  deterministic contention monitoring.
+
+### Verified guarantees
+
+- Atomic node registration.
+- Single-use enrollment tokens.
+- Secure credential hash persistence.
+- Authentication using newly issued credentials.
+- Database-enforced node name uniqueness.
+- Rollback after partial registration writes.
+- Retry after rollback.
+- Preservation of previously committed records.
+- Concurrent registration correctness.
+- Actual unique constraint contention handling.
+
+### Remaining limitations
+
+- Registration HTTP controller not implemented.
+- Node-specific HTTP exception mappings pending.
+- Administrative authentication pending.
+- Mockito dynamic agent warning.
+- Sensitive database exception logging hardening.
+- Remote CI verification pending for this feature.
+- Deterministic contention tests depend on
+  PostgreSQL activity visibility.
+
+### Next milestone
+
+D1.10.4 — Bearer Credential Extraction.
+
+
+## D1.10.4 — Bearer Credential Extraction
+
+Status: Completed locally.
+
+Completion date: 2026-12-01.
+
+Branch: feature/node-registration-heartbeat
+
+### Completed tasks
+
+- D1.10.4.1: Bearer credential extractor.
+- D1.10.4.2: Automated security testing.
+- D1.10.4.3: Regression and documentation.
+
+### Implemented files
+
+- auth/web/BearerCredentialExtractor.java
+- auth/web/BearerCredentialExtractorTest.java
+
+### Verification
+
+- Focused security tests: 72 passed.
+- Complete regression: 856 passed.
+- Test classes: 50.
+- Zero failures, errors or skipped tests.
+- Full build duration: 57.321 seconds.
+- Aggregate test duration: 43.974 seconds.
+- Independent Surefire XML verification passed.
+- Executable JAR inventory verified.
+- Database integrity verified.
+- No new dependencies or migrations.
+
+### Remaining limitations
+
+- Actual HTTP controller integration pending.
+- Network-level header handling pending verification.
+- Authenticated heartbeat service pending.
+- Remote CI verification pending.
+
+### Next milestone
+
+D1.10.5 — Node Heartbeat Entity Operations.
+
+
+## D1.10.5 — Node Heartbeat Entity Operations
+
+Status: Completed locally.
+
+Completion date: 2026-12-01.
+
+Branch: feature/node-registration-heartbeat
+
+### Completed tasks
+
+- D1.10.5.1: Heartbeat exceptions and entity mutation.
+- D1.10.5.2: Entity validation and scheduling tests.
+- D1.10.5.3: PostgreSQL persistence testing.
+- D1.10.5.4: Final regression and documentation.
+
+### Production changes
+
+- Modified Node.java.
+- Added NodeHeartbeatException.java.
+- Corrected reconciliation-aware scheduling eligibility.
+
+### New automated tests
+
+- NodeHeartbeatTest: 76 tests.
+- NodeHeartbeatPersistenceTest: 14 tests.
+
+New tests: 90.
+
+Full regression baseline: 946 tests.
+
+Test classes: 52.
+
+Failures, errors and skipped tests: 0.
+
+Full build duration: 49.550 seconds.
+Aggregate test duration: 36.340 seconds.
+
+### Verified behavior
+
+- Heartbeat sequence and epoch validation.
+- Resource capacity validation.
+- Validation before entity mutation.
+- Lifecycle state preservation.
+- Scheduling eligibility enforcement.
+- PostgreSQL heartbeat persistence.
+- Hibernate dirty checking.
+- Optimistic version increments.
+- Rollback after flushing.
+- Retry after rollback.
+- Nullable disk measurement persistence.
+- Separation of latest state and historical metrics.
+
+### Resolved issues
+
+- Duplicate validateHeartbeatIdentity declaration.
+- Trailing whitespace in Node.java.
+
+### Remaining limitations
+
+- Authenticated heartbeat service pending.
+- Concurrent heartbeat processing pending.
+- Historical metric sampling pending.
+- HTTP controller and exception mapping integration pending.
+- Node lifecycle transitions pending D1.11.
+- Mockito dynamic agent warning.
+- Remote CI verification pending.
+
+### Next milestone
+
+D1.10.6 — Authenticated Heartbeat Service.
+
+
+## D1.10.6 — Authenticated Heartbeat Service
+
+Status: Implementation and full regression completed.
+Date: 2026-12-01
+Branch: feature/node-registration-heartbeat
+
+### Completed tasks
+
+- D1.10.6.1: Metric sampling policy.
+- D1.10.6.2: Transactional heartbeat service.
+- D1.10.6.3: Service unit tests.
+- D1.10.6.4: PostgreSQL integration tests.
+- D1.10.6.5: Transaction rollback tests.
+- D1.10.6.6: Concurrent heartbeat tests.
+- D1.10.6.7: Full clean regression.
+
+### Production components
+
+- Added MetricSamplingPolicy.java.
+- Added NodeHeartbeatService.java.
+- Extended NodeProperties.java.
+- Updated application.yml.
+- Updated .env.example.
+
+### Automated verification
+
+New distinct tests: 108.
+Full regression baseline: 1054.
+Test classes: 57.
+Failures: 0.
+Errors: 0.
+Skipped: 0.
+
+Repeated concurrency executions: 48.
+Observed concurrency test failures: 0.
+
+### Verified functionality
+
+- Configurable historical metric sampling.
+- Transactional authenticated heartbeat processing.
+- Credential usage timestamp throttling.
+- Credential rotation and revocation.
+- Latest node resource utilization persistence.
+- Historical metric persistence.
+- Duplicate and stale sequence rejection.
+- Database failure rollback.
+- Concurrent sequence preservation.
+- Concurrent sampling correctness.
+
+### Resolved implementation issues
+
+- NodeProperties constructor compatibility.
+- Missing configuration binding property.
+- Java configuration syntax error.
+- Generic type inference in concurrency tests.
+- Trailing whitespace and redundant import.
+
+### Remaining limitations
+
+- Executable JAR checksum verification.
+- REST controller implementation.
+- Internal node query service.
+- HTTP exception mappings.
+- Deterministic heartbeat lock contention testing.
+- Standalone downstream database failure testing.
+- Remote GitHub CI verification.
+- Node lifecycle management.
+- Historical metric retention.
+- Mockito dynamic agent warning.
+
+### Next milestone
+
+D1.10.7 — REST Controllers and Node Query Service.
+
+
+## D1.10.7 — REST Controllers and Node Query Service
+
+Date: 2026-12-01.
+Status: Implemented and locally verified.
+Branch: feature/node-registration-heartbeat.
+
+### Completed tasks
+
+- D1.10.7.1: Agent REST controller.
+- D1.10.7.2: HTTP exception mappings.
+- D1.10.7.3: Internal node query service.
+- D1.10.7.4.1: Query service unit tests.
+- D1.10.7.4.2: Agent controller HTTP tests.
+- D1.10.7.4.3: PostgreSQL query integration tests.
+- D1.10.7.5: Full regression and documentation.
+
+### Production components
+
+Added:
+
+- AgentController.java
+- NodeQueryService.java
+- NodeQueryException.java
+
+Updated:
+
+- GlobalExceptionHandler.java
+
+### Test components
+
+Added:
+
+- NodeQueryServiceTest.java
+- AgentControllerTest.java
+- NodeQueryIntegrationTest.java
+
+New distinct tests: 82.
+
+Full regression baseline: 1136.
+Test classes: 60.
+Failures: 0.
+Errors: 0.
+Skipped: 0.
+
+Independent XML report verification passed.
+
+Executable JAR packaging, SHA256 calculation
+and class verification completed.
+
+### Verified capabilities
+
+- Registration HTTP request handling.
+- Authenticated heartbeat HTTP request handling.
+- Strict JSON processing.
+- Request validation.
+- Domain exception mapping.
+- Sanitized error responses.
+- Internal node detail retrieval.
+- Pagination and lifecycle status filtering.
+- Deterministic sorting.
+- Removed node visibility policy.
+- Scheduling eligibility representation.
+
+### Remaining limitations
+
+- Full application HTTP-to-database integration.
+- Deterministic heartbeat lock contention testing.
+- Standalone transaction failure testing.
+- Administrative authentication.
+- Safe operator enrollment token bootstrap.
+- Node lifecycle and health management.
+- Historical metric retention.
+- Remote GitHub CI verification.
+- Mockito dynamic agent warning.
+
+Administrative node query HTTP endpoints remain
+deliberately unexposed.
+
+### Next milestone
+
+D1.10.8 — End-to-End API Integration and
+Concurrency Verification.
+
+
+## D1.10.8 — API Integration and Concurrency
+
+Date: 2026-12-02.
+Status: Implemented and locally verified.
+Branch: feature/node-registration-heartbeat.
+
+### Completed tasks
+
+- D1.10.8.1: Registration API integration.
+- D1.10.8.2: Heartbeat API integration.
+- D1.10.8.3: Concurrent API requests.
+- D1.10.8.4: Deterministic database lock contention.
+- D1.10.8.5: Service-owned transaction failure tests.
+- D1.10.8.6: Full regression and documentation.
+
+### Added test classes
+
+- NodeRegistrationApiIntegrationTest.java
+- NodeHeartbeatApiIntegrationTest.java
+- AgentApiConcurrencyTest.java
+- AgentApiLockContentionTest.java
+- AgentApiRollbackTest.java
+
+### Verification results
+
+New distinct integration tests: 58.
+
+Full regression baseline: 1194.
+
+Test classes: 65.
+Failures: 0.
+Errors: 0.
+Skipped: 0.
+
+Independent Surefire XML verification: passed.
+
+Database contention markers: 4.
+Transaction failure markers: 5.
+
+Executable JAR packaging and SHA256 verification
+completed successfully.
+
+Both application databases verified clean.
+
+Flyway migration remains unchanged.
+
+### Verified capabilities
+
+- Full application registration processing.
+- Full application heartbeat processing.
+- Registration-issued credential authentication.
+- Concurrent registration protection.
+- Concurrent heartbeat sequence protection.
+- Historical metric sampling under concurrency.
+- Deterministic PostgreSQL row lock contention.
+- Credential revocation visibility after locking.
+- Independent node heartbeat processing.
+- Service-owned transaction rollback.
+- Recovery after database failures.
+- Sanitized HTTP error responses.
+
+### Production changes
+
+No additional production Java changes,
+dependencies or database migrations were
+required during D1.10.8.
+
+### Remaining limitations
+
+- Actual network socket verification.
+- Safe operator enrollment token bootstrap.
+- Administrative authentication and query endpoints.
+- Node lifecycle and health management.
+- Historical metric retention.
+- Remote GitHub CI verification.
+- Mockito dynamic agent warning.
+- Production performance benchmarks.
+
+### Next milestone
+
+D1.10.9 — Runtime API Verification,
+Git Commit and GitHub CI.
+
+
+## D1.10.9 — Operator Bootstrap and Runtime Verification
+
+Date: 2026-12-02.
+Branch: feature/node-registration-heartbeat.
+
+Status: Runtime verified. Security review and
+remote CI verification pending.
+
+### Completed tasks
+
+- D1.10.9.1: Operator command and tests.
+- D1.10.9.2.1: Full regression and packaging.
+- D1.10.9.2.2: Packaged operator execution.
+- D1.10.9.2.3: HTTP server startup.
+- D1.10.9.2.4: Registration and heartbeat verification.
+- D1.10.9.2.5: Runtime cleanup.
+
+### Added production component
+
+EnrollmentTokenCommand.java
+
+### Added test components
+
+EnrollmentTokenCommandTest.java
+EnrollmentTokenCommandIntegrationTest.java
+
+### Verification
+
+Full regression: 1238 tests passed.
+Test classes: 67.
+Production Java files: 45.
+
+Packaged CLI issued a valid enrollment token.
+
+Real HTTP registration succeeded.
+
+Two authenticated heartbeats succeeded.
+
+Duplicate and unauthenticated heartbeat requests
+were rejected with the expected HTTP statuses.
+
+Latest node state and historical metrics were
+independently verified using PostgreSQL.
+
+Runtime database records were removed.
+
+Both development and test databases are empty.
+
+### Remaining limitations
+
+- Administrative authentication.
+- Administrative HTTP query endpoints.
+- HTTPS and TLS.
+- API rate limiting.
+- Node health lifecycle transitions.
+- Workload inventory reconciliation.
+- Historical metric retention.
+- Remote GitHub CI verification.
+- Mockito dynamic agent warning.
+
+The precise cause of the initial runtime
+registration HTTP 401 remains unconfirmed.
+
+### Next milestone
+
+Complete security review and Git preparation.
+
+Commit and push the feature branch.
+
+Verify GitHub CI and merge the pull request.
+
+Proceed to D1.11 node lifecycle management.

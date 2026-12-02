@@ -604,3 +604,651 @@ runtime HTTP requests.
 
 The targeted package inspection is not a comprehensive
 secret or dependency vulnerability scan.
+
+
+## D1.10.2 — DTO Implementation Verification
+
+Date: 2026-11-30
+
+Environment:
+
+- Windows development environment
+- Java 21.0.13.1
+- Spring Boot 3.5.16
+- PostgreSQL 17.12
+- Maven Wrapper 3.9.16
+
+### Automated test results
+
+| Test category | Tests passed |
+|---|---:|
+| Previous regression baseline | 573 |
+| Registration DTO | 13 |
+| Heartbeat DTO | 38 |
+| Query DTO | 22 |
+| JSON boundary validation | 51 |
+| Total | 697 |
+
+Test classes: 43.
+
+Failures: 0.
+
+Errors: 0.
+
+Skipped: 0.
+
+### Measured execution durations
+
+| Measurement | Duration |
+|---|---:|
+| Registration DTO compilation | 6.571 s |
+| Heartbeat DTO compilation | 7.621 s |
+| Node query DTO compilation | 7.255 s |
+| Combined DTO test build | 15.881 s |
+| Full clean regression build | 54.444 s |
+| Aggregate Surefire suite duration | 35.830 s |
+
+### Build artifact
+
+File: control-plane-0.1.0-SNAPSHOT.jar
+
+Size: 57,613,488 bytes.
+
+Production Java source files: 34.
+
+Test Java source files: 43.
+
+### Database integrity
+
+Both cloudforge and cloudforge_test application tables
+were empty after regression.
+
+Flyway schema version: 1.
+
+Flyway checksum: -1550451169.
+
+Abandoned database transactions: 0.
+
+### Interpretation
+
+The new strict JSON configuration and DTO implementation
+passed the complete existing regression suite.
+
+These measurements represent local development build
+and test execution times, not production API throughput
+or latency benchmarks.
+
+
+## D1.10.3 — Registration Service Verification
+
+Date: 2026-12-01
+
+### Automated test inventory
+
+| Category | Tests passed |
+|---|---:|
+| Previous regression baseline | 697 |
+| Node configuration tests | 18 |
+| Registration exception tests | 8 |
+| Registration service unit tests | 35 |
+| Registration integration tests | 12 |
+| Registration rollback tests | 7 |
+| Registration concurrency tests | 7 |
+| Total | 784 |
+
+Test classes: 49.
+
+Failures: 0.
+Errors: 0.
+Skipped: 0.
+
+### Local execution measurements
+
+| Measurement | Duration |
+|---|---:|
+| Registration service compilation | 5.934 s |
+| Registration unit test build | 13.686 s |
+| Registration unit test execution | 3.203 s |
+| Registration integration test build | 25.605 s |
+| Rollback test build | 19.309 s |
+| Combined 54-test registration build | 19.159 s |
+| Initial six-test concurrency build | 27.493 s |
+| Deterministic contention test build | 14.965 s |
+| Full clean regression build | 46.495 s |
+| Aggregate Surefire suite duration | 32.910 s |
+
+### Build artifact
+
+File: control-plane-0.1.0-SNAPSHOT.jar
+
+Size: 57,621,099 bytes.
+
+Production Java source files: 37.
+
+Test Java source files: 49.
+
+All three new registration production components
+were verified inside the packaged JAR.
+
+### Database verification
+
+PostgreSQL version: 17.12.
+
+Flyway migration version: 1.
+
+Flyway checksum: -1550451169.
+
+Development and test application tables were empty
+after regression.
+
+Abandoned transactions: 0.
+
+### Interpretation
+
+These measurements represent local development
+build and test execution durations.
+
+The concurrency suite verifies correctness under
+small concurrent workloads.
+
+These results are not production throughput,
+latency or scalability benchmarks.
+
+
+## D1.10.4 — Bearer Credential Extraction Verification
+
+Date: 2026-12-01
+
+### Automated test inventory
+
+| Category | Tests passed |
+|---|---:|
+| Previous regression baseline | 784 |
+| Valid Authorization headers | 13 |
+| Missing credentials | 7 |
+| Malformed authentication schemes | 12 |
+| Credential format validation | 18 |
+| Whitespace and control characters | 10 |
+| Multiple Authorization headers | 5 |
+| Header length boundaries | 4 |
+| Credential source restrictions | 2 |
+| Secret protection | 1 |
+| Total | 856 |
+
+Test classes: 50.
+Failures: 0.
+Errors: 0.
+Skipped: 0.
+
+### Execution measurements
+
+| Measurement | Duration |
+|---|---:|
+| Extractor compilation | 3.465 s |
+| Focused security test build | 13.357 s |
+| Focused security test execution | 0.591 s |
+| Full clean regression build | 57.321 s |
+| Aggregate Surefire suite duration | 43.974 s |
+
+### Build artifact
+
+File: control-plane-0.1.0-SNAPSHOT.jar
+
+Size: 57,623,254 bytes.
+
+Production Java source files: 38.
+Test Java source files: 50.
+
+BearerCredentialExtractor packaged class verified.
+
+### Database integrity
+
+Both development and test application tables empty.
+
+Flyway version: 1.
+Flyway checksum: -1550451169.
+
+These measurements describe local build and test
+execution, not production authentication latency.
+
+
+## D1.10.5 — Heartbeat Entity Operations Verification
+
+Date: 2026-12-01
+
+### Automated test inventory
+
+| Category | Tests passed |
+|---|---:|
+| Previous regression baseline | 856 |
+| Heartbeat entity unit tests | 76 |
+| PostgreSQL persistence tests | 14 |
+| Total | 946 |
+
+Test classes: 52.
+Failures: 0.
+Errors: 0.
+Skipped: 0.
+
+### Execution measurements
+
+| Measurement | Duration |
+|---|---:|
+| Entity compilation | 5.896 s |
+| Compatibility test build | 7.259 s |
+| Heartbeat unit test build | 12.316 s |
+| Heartbeat unit test execution | 1.221 s |
+| Persistence test build | 20.764 s |
+| Persistence test suite duration | 11.970 s |
+| Full clean regression build | 49.550 s |
+| Aggregate Surefire suite duration | 36.340 s |
+
+Compatibility regression: 95 existing tests passed.
+
+### Build artifact
+
+File: control-plane-0.1.0-SNAPSHOT.jar
+
+Size: 57,626,779 bytes.
+
+SHA256:
+F29FD47EDF3397BEA5FD93E39CA14FD89A306E9EF13ADB747887E785DED04543
+
+Production Java source files: 39.
+Test Java source files: 52.
+
+Packaged Node and NodeHeartbeatException
+classes verified.
+
+Compiled heartbeat method signature verified.
+
+### Database verification
+
+PostgreSQL version: 17.12.
+
+Flyway migration version: 1.
+Flyway checksum: -1550451169.
+
+Development and test application tables empty.
+
+Abandoned transactions: 0.
+
+### Interpretation
+
+These measurements describe local development
+build and test execution.
+
+Production heartbeat latency, throughput and
+concurrent scalability have not yet been measured.
+
+
+## D1.10.6 — Authenticated Heartbeat Service Verification
+
+Date: 2026-12-01
+
+### Automated test inventory
+
+| Category | Tests passed |
+|---|---:|
+| Previous regression baseline | 946 |
+| Metric sampling policy | 26 |
+| Additional configuration validation | 4 |
+| Heartbeat service unit tests | 44 |
+| PostgreSQL integration tests | 20 |
+| Transaction rollback tests | 6 |
+| Concurrent heartbeat tests | 8 |
+| Total | 1054 |
+
+Test classes: 57.
+Failures: 0.
+Errors: 0.
+Skipped: 0.
+
+### Local execution measurements
+
+| Measurement | Duration |
+|---|---:|
+| Sampling policy compatibility build | 23.504 s |
+| Heartbeat service compilation | 3.363 s |
+| Service compatibility build | 8.510 s |
+| Service unit test build | 16.431 s |
+| Service unit test suite | 5.861 s |
+| PostgreSQL integration build | 24.211 s |
+| PostgreSQL integration suite | 17.000 s |
+| Rollback test build | 21.799 s |
+| Rollback test suite | 10.860 s |
+| Initial concurrency build | 25.178 s |
+| Full clean regression | 1 min 1 s |
+
+### Repeated concurrency verification
+
+| Execution | Tests passed | Build duration |
+|---|---:|---:|
+| Initial | 8 | 25.178 s |
+| Run 1 | 8 | 18.174 s |
+| Run 2 | 8 | 14.870 s |
+| Run 3 | 8 | 14.713 s |
+| Run 4 | 8 | 15.028 s |
+| Run 5 | 8 | 16.944 s |
+
+Total repeated test executions: 48.
+Failed executions: 0.
+
+All eight concurrency tests also passed during
+the complete regression build.
+
+### Build artifact
+
+Spring Boot executable JAR packaging succeeded.
+
+Artifact:
+control-plane-0.1.0-SNAPSHOT.jar
+
+Production Java source files: 41.
+Test Java source files: 57.
+
+Artifact size and SHA256: pending verification.
+
+### Database integrity
+
+PostgreSQL version: 17.12.
+Flyway version: 1.
+Flyway checksum: -1550451169.
+
+Development and test application tables empty.
+
+Leftover test triggers: 0.
+Leftover test functions: 0.
+Abandoned transactions: 0.
+
+### Interpretation
+
+These results describe local build and test
+execution performance.
+
+Production heartbeat latency, maximum throughput
+and large-scale concurrency have not been measured.
+
+
+## D1.10.7 — REST Controllers and Query Service Verification
+
+Date: 2026-12-01.
+
+### Automated test inventory
+
+| Category | Tests passed |
+|---|---:|
+| Previous regression baseline | 1054 |
+| Node query service unit tests | 22 |
+| Agent controller HTTP tests | 38 |
+| PostgreSQL query integration tests | 22 |
+| Total | 1136 |
+
+Test classes: 60.
+Failures: 0.
+Errors: 0.
+Skipped: 0.
+
+Independent Surefire XML verification: passed.
+
+### Local execution measurements
+
+| Measurement | Duration |
+|---|---:|
+| AgentController compilation | 4.982 s |
+| Controller compatibility build | 10.782 s |
+| Exception handler compatibility build | 13.337 s |
+| Query service compilation | 6.225 s |
+| Query compatibility build | 21.936 s |
+| Query unit test build | 14.888 s |
+| Query unit test suite | 1.934 s |
+| Controller HTTP test build | 20.081 s |
+| Controller HTTP test suite | 6.082 s |
+| Query integration test build | 24.796 s |
+| Query integration test suite | 11.590 s |
+| Full clean regression | 56.484 s |
+| Aggregate test suite duration | 40.306 s |
+
+### Executable artifact
+
+Artifact: control-plane-0.1.0-SNAPSHOT.jar
+
+Size: 57639777 bytes.
+
+SHA256:
+213D66ACA1890083B4C642360D22F956FA3920C5217D43B6A177980F5697AA53
+
+Build completed: 2026-12-01 23:23:32 IST.
+
+Verified packaged classes:
+
+- AgentController
+- GlobalExceptionHandler
+- NodeQueryService
+- NodeQueryException
+- NodeHeartbeatService
+- MetricSamplingPolicy
+
+Control-plane production Java files: 44.
+Control-plane test Java files: 60.
+
+### Database verification
+
+PostgreSQL: 17.12.
+Container health: healthy.
+
+Flyway version: 1.
+Flyway checksum: -1550451169.
+
+Development and test application tables empty.
+
+Leftover test triggers: 0.
+Leftover test functions: 0.
+Abandoned transactions: 0.
+
+### Limitations
+
+These measurements represent local development
+build and test execution performance.
+
+Production HTTP latency, throughput and query
+performance at scale remain unmeasured.
+
+MockMvc test duration is not network latency.
+
+
+## D1.10.8 — API Integration and Concurrency Verification
+
+Date: 2026-12-02.
+
+### Automated test inventory
+
+| Test category | Passed |
+|---|---:|
+| Previous full regression | 1136 |
+| Registration API integration | 18 |
+| Heartbeat API integration | 24 |
+| Concurrent API requests | 8 |
+| Deterministic lock contention | 4 |
+| Service-owned transaction rollback | 4 |
+| Total | 1194 |
+
+Test classes: 65.
+Production Java files: 44.
+Failures: 0.
+Errors: 0.
+Skipped: 0.
+
+Independent Surefire XML verification: passed.
+
+### Local execution measurements
+
+| Measurement | Duration |
+|---|---:|
+| Registration API integration build | 35.493 s |
+| Registration API integration suite | 17.630 s |
+| Heartbeat API integration build | 30.135 s |
+| Heartbeat API integration suite | 15.500 s |
+| Latest concurrency build | 16.745 s |
+| Latest concurrency suite | 12.260 s |
+| Deterministic contention build | 50.520 s |
+| Deterministic contention suite | 25.890 s |
+| Transaction rollback build | 28.162 s |
+| Transaction rollback suite | 15.520 s |
+| Full clean regression | 2 min 7 sec |
+| Aggregate test suite duration | 92.910 s |
+
+### Repeated concurrency execution
+
+Four successful repeated builds are visible
+in the supplied execution logs.
+
+Distinct concurrency tests: 8.
+Confirmed repeated test executions: 32.
+Failures: 0.
+
+### Database verification markers
+
+DATABASE LOCK CONTENTION VERIFIED: 4.
+
+SERVICE-OWNED TRANSACTION FAILURE VERIFIED: 5.
+
+Both marker counts independently verified
+from Surefire XML reports.
+
+### Executable artifact
+
+Artifact: control-plane-0.1.0-SNAPSHOT.jar
+
+Size: 57639777 bytes.
+
+SHA256:
+362E4AD7F6B2CB6D91F6851CBD600381313A24A995B8A013F2B1FE2CC98E3BC9
+
+Build completed: 2026-12-02 09:43:34 IST.
+
+Verified packaged classes:
+
+- AgentController
+- GlobalExceptionHandler
+- MetricSamplingPolicy
+- NodeHeartbeatService
+- NodeQueryService
+- NodeRegistrationService
+
+### Database integrity
+
+PostgreSQL version: 17.12.
+
+Both cloudforge and cloudforge_test:
+
+- Application table rows: 0.
+- Flyway migration version: 1.
+- Flyway checksum: -1550451169.
+- Leftover test triggers: 0.
+- Leftover test functions: 0.
+
+Abandoned database transactions: 0.
+
+### Measurement limitations
+
+These are local development build and test
+execution measurements.
+
+MockMvc does not measure real network latency.
+
+Test execution durations include application
+context initialization and database operations.
+
+No production throughput, scalability or
+latency guarantees have been established.
+
+
+## D1.10.9 — Operator and Runtime Verification
+
+Date: 2026-12-02.
+
+### Automated test inventory
+
+| Category | Tests passed |
+|---|---:|
+| Previous full regression | 1194 |
+| Operator command unit tests | 32 |
+| Operator command integration tests | 12 |
+| Total | 1238 |
+
+Test classes: 67.
+Production Java files: 45.
+Failures: 0.
+Errors: 0.
+Skipped: 0.
+
+### Local measurements
+
+| Measurement | Duration |
+|---|---:|
+| Operator command compilation | 4.434 s |
+| Operator unit test build | 9.097 s |
+| Compatibility regression build | 9.459 s |
+| Operator integration build | 17.639 s |
+| Operator integration suite | 13.880 s |
+| Full clean regression | 75 s |
+| Aggregate test suite duration | 54.878 s |
+| Successful operator startup | 6.243 s |
+| Successful control plane restart | 9.819 s |
+
+Compatibility regression: 134 tests passed.
+
+### Executable artifact
+
+Artifact: control-plane-0.1.0-SNAPSHOT.jar
+
+Size: 57643473 bytes.
+
+SHA256:
+61F283683459A6C35EF410818C915C169CC28F7E781A88B28ADD0AF5CA21C5F7
+
+Build completed: 2026-12-02 10:15:42 IST.
+
+All eight required packaged components verified.
+
+### Runtime observations
+
+Registered nodes: 1.
+Accepted heartbeats: 2.
+Rejected duplicate heartbeats: 1.
+Rejected unauthenticated heartbeats: 1.
+Historical metric samples: 1.
+
+Heartbeat separation: 19.881 seconds.
+
+Configured historical sampling interval: 60 seconds.
+
+Latest persisted simulated node telemetry:
+
+- CPU usage: 42.5 percent.
+- Memory used: 3072 MiB.
+- Disk free: 48000 MiB.
+- Running workloads: 0.
+- Last heartbeat sequence: 2.
+
+### Cleanup verification
+
+Both databases contain zero application records.
+
+Leftover test triggers: 0.
+Leftover test functions: 0.
+
+Flyway version: 1.
+Flyway checksum: -1550451169.
+
+Temporary PowerShell secret variables removed.
+
+### Limitations
+
+Startup and build durations are local measurements.
+
+Heartbeat separation is not HTTP response latency.
+
+No production throughput or scalability benchmarks
+have been established.

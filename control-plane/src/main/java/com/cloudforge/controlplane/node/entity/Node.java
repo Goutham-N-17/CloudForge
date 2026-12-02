@@ -1,6 +1,11 @@
 package com.cloudforge.controlplane.node.entity;
 
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
 import com.cloudforge.common.enums.NodeStatus;
+import com.cloudforge.controlplane.node.exception.NodeHeartbeatException;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -11,10 +16,6 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
-
-import java.time.Instant;
-import java.util.Objects;
-import java.util.UUID;
 
 @Entity
 @Table(name = "nodes")
@@ -202,7 +203,9 @@ public class Node {
     // ========================================================
 
     public boolean isSchedulable() {
-        return status.isSchedulable();
+
+        return status == NodeStatus.READY
+                && !reconciliationRequired;
     }
 
     public boolean isRemoved() {
@@ -348,4 +351,190 @@ public class Node {
     public Long getVersion() {
         return version;
     }
+
+    public void acceptHeartbeat(
+
+            long incomingEpoch,
+
+            long incomingSequence,
+
+            double cpuUsagePercent,
+
+            long memoryUsedMib,
+
+            Long diskFreeMib,
+
+            int runningWorkloads,
+
+            Instant receivedAt
+
+    ) {
+
+    // Validate everything before modifying entity state.
+
+        validateHeartbeatIdentity(
+                incomingEpoch,
+                incomingSequence
+        );
+
+        validateHeartbeatResources(
+                cpuUsagePercent,
+                memoryUsedMib,
+                diskFreeMib,
+                runningWorkloads
+        );
+
+        validateHeartbeatTimestamp(receivedAt);
+
+
+        // All validation has succeeded.
+
+        this.cpuUsagePercent = cpuUsagePercent;
+
+        this.memoryUsedMib = memoryUsedMib;
+
+        this.diskFreeMib = diskFreeMib;
+
+        this.runningWorkloads = runningWorkloads;
+
+        this.lastHeartbeatSequence = incomingSequence;
+
+        this.lastHeartbeatAt = receivedAt;
+
+        this.updatedAt = receivedAt;
+    }
+
+private void validateHeartbeatIdentity(
+
+        long incomingEpoch,
+
+        long incomingSequence
+
+) {
+
+    if (status == NodeStatus.DISABLED
+            || status == NodeStatus.REMOVED) {
+
+        throw new NodeHeartbeatException(
+                NodeHeartbeatException.Reason
+                        .NODE_NOT_ELIGIBLE
+        );
+    }
+
+    if (incomingEpoch <= 0
+            || incomingSequence <= 0) {
+
+        throw new NodeHeartbeatException(
+                NodeHeartbeatException.Reason
+                        .INVALID_REQUEST
+        );
+    }
+
+    if (incomingEpoch != registrationEpoch) {
+
+        throw new NodeHeartbeatException(
+                NodeHeartbeatException.Reason
+                        .REGISTRATION_EPOCH_MISMATCH
+        );
+    }
+
+    if (!isNewerHeartbeat(
+            incomingEpoch,
+            incomingSequence
+    )) {
+
+        throw new NodeHeartbeatException(
+                NodeHeartbeatException.Reason
+                        .STALE_HEARTBEAT
+        );
+    }
+}
+
+
+private void validateHeartbeatResources(
+
+        double cpuUsagePercent,
+
+        long memoryUsedMib,
+
+        Long diskFreeMib,
+
+        int runningWorkloads
+
+) {
+
+    if (!Double.isFinite(cpuUsagePercent)
+            || cpuUsagePercent < 0.0
+            || cpuUsagePercent > 100.0) {
+
+        throw invalidResourceUsage();
+    }
+
+    if (memoryUsedMib < 0
+            || memoryUsedMib > memoryCapacityMib) {
+
+        throw invalidResourceUsage();
+    }
+
+    if (diskFreeMib != null) {
+
+        if (diskFreeMib < 0) {
+
+            throw invalidResourceUsage();
+        }
+
+        if (diskCapacityMib != null
+                && diskFreeMib > diskCapacityMib) {
+
+            throw invalidResourceUsage();
+        }
+    }
+
+    if (runningWorkloads < 0) {
+
+        throw invalidResourceUsage();
+    }
+}
+
+
+private NodeHeartbeatException invalidResourceUsage() {
+
+    return new NodeHeartbeatException(
+            NodeHeartbeatException.Reason
+                    .INVALID_RESOURCE_USAGE
+    );
+}
+
+private void validateHeartbeatTimestamp(
+        Instant receivedAt
+) {
+
+    if (receivedAt == null) {
+
+        throw invalidHeartbeatTimestamp();
+    }
+
+    if (receivedAt.isBefore(createdAt)
+            || receivedAt.isBefore(updatedAt)) {
+
+        throw invalidHeartbeatTimestamp();
+    }
+
+    if (lastHeartbeatAt != null
+            && receivedAt.isBefore(lastHeartbeatAt)) {
+
+        throw invalidHeartbeatTimestamp();
+    }
+}
+
+
+private NodeHeartbeatException invalidHeartbeatTimestamp() {
+
+    return new NodeHeartbeatException(
+            NodeHeartbeatException.Reason
+                    .INVALID_TIMESTAMP
+    );
+}
+
+
 }

@@ -345,3 +345,592 @@ response contract.
 
 Internal exception reasons and sensitive request values
 must not be exposed to API clients.
+
+
+## Node Agent API Contracts
+
+Status: DTO implementation completed.
+HTTP controllers and transactional services pending.
+
+### Node Registration
+
+POST /api/v1/agents/register
+
+Request fields:
+
+| Field | Type | Required |
+|---|---|---|
+| enrollmentToken | String | Yes |
+| nodeName | String | Yes |
+| hostname | String | Yes |
+| platform | String | Yes |
+| architecture | String | Yes |
+| osVersion | String | No |
+| agentVersion | String | Yes |
+| cpuCapacityMillicores | Integer | Yes |
+| memoryCapacityMib | Long | Yes |
+| diskCapacityMib | Long | No |
+
+Successful response: HTTP 201 Created.
+
+Response fields:
+
+- nodeId
+- nodeName
+- status
+- registrationEpoch
+- credential
+- heartbeatIntervalSeconds
+- registeredAt
+
+Initial status: REGISTERING.
+
+Initial registration epoch: 1.
+
+The enrollment token is validated by the enrollment
+security service.
+
+Raw node credentials must only be delivered after
+successful transaction completion.
+
+Registration responses must use Cache-Control: no-store.
+
+
+### Node Heartbeat
+
+POST /api/v1/agents/{nodeId}/heartbeat
+
+Authentication:
+
+Authorization: Bearer <node-credential>
+
+Request fields:
+
+| Field | Type | Required |
+|---|---|---|
+| registrationEpoch | Long | Yes |
+| sequence | Long | Yes |
+| cpuUsagePercent | Double | Yes |
+| memoryUsedMib | Long | Yes |
+| diskFreeMib | Long | No |
+| runningWorkloads | Integer | Yes |
+
+CPU utilization must be finite and between 0 and 100.
+
+Memory and disk utilization must satisfy registered
+resource capacity constraints.
+
+Successful response: HTTP 200 OK.
+
+Response fields:
+
+- nodeId
+- registrationEpoch
+- acceptedSequence
+- status
+- reconciliationRequired
+- heartbeatIntervalSeconds
+- serverTime
+
+
+### Planned Node Error Codes
+
+| HTTP | Code |
+|---|---|
+| 400 | INVALID_REQUEST |
+| 400 | VALIDATION_FAILED |
+| 401 | INVALID_ENROLLMENT_TOKEN |
+| 401 | AUTHENTICATION_FAILED |
+| 403 | ACCESS_DENIED |
+| 409 | NODE_NAME_CONFLICT |
+| 409 | REGISTRATION_EPOCH_MISMATCH |
+| 409 | STALE_HEARTBEAT |
+| 500 | INTERNAL_ERROR |
+
+Node-specific HTTP mappings remain pending.
+
+
+### Administrative Node Queries
+
+GET /api/v1/nodes
+GET /api/v1/nodes/{nodeId}
+
+These endpoints require administrator authentication
+and must not be exposed before access control exists.
+
+NodeQueryResponse contains 25 approved fields covering
+node identity, capacity, resource utilization, lifecycle,
+heartbeat information and scheduling eligibility.
+
+NodePageResponse contains:
+
+- nodes
+- page
+- size
+- totalElements
+- totalPages
+- hasNext
+- hasPrevious
+
+Page numbers are zero-based.
+
+
+### JSON Validation Policy
+
+- Unknown JSON properties rejected, except properties
+  explicitly configured to be ignored.
+- Duplicate JSON property names rejected.
+- Trailing JSON tokens rejected.
+- Numeric strings rejected for numeric request fields.
+- Floating-point values rejected for integer fields.
+- Nonnumeric CPU values rejected.
+- Non-finite CPU values rejected.
+- Required null values rejected by Bean Validation.
+- Unknown optional resource metrics preserved as null.
+- Enrollment tokens excluded from request serialization.
+
+
+## Node Registration Service Implementation Status
+
+Updated: 2026-12-01
+
+NodeRegistrationService.register(NodeRegistrationRequest)
+is implemented and verified at the service layer.
+
+### Implemented behavior
+
+- Registration metadata validation.
+- Enrollment token authentication and locking.
+- Node name normalization.
+- Database-enforced node name uniqueness.
+- Initial REGISTERING lifecycle state.
+- Registration epoch initialized to 1.
+- Heartbeat sequence initialized to 0.
+- Workload reconciliation required.
+- Atomic enrollment token consumption.
+- Initial node credential issuance.
+- Configurable heartbeat interval.
+- Server-controlled registration timestamp.
+
+### Failure behavior
+
+Invalid metadata:
+
+NodeRegistrationException.INVALID_REQUEST
+
+Duplicate node name:
+
+NodeRegistrationException.NODE_NAME_CONFLICT
+
+Enrollment authentication failures retain the existing
+EnrollmentTokenException reasons.
+
+Unexpected persistence errors are not incorrectly
+translated into node name conflicts.
+
+A failed registration must not persist a partial node,
+consumed token or credential.
+
+### Verification
+
+- Unit tests: 35 passed.
+- PostgreSQL integration tests: 12 passed.
+- Transaction rollback tests: 7 passed.
+- Concurrency tests: 7 passed.
+
+### Pending HTTP implementation
+
+POST /api/v1/agents/register
+
+The registration service is ready for controller
+integration.
+
+HTTP status mappings, response headers and complete
+HTTP endpoint verification remain pending.
+
+
+## Bearer Credential Extraction
+
+Updated: 2026-12-01
+
+Status: Implemented at the request extraction layer.
+
+Protected node endpoints accept credentials through:
+
+Authorization: Bearer <credential>
+
+### Header requirements
+
+- Exactly one Authorization header.
+- Case-insensitive Bearer scheme.
+- Canonical 43-character Base64URL credential.
+- Maximum header length of 256 characters.
+
+### Failure classification
+
+Missing or blank Authorization header:
+
+AuthenticationException.Reason.MISSING_CREDENTIAL
+
+Invalid or ambiguous Authorization header:
+
+AuthenticationException.Reason.MALFORMED_CREDENTIAL
+
+Both reasons use the existing authentication error
+mapping:
+
+HTTP 401 Unauthorized
+Code: AUTHENTICATION_FAILED
+WWW-Authenticate: Bearer
+
+Header parsing does not establish node identity.
+
+NodeAuthenticationService remains responsible for
+credential verification, ownership and lifecycle checks.
+
+Controller integration remains pending.
+
+
+## Heartbeat Entity Operations
+
+Updated: 2026-12-01
+
+Status: Implemented at the domain and persistence layers.
+
+### Domain operation
+
+Node.acceptHeartbeat(
+    incomingEpoch,
+    incomingSequence,
+    cpuUsagePercent,
+    memoryUsedMib,
+    diskFreeMib,
+    runningWorkloads,
+    receivedAt
+)
+
+### Updated fields
+
+- cpuUsagePercent
+- memoryUsedMib
+- diskFreeMib
+- runningWorkloads
+- lastHeartbeatSequence
+- lastHeartbeatAt
+- updatedAt
+
+### Validation failure mappings
+
+| Exception reason | Planned HTTP status | API code |
+|---|---:|---|
+| INVALID_REQUEST | 400 | VALIDATION_FAILED |
+| INVALID_RESOURCE_USAGE | 400 | VALIDATION_FAILED |
+| REGISTRATION_EPOCH_MISMATCH | 409 | REGISTRATION_EPOCH_MISMATCH |
+| STALE_HEARTBEAT | 409 | STALE_HEARTBEAT |
+| NODE_NOT_ELIGIBLE | 403 | ACCESS_DENIED |
+| INVALID_TIMESTAMP | 500 | INTERNAL_ERROR |
+
+These HTTP exception mappings remain pending
+controller integration.
+
+### Additional behavior
+
+Missing disk measurements replace previous disk
+measurements with null.
+
+Unknown disk capacity permits nonnegative disk
+measurements without an upper capacity bound.
+
+Heartbeat sequence gaps are permitted.
+
+Rejected heartbeats must not mutate node state.
+
+Heartbeat acceptance does not change node lifecycle
+status or complete workload reconciliation.
+
+### Remaining integration
+
+POST /api/v1/agents/{nodeId}/heartbeat
+
+Authentication, transactional locking, historical
+metric sampling and HTTP response handling remain
+pending service and controller integration.
+
+
+## Authenticated Heartbeat Service
+
+Updated: 2026-12-01
+Status: Service layer implemented and verified.
+
+### Service operation
+
+NodeHeartbeatService.acceptHeartbeat(
+    UUID nodeId,
+    String rawCredential,
+    NodeHeartbeatRequest request
+)
+
+### Processing guarantees
+
+- Request validation before database operations.
+- Node-level pessimistic write locking.
+- Credential authentication and ownership verification.
+- Strict registration epoch and sequence validation.
+- Latest resource utilization persistence.
+- Historical metric sampling when due.
+- Atomic transaction rollback on failure.
+
+### Configuration
+
+CLOUDFORGE_NODE_METRICS_SAMPLE_INTERVAL_SECONDS=60
+
+Historical samples are created on the first
+heartbeat and at subsequent sampling boundaries.
+
+Every accepted heartbeat updates the latest node
+state regardless of historical sampling eligibility.
+
+Rejected heartbeats do not commit credential usage
+timestamp changes.
+
+### Response
+
+NodeHeartbeatResponse contains:
+
+- nodeId
+- registrationEpoch
+- acceptedSequence
+- status
+- reconciliationRequired
+- heartbeatIntervalSeconds
+- serverTime
+
+### Pending HTTP integration
+
+POST /api/v1/agents/{nodeId}/heartbeat
+
+REST controller exposure and HTTP exception
+mapping remain assigned to D1.10.7.
+
+
+## Agent HTTP API Implementation
+
+Updated: 2026-12-01.
+
+Status: Controllers implemented and MVC-tested.
+End-to-end integration verification pending.
+
+### Registration
+
+POST /api/v1/agents/register
+
+Content-Type: application/json
+
+Success status: 201 Created.
+Cache-Control: no-store.
+
+Request: NodeRegistrationRequest.
+Response: NodeRegistrationResponse.
+
+The response contains the newly issued opaque
+node credential.
+
+### Heartbeat
+
+POST /api/v1/agents/{nodeId}/heartbeat
+
+Authorization: Bearer <node-credential>
+Content-Type: application/json
+
+Success status: 200 OK.
+Cache-Control: no-store.
+
+Request: NodeHeartbeatRequest.
+Response: NodeHeartbeatResponse.
+
+### Domain exception mappings
+
+| Reason | HTTP status | Error code |
+|---|---:|---|
+| Registration INVALID_REQUEST | 400 | VALIDATION_FAILED |
+| NODE_NAME_CONFLICT | 409 | NODE_NAME_CONFLICT |
+| Heartbeat INVALID_REQUEST | 400 | VALIDATION_FAILED |
+| INVALID_RESOURCE_USAGE | 400 | VALIDATION_FAILED |
+| REGISTRATION_EPOCH_MISMATCH | 409 | REGISTRATION_EPOCH_MISMATCH |
+| STALE_HEARTBEAT | 409 | STALE_HEARTBEAT |
+| NODE_NOT_ELIGIBLE | 403 | ACCESS_DENIED |
+| INVALID_TIMESTAMP | 500 | INTERNAL_ERROR |
+
+All errors reuse ApiErrorResponse.
+
+### Internal administrative query contract
+
+NodeQueryService provides:
+
+- getNode(UUID nodeId)
+- listNodes()
+- listNodes(int page, int size, NodeStatus status)
+
+Default page: 0.
+Default size: 20.
+Maximum size: 100.
+
+Sorting: createdAt DESC, id ASC.
+
+A null status filter excludes REMOVED nodes.
+
+Explicit REMOVED filtering is supported.
+
+Individual lookup includes removed nodes.
+
+Query exceptions:
+
+- INVALID_NODE_ID
+- INVALID_PAGINATION
+- NODE_NOT_FOUND
+
+GET /api/v1/nodes and GET /api/v1/nodes/{nodeId}
+remain deliberately unexposed pending admin
+authentication.
+
+Internal query exceptions do not yet have
+dedicated public HTTP mappings.
+
+
+## Full Application Agent API Verification
+
+Updated: 2026-12-02.
+
+### Registration API
+
+POST /api/v1/agents/register
+
+Verified:
+
+- Successful registration returns HTTP 201.
+- Node metadata is persisted.
+- Only credential hashes are stored.
+- Enrollment tokens are consumed atomically.
+- Missing, malformed, unknown, consumed and
+  revoked enrollment tokens return HTTP 401.
+- Duplicate node names return HTTP 409.
+- Rejected duplicate-name requests preserve
+  reusable enrollment tokens.
+- Invalid request data returns HTTP 400.
+- Unknown and duplicate JSON properties are rejected.
+
+### Heartbeat API
+
+POST /api/v1/agents/{nodeId}/heartbeat
+
+Verified:
+
+- Registration-issued credentials authenticate.
+- Successful heartbeats return HTTP 200.
+- Latest resource utilization is persisted.
+- First historical metric is persisted.
+- Additional historical metrics respect the
+  configured 60-second sampling interval.
+- Missing, malformed, unknown and revoked
+  credentials return HTTP 401.
+- Credential ownership violations return HTTP 403.
+- Disabled and removed nodes return HTTP 403.
+- Duplicate and stale sequences return HTTP 409.
+- Registration epoch mismatches return HTTP 409.
+- Invalid resource utilization returns HTTP 400.
+- Rejected requests preserve committed state.
+
+### Concurrent requests
+
+Duplicate registrations and heartbeat requests
+are rejected consistently under the tested
+concurrent execution scenarios.
+
+The highest successfully accepted heartbeat
+sequence remains authoritative.
+
+### Database failures
+
+Unexpected database write failures return:
+
+HTTP 500
+Error code: INTERNAL_ERROR
+Cache-Control: no-store
+
+Public error responses do not expose raw
+credentials or injected database failure details.
+
+Failed transactions can be retried when the
+underlying failure is removed.
+
+### Verification status
+
+58 new integration tests passed.
+
+Full regression: 1194 tests passed.
+
+Actual HTTP socket communication remains pending.
+
+Administrative node query endpoints and public
+enrollment token issuance remain unexposed.
+
+
+## Local Operator Enrollment Command
+
+Implemented: 2026-12-02.
+
+The command must run in non-web mode.
+
+Example:
+
+java -jar control-plane/target/control-plane-0.1.0-SNAPSHOT.jar --spring.main.web-application-type=none --cloudforge.operator.command=issue-enrollment-token --cloudforge.operator.lifetime-minutes=15
+
+Optional description:
+
+--cloudforge.operator.description
+
+Optional token lifetime:
+
+--cloudforge.operator.lifetime-minutes
+
+Default lifetime: 15 minutes.
+Supported policy range: 1 to 60 minutes.
+
+Output contains:
+
+- Token ID.
+- Creation timestamp.
+- Expiration timestamp.
+- Raw enrollment token.
+
+The raw token must not be included in source
+control, shared logs or documentation.
+
+The command does not expose an HTTP endpoint.
+
+## Real HTTP Verification
+
+Verified on 2026-12-02.
+
+Control plane address:
+
+http://127.0.0.1:8080
+
+Verified endpoints:
+
+- GET /api/v1/health
+- GET /actuator/health
+- POST /api/v1/agents/register
+- POST /api/v1/agents/{nodeId}/heartbeat
+
+Successful registration and two authenticated
+heartbeats were verified against PostgreSQL.
+
+Duplicate heartbeat: HTTP 409.
+
+Missing authentication: HTTP 401.
+
+Successful heartbeat responses use
+Cache-Control: no-store.
+
+Administrative query endpoints remain unexposed.
