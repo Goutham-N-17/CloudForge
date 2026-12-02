@@ -703,3 +703,31 @@ functional verification.
 
 Remote CI and protected Node Agent endpoint integration
 remain pending.
+
+### Node Lifecycle and Health Management
+
+CloudForge provides automatic node lifecycle management using authenticated heartbeats, PostgreSQL-backed node state and independent background schedulers.
+
+Implemented capabilities:
+
+- Node registration and revocable opaque node credentials.
+- Heartbeat epoch and sequence validation.
+- Automatic READY, SUSPECT and UNREACHABLE transitions.
+- Recovery with workload inventory reconciliation protection.
+- Transactional health evaluation using pessimistic row locking.
+- Time-aware scheduling eligibility.
+- Historical metric sampling and configurable seven-day retention.
+- Bounded metric cleanup with independent batch transactions.
+- Dedicated health monitoring and metric retention scheduler threads.
+
+### Current verification status
+
+| Metric | Result |
+|---|---:|
+| Passing automated tests | 1,444 |
+| Test suites | 78 |
+| Local regression pass rate | 100% |
+| Latest complete build | Successful |
+| Database schema version | 1 |
+
+Real node-agent execution, inventory reconciliation, administrative access control and workload orchestration remain under development.

@@ -1560,3 +1560,74 @@ Commit and push the feature branch.
 Verify GitHub CI and merge the pull request.
 
 Proceed to D1.11 node lifecycle management.
+
+## D1.11 — Node Lifecycle and Health Management
+
+**Date:** December 2, 2026
+
+**Branch:** feature/node-lifecycle-health
+
+**Status:** Implementation and local verification complete; GitHub CI and merge pending.
+
+### Completed implementation
+
+- D1.11.1: Lifecycle architecture and configuration decisions.
+- D1.11.2: Node entity lifecycle operations and persistence validation.
+- D1.11.3: Heartbeat-driven lifecycle transitions and recovery protection.
+- D1.11.4: Automatic node health monitoring with bounded candidate processing.
+- D1.11.5: Time-aware scheduling eligibility.
+- D1.11.6: Historical metric retention and automatic cleanup.
+- D1.11.7: Scheduler isolation, concurrency, transaction rollback and complete regression.
+- D1.11.8: Local runtime verification, cleanup, source review and documentation.
+
+### Newly implemented production components
+
+1. HealthMonitorProperties
+2. MetricRetentionProperties
+3. SchedulingConfiguration
+4. NodeLifecycleException
+5. NodeHealthPolicy
+6. NodeHealthService
+7. NodeHealthMonitor
+8. MetricRetentionService
+9. MetricRetentionScheduler
+
+### Verification evidence
+
+- Complete local regression: 1,444 passing tests across 78 suites.
+- New automated tests: 206.
+- Build duration: approximately 65 seconds.
+- Executable JAR generated successfully.
+- Live registration, heartbeat activation, automatic health transitions and recovery verified.
+- Live historical metric retention verified.
+- Concurrent heartbeat and lifecycle locking scenarios verified.
+- Lifecycle rollback and metric deletion batch atomicity verified.
+- Development and test database cleanup verified.
+- No new database migrations or Maven dependencies.
+- Preliminary changed-file secret scan returned zero findings.
+
+### Known limitations and deferred work
+
+- Administrative authentication and administrative node-management HTTP endpoints.
+- Real node-agent runtime and workload command processing.
+- Workload inventory reconciliation.
+- Actual workload scheduler integration.
+- Distributed scheduler coordination.
+- Explicit database lock timeouts.
+- Production TLS, request limits and rate limiting.
+- Comprehensive security and dependency vulnerability scanning.
+- Consistent dependency injection and source formatting improvements.
+
+### Pending delivery tasks
+
+- Final documentation review.
+- Stage implementation and documentation changes.
+- Create feature branch commit.
+- Push feature branch.
+- Verify GitHub Actions CI.
+- Create and merge pull request.
+- Synchronize local main branch.
+
+### Next milestone
+
+D1.12 — Final Day 01 delivery verification and development handoff for Day 02.

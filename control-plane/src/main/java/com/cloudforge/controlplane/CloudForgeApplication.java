@@ -9,11 +9,15 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 
 import com.cloudforge.controlplane.config.NodeProperties;
 import com.cloudforge.controlplane.config.SecurityProperties;
+import com.cloudforge.controlplane.config.HealthMonitorProperties;
+import com.cloudforge.controlplane.config.MetricRetentionProperties;
 
 @SpringBootApplication
 @EnableConfigurationProperties({
         SecurityProperties.class,
-        NodeProperties.class
+        NodeProperties.class,
+        HealthMonitorProperties.class,
+        MetricRetentionProperties.class
 })
 public class CloudForgeApplication {
 

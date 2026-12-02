@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.cloudforge.common.enums.NodeStatus;
 import com.cloudforge.controlplane.node.exception.NodeHeartbeatException;
+import com.cloudforge.controlplane.node.exception.NodeLifecycleException;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -142,44 +143,37 @@ public class Node {
             int cpuCapacityMillicores,
             long memoryCapacityMib,
             Long diskCapacityMib,
-            Instant now
-    ) {
+            Instant now) {
 
         this.nodeName = requireText(nodeName, "nodeName", 128);
         this.hostname = requireText(hostname, "hostname", 255);
         this.platform = requireText(platform, "platform", 50);
         this.architecture = requireText(
-                architecture, "architecture", 50
-        );
+                architecture, "architecture", 50);
 
         if (osVersion != null && osVersion.length() > 128) {
             throw new IllegalArgumentException(
-                    "osVersion cannot exceed 128 characters"
-            );
+                    "osVersion cannot exceed 128 characters");
         }
 
         this.osVersion = osVersion;
 
         this.agentVersion = requireText(
-                agentVersion, "agentVersion", 50
-        );
+                agentVersion, "agentVersion", 50);
 
         if (cpuCapacityMillicores <= 0) {
             throw new IllegalArgumentException(
-                    "CPU capacity must be positive"
-            );
+                    "CPU capacity must be positive");
         }
 
         if (memoryCapacityMib <= 0) {
             throw new IllegalArgumentException(
-                    "Memory capacity must be positive"
-            );
+                    "Memory capacity must be positive");
         }
 
         if (diskCapacityMib != null && diskCapacityMib <= 0) {
             throw new IllegalArgumentException(
-                    "Disk capacity must be positive when provided"
-            );
+                    "Disk capacity must be positive when provided");
         }
 
         this.cpuCapacityMillicores = cpuCapacityMillicores;
@@ -214,8 +208,7 @@ public class Node {
 
     public boolean isNewerHeartbeat(
             long incomingEpoch,
-            long incomingSequence
-    ) {
+            long incomingSequence) {
         return incomingEpoch == registrationEpoch
                 && incomingSequence > lastHeartbeatSequence;
     }
@@ -227,13 +220,11 @@ public class Node {
     private static String requireText(
             String value,
             String fieldName,
-            int maxLength
-    ) {
+            int maxLength) {
 
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(
-                    fieldName + " must not be blank"
-            );
+                    fieldName + " must not be blank");
         }
 
         String normalized = value.strip();
@@ -241,8 +232,7 @@ public class Node {
         if (normalized.length() > maxLength) {
             throw new IllegalArgumentException(
                     fieldName + " cannot exceed "
-                            + maxLength + " characters"
-            );
+                            + maxLength + " characters");
         }
 
         return normalized;
@@ -370,22 +360,19 @@ public class Node {
 
     ) {
 
-    // Validate everything before modifying entity state.
+        // Validate everything before modifying entity state.
 
         validateHeartbeatIdentity(
                 incomingEpoch,
-                incomingSequence
-        );
+                incomingSequence);
 
         validateHeartbeatResources(
                 cpuUsagePercent,
                 memoryUsedMib,
                 diskFreeMib,
-                runningWorkloads
-        );
+                runningWorkloads);
 
         validateHeartbeatTimestamp(receivedAt);
-
 
         // All validation has succeeded.
 
@@ -404,137 +391,249 @@ public class Node {
         this.updatedAt = receivedAt;
     }
 
-private void validateHeartbeatIdentity(
+    private void validateHeartbeatIdentity(
 
-        long incomingEpoch,
+            long incomingEpoch,
 
-        long incomingSequence
+            long incomingSequence
 
-) {
+    ) {
 
-    if (status == NodeStatus.DISABLED
-            || status == NodeStatus.REMOVED) {
+        if (status == NodeStatus.DISABLED
+                || status == NodeStatus.REMOVED) {
 
-        throw new NodeHeartbeatException(
-                NodeHeartbeatException.Reason
-                        .NODE_NOT_ELIGIBLE
-        );
+            throw new NodeHeartbeatException(
+                    NodeHeartbeatException.Reason.NODE_NOT_ELIGIBLE);
+        }
+
+        if (incomingEpoch <= 0
+                || incomingSequence <= 0) {
+
+            throw new NodeHeartbeatException(
+                    NodeHeartbeatException.Reason.INVALID_REQUEST);
+        }
+
+        if (incomingEpoch != registrationEpoch) {
+
+            throw new NodeHeartbeatException(
+                    NodeHeartbeatException.Reason.REGISTRATION_EPOCH_MISMATCH);
+        }
+
+        if (!isNewerHeartbeat(
+                incomingEpoch,
+                incomingSequence)) {
+
+            throw new NodeHeartbeatException(
+                    NodeHeartbeatException.Reason.STALE_HEARTBEAT);
+        }
     }
 
-    if (incomingEpoch <= 0
-            || incomingSequence <= 0) {
+    private void validateHeartbeatResources(
 
-        throw new NodeHeartbeatException(
-                NodeHeartbeatException.Reason
-                        .INVALID_REQUEST
-        );
-    }
+            double cpuUsagePercent,
 
-    if (incomingEpoch != registrationEpoch) {
+            long memoryUsedMib,
 
-        throw new NodeHeartbeatException(
-                NodeHeartbeatException.Reason
-                        .REGISTRATION_EPOCH_MISMATCH
-        );
-    }
+            Long diskFreeMib,
 
-    if (!isNewerHeartbeat(
-            incomingEpoch,
-            incomingSequence
-    )) {
+            int runningWorkloads
 
-        throw new NodeHeartbeatException(
-                NodeHeartbeatException.Reason
-                        .STALE_HEARTBEAT
-        );
-    }
-}
+    ) {
 
-
-private void validateHeartbeatResources(
-
-        double cpuUsagePercent,
-
-        long memoryUsedMib,
-
-        Long diskFreeMib,
-
-        int runningWorkloads
-
-) {
-
-    if (!Double.isFinite(cpuUsagePercent)
-            || cpuUsagePercent < 0.0
-            || cpuUsagePercent > 100.0) {
-
-        throw invalidResourceUsage();
-    }
-
-    if (memoryUsedMib < 0
-            || memoryUsedMib > memoryCapacityMib) {
-
-        throw invalidResourceUsage();
-    }
-
-    if (diskFreeMib != null) {
-
-        if (diskFreeMib < 0) {
+        if (!Double.isFinite(cpuUsagePercent)
+                || cpuUsagePercent < 0.0
+                || cpuUsagePercent > 100.0) {
 
             throw invalidResourceUsage();
         }
 
-        if (diskCapacityMib != null
-                && diskFreeMib > diskCapacityMib) {
+        if (memoryUsedMib < 0
+                || memoryUsedMib > memoryCapacityMib) {
+
+            throw invalidResourceUsage();
+        }
+
+        if (diskFreeMib != null) {
+
+            if (diskFreeMib < 0) {
+
+                throw invalidResourceUsage();
+            }
+
+            if (diskCapacityMib != null
+                    && diskFreeMib > diskCapacityMib) {
+
+                throw invalidResourceUsage();
+            }
+        }
+
+        if (runningWorkloads < 0) {
 
             throw invalidResourceUsage();
         }
     }
 
-    if (runningWorkloads < 0) {
+    private NodeHeartbeatException invalidResourceUsage() {
 
-        throw invalidResourceUsage();
-    }
-}
-
-
-private NodeHeartbeatException invalidResourceUsage() {
-
-    return new NodeHeartbeatException(
-            NodeHeartbeatException.Reason
-                    .INVALID_RESOURCE_USAGE
-    );
-}
-
-private void validateHeartbeatTimestamp(
-        Instant receivedAt
-) {
-
-    if (receivedAt == null) {
-
-        throw invalidHeartbeatTimestamp();
+        return new NodeHeartbeatException(
+                NodeHeartbeatException.Reason.INVALID_RESOURCE_USAGE);
     }
 
-    if (receivedAt.isBefore(createdAt)
-            || receivedAt.isBefore(updatedAt)) {
+    private void validateHeartbeatTimestamp(
+            Instant receivedAt) {
 
-        throw invalidHeartbeatTimestamp();
+        if (receivedAt == null) {
+
+            throw invalidHeartbeatTimestamp();
+        }
+
+        if (receivedAt.isBefore(createdAt)
+                || receivedAt.isBefore(updatedAt)) {
+
+            throw invalidHeartbeatTimestamp();
+        }
+
+        if (lastHeartbeatAt != null
+                && receivedAt.isBefore(lastHeartbeatAt)) {
+
+            throw invalidHeartbeatTimestamp();
+        }
     }
 
-    if (lastHeartbeatAt != null
-            && receivedAt.isBefore(lastHeartbeatAt)) {
+    private NodeHeartbeatException invalidHeartbeatTimestamp() {
 
-        throw invalidHeartbeatTimestamp();
+        return new NodeHeartbeatException(
+                NodeHeartbeatException.Reason.INVALID_TIMESTAMP);
     }
-}
 
+    public boolean markReady(Instant now) {
 
-private NodeHeartbeatException invalidHeartbeatTimestamp() {
+        if (status == NodeStatus.READY) {
 
-    return new NodeHeartbeatException(
-            NodeHeartbeatException.Reason
-                    .INVALID_TIMESTAMP
-    );
-}
+            return false;
+        }
 
+        if (status != NodeStatus.REGISTERING
+                && status != NodeStatus.SUSPECT
+                && status != NodeStatus.UNREACHABLE) {
+
+            throw new NodeLifecycleException(
+                    NodeLifecycleException.Reason.INVALID_TRANSITION);
+        }
+
+        if (lastHeartbeatAt == null) {
+
+            throw new NodeLifecycleException(
+                    NodeLifecycleException.Reason.HEARTBEAT_REQUIRED);
+        }
+
+        validateLifecycleTimestamp(now);
+
+        // A recovered unreachable node must reconcile
+        // its workload inventory before scheduling.
+
+        if (status == NodeStatus.UNREACHABLE) {
+
+            reconciliationRequired = true;
+        }
+
+        applyLifecycleTransition(
+                NodeStatus.READY,
+                now);
+
+        return true;
+    }
+
+    public boolean markSuspect(Instant now) {
+
+        if (status == NodeStatus.SUSPECT) {
+
+            return false;
+        }
+
+        if (status != NodeStatus.REGISTERING
+                && status != NodeStatus.READY) {
+
+            throw new NodeLifecycleException(
+                    NodeLifecycleException.Reason.INVALID_TRANSITION);
+        }
+
+        validateLifecycleTimestamp(now);
+
+        applyLifecycleTransition(
+                NodeStatus.SUSPECT,
+                now);
+
+        return true;
+    }
+
+    public boolean markUnreachable(Instant now) {
+
+        if (status == NodeStatus.UNREACHABLE) {
+
+            return false;
+        }
+
+        if (status != NodeStatus.REGISTERING
+                && status != NodeStatus.READY
+                && status != NodeStatus.SUSPECT) {
+
+            throw new NodeLifecycleException(
+                    NodeLifecycleException.Reason.INVALID_TRANSITION);
+        }
+
+        validateLifecycleTimestamp(now);
+
+        reconciliationRequired = true;
+
+        applyLifecycleTransition(
+                NodeStatus.UNREACHABLE,
+                now);
+
+        return true;
+    }
+
+    public boolean isAutomaticallyHealthManaged() {
+
+        return switch (status) {
+
+            case REGISTERING,
+                    READY,
+                    SUSPECT,
+                    UNREACHABLE ->
+                true;
+
+            case DRAINING,
+                    DISABLED,
+                    REMOVED ->
+                false;
+        };
+    }
+
+    private void validateLifecycleTimestamp(
+            Instant now) {
+
+        if (now == null
+                || now.isBefore(createdAt)
+                || now.isBefore(updatedAt)
+                || now.isBefore(statusChangedAt)
+                || (lastHeartbeatAt != null
+                        && now.isBefore(lastHeartbeatAt))) {
+
+            throw new NodeLifecycleException(
+                    NodeLifecycleException.Reason.INVALID_TIMESTAMP);
+        }
+    }
+
+    private void applyLifecycleTransition(
+            NodeStatus targetStatus,
+            Instant now) {
+
+        this.status = targetStatus;
+
+        this.statusChangedAt = now;
+
+        this.updatedAt = now;
+    }
 
 }

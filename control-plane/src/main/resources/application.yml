@@ -72,6 +72,23 @@ cloudforge:
     unreachable-timeout-seconds: ${CLOUDFORGE_NODE_UNREACHABLE_TIMEOUT_SECONDS:60}
     metrics-sample-interval-seconds: ${CLOUDFORGE_NODE_METRICS_SAMPLE_INTERVAL_SECONDS:60}
 
+    health-monitor:
+      enabled: ${CLOUDFORGE_HEALTH_MONITOR_ENABLED:true}
+      interval-ms: ${CLOUDFORGE_HEALTH_MONITOR_INTERVAL_MS:5000}
+      batch-size: ${CLOUDFORGE_HEALTH_MONITOR_BATCH_SIZE:100}
+      max-batches-per-run: ${CLOUDFORGE_HEALTH_MONITOR_MAX_BATCHES:10}
+      initial-delay-ms: ${CLOUDFORGE_HEALTH_MONITOR_INITIAL_DELAY_MS:5000}
+
+
+    metric-retention:
+      enabled: ${CLOUDFORGE_METRIC_RETENTION_ENABLED:true}
+      retention-days: ${CLOUDFORGE_METRIC_RETENTION_DAYS:7}
+      interval-ms: ${CLOUDFORGE_METRIC_RETENTION_INTERVAL_MS:3600000}
+      batch-size: ${CLOUDFORGE_METRIC_RETENTION_BATCH_SIZE:1000}
+      max-batches-per-run: ${CLOUDFORGE_METRIC_RETENTION_MAX_BATCHES:10}
+      initial-delay-ms: ${CLOUDFORGE_METRIC_RETENTION_INITIAL_DELAY_MS:60000}
+
+
   security:
     enrollment:
       default-lifetime-minutes: ${CLOUDFORGE_ENROLLMENT_DEFAULT_LIFETIME_MINUTES:15}
