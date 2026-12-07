@@ -1790,3 +1790,110 @@ Git delivery and remote CI verification pending.
 ### Next milestone
 
 D2.02 - Secure Agent Enrollment and Credential Persistence.
+
+## D2.02 - Secure Agent Enrollment and Credential Persistence
+
+**Date:** 2026-12-07
+
+**Branch:** feature/agent-secure-enrollment
+
+**Status:** Implementation and local acceptance completed.
+Git delivery and remote CI verification pending.
+
+### Completed implementation
+
+- Immutable enrollment configuration.
+- Canonical secret validation.
+- Registration DTOs and strict response validation.
+- Bounded HTTP transport and failure classification.
+- Secure Linux identity directories.
+- Exclusive instance locking.
+- Atomic credential persistence.
+- Durable enrollment markers.
+- Enrollment orchestration and startup recovery.
+- Initial Linux runtime metadata collection.
+- Separate-JVM application integration testing.
+- Real enrollment and restart verification.
+
+### Automated verification
+
+| Metric | Result |
+|---|---:|
+| Test suites | 27 |
+| Tests | 2120 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+
+Maven clean verify: SUCCESS.
+
+This is the Node Agent reactor baseline.
+Fresh combined Control Plane and Agent CI remains pending.
+
+### Packaging verification
+
+- Artifact: node-agent-0.1.0-SNAPSHOT.jar.
+- Size: 2566984 bytes.
+- Required runtime classes present.
+- Main-Class manifest verified.
+- ZIP integrity verified.
+- Zero JUnit entries.
+
+### Real runtime verification
+
+- Ubuntu 24.04 WSL2.
+- Java 21.0.13.1.
+- PostgreSQL 17 healthy.
+- Control Plane and Actuator health UP.
+- Registration epoch: 1.
+- Heartbeat interval: 10 seconds.
+- Reported CPU capacity: 12000 millicores.
+- Reported memory capacity: 7785 MiB.
+- Agent exit code: 0.
+- Agent directories: 0700.
+- Identity and lock files: 0600.
+- Pending marker absent.
+
+### Restart and database acceptance
+
+- Restart without token or configured node name passed.
+- Original identity preserved.
+- Identity hash, inode and modification time unchanged.
+- Exactly one matching registered node.
+- Enrollment token consumed before expiry.
+- Exactly one active node credential.
+- Local credential matches database SHA-256 hash.
+- No unexpected heartbeat metrics.
+- All final database acceptance conditions passed.
+
+### Node health monitoring
+
+The node transitioned to UNREACHABLE approximately
+62.869 seconds after registration without heartbeats.
+
+The initial acceptance query incorrectly required
+REGISTERING indefinitely. The corrected verification
+passed without changing production code or database records.
+
+### Source impact
+
+- Production Java files: 23.
+- Test Java files: 27.
+- Changed files before documentation: 48.
+- No Control Plane source changes.
+- No database migration changes.
+- No new Maven dependencies.
+
+### Remaining limitations
+
+- Comprehensive Linux resource detection.
+- Authenticated periodic heartbeats.
+- Command polling and execution.
+- Operator-assisted enrollment recovery.
+- Remote TLS runtime verification.
+- Physical power-loss verification.
+- Distribution license and notice review.
+
+### Next milestone
+
+D2.03 - Linux Runtime Capacity Collection.

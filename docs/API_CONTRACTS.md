@@ -998,3 +998,73 @@ The administrative node-list and node-detail HTTP endpoints remain deferred unti
 Automatic node health monitoring and historical metric retention are internal scheduled operations.
 
 No additional public HTTP endpoints are introduced by D1.11.
+## D2.02 - Node Agent Client Registration Contract
+
+### Registration
+
+POST /api/v1/agents/register
+
+The client sends application/json and expects HTTP 201.
+
+Required response fields:
+
+- nodeId
+- nodeName
+- status
+- registrationEpoch
+- credential
+- heartbeatIntervalSeconds
+- registeredAt
+
+The initial status must be REGISTERING.
+The initial registration epoch must be 1.
+The response node name must match the requested name.
+
+Credentials use canonical unpadded Base64URL encoding
+of 32 bytes.
+
+### Client validation
+
+Reject duplicate keys, trailing JSON tokens, missing
+fields, unexpected fields, null required values,
+incorrect types and invalid scalar coercion.
+
+Reject invalid UUIDs, timestamps, credentials,
+malformed UTF-8 and unsupported content types.
+
+Reject response bodies exceeding 16 KiB.
+Do not follow redirects.
+
+### Failure classification
+
+| Outcome | Meaning |
+|---|---|
+| NOT_SUBMITTED | Client preparation failure |
+| REJECTED | Recognized server rejection |
+| UNKNOWN | Registration outcome cannot be established |
+
+HTTP 400, 401 and 409 are recognized rejection responses.
+
+Transport failures, timeouts, server errors and invalid
+responses are conservatively classified as UNKNOWN.
+
+Once persisted, the pending marker is retained following
+registration failure.
+
+No application-level automatic registration retries.
+
+### Restart semantics
+
+Existing identity reuse does not call the registration API.
+An enrollment token is not required for restart.
+
+Local identity reuse does not prove current server-side
+credential authorization.
+
+### Node lifecycle
+
+REGISTERING describes initial registration state.
+Missing heartbeats can cause transition to UNREACHABLE.
+
+This transition was verified against the real Control Plane.
+Authenticated heartbeat communication remains part of D2.04.

@@ -823,3 +823,88 @@ Day 02. Combined full regression remains pending.
 Secure Agent enrollment, resource collection,
 periodic heartbeats and durable command execution
 remain under development.
+
+### Secure Agent Enrollment and Credential Persistence
+
+**Milestone:** D2.02
+
+Implemented capabilities:
+
+- Secure single-use token enrollment.
+- Strict HTTP and JSON response validation.
+- HTTPS and numeric loopback-only HTTP.
+- Bounded HTTP response sizes and deadlines.
+- Exclusive Agent instance locking.
+- Atomic credential persistence.
+- Durable pending enrollment markers.
+- Restart without another enrollment token.
+
+#### Environment configuration
+
+| Variable | Purpose |
+|---|---|
+| CLOUDFORGE_CONTROL_PLANE_URL | Control Plane URL |
+| CLOUDFORGE_NODE_NAME | First enrollment node name |
+| CLOUDFORGE_AGENT_HOME | Absolute Linux identity directory |
+| CLOUDFORGE_ENROLLMENT_TOKEN | Single-use bootstrap token |
+
+Default URL: http://127.0.0.1:8080
+
+Default storage: ~/.cloudforge/agent
+
+#### Build
+
+    bash ./mvnw -B -pl node-agent -am clean verify
+
+#### First enrollment
+
+Start PostgreSQL and the Control Plane.
+Issue a token using the trusted local operator command.
+
+    export CLOUDFORGE_CONTROL_PLANE_URL=http://127.0.0.1:8080
+    export CLOUDFORGE_NODE_NAME=cloudforge-node-01
+    read -r -s -p "Enrollment token: " CLOUDFORGE_ENROLLMENT_TOKEN
+    echo
+    export CLOUDFORGE_ENROLLMENT_TOKEN
+    java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar
+    unset CLOUDFORGE_ENROLLMENT_TOKEN
+
+#### Restart
+
+    unset CLOUDFORGE_ENROLLMENT_TOKEN
+    unset CLOUDFORGE_NODE_NAME
+    java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar
+
+#### Secure storage
+
+| Path | Permissions |
+|---|---|
+| ~/.cloudforge | 0700 |
+| ~/.cloudforge/agent | 0700 |
+| agent.lock | 0600 |
+| identity.json | 0600 |
+| enrollment.pending | 0600 when present |
+
+Never commit credentials, tokens or identity files.
+Do not automatically retry unresolved enrollment.
+
+#### Latest verification
+
+- 2120 tests across 27 suites passed.
+- Zero failures, errors or skipped tests.
+- Real database-backed enrollment passed.
+- Credential hash consistency verified.
+- Restart without another token verified.
+- Duplicate registration absent.
+
+#### Current limitations
+
+The Agent initializes its identity and exits.
+Periodic heartbeats and command processing remain pending.
+The Control Plane may mark inactive nodes UNREACHABLE.
+
+Remote TLS verification, operator-assisted recovery and
+physical power-loss testing remain pending.
+
+The earlier foundation health-probe instructions describe
+a historical checkpoint rather than current startup behavior.
