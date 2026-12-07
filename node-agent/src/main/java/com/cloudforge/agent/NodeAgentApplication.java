@@ -1,13 +1,21 @@
-
 package com.cloudforge.agent;
 
 import com.cloudforge.agent.client.ControlPlaneClient;
 import com.cloudforge.agent.config.AgentConfig;
+import com.cloudforge.agent.enrollment.AgentEnrollmentService;
+import com.cloudforge.agent.enrollment.DefaultRegistrationRequestFactory;
+import com.cloudforge.agent.enrollment.EnrollmentInput;
+import com.cloudforge.agent.enrollment.RegistrationException;
+import com.cloudforge.agent.identity.AgentIdentity;
+import com.cloudforge.agent.identity.AgentInstanceLock;
 import com.cloudforge.agent.json.AgentJson;
 
 import java.io.IOException;
 
 public final class NodeAgentApplication {
+
+    private static final String AGENT_VERSION =
+            "0.1.0-SNAPSHOT";
 
     private NodeAgentApplication() {
     }
@@ -19,20 +27,12 @@ public final class NodeAgentApplication {
 
     static int run() {
 
-        System.out.println(
-                "===================================="
-        );
+        System.out.println("==============================");
+        System.out.println("CloudForge Node Agent");
+        System.out.println("==============================");
 
         System.out.println(
-                "       CloudForge Node Agent"
-        );
-
-        System.out.println(
-                "===================================="
-        );
-
-        System.out.println(
-                "Agent Version: 0.1.0-SNAPSHOT"
+                "Agent Version: " + AGENT_VERSION
         );
 
         System.out.println(
@@ -50,52 +50,80 @@ public final class NodeAgentApplication {
             AgentConfig config =
                     AgentConfig.fromEnvironment();
 
-            ControlPlaneClient client =
-                    new ControlPlaneClient(
-                            config,
-                            AgentJson.createMapper()
-                    );
+            try (AgentInstanceLock instanceLock =
+                         AgentInstanceLock.acquire(
+                                 config.agentHome()
+                         )) {
 
-            System.out.println(
-                    "Control Plane: "
-                            + config.controlPlaneUrl()
-            );
-
-            System.out.println(
-                    "Checking Control Plane connectivity..."
-            );
-
-            if (!client.checkHealth()) {
-
-                System.err.println(
-                        "Control Plane health check failed."
+                System.out.println(
+                        "Agent instance lock acquired"
                 );
 
-                return 1;
+                ControlPlaneClient client =
+                        new ControlPlaneClient(
+                                config,
+                                AgentJson.createMapper()
+                        );
+
+                AgentEnrollmentService enrollment =
+                        new AgentEnrollmentService(
+
+                                config,
+
+                                instanceLock,
+
+                                client::register,
+
+                                new DefaultRegistrationRequestFactory(
+                                        AGENT_VERSION
+                                ),
+
+                                EnrollmentInput::fromEnvironment
+                        );
+
+                AgentIdentity identity =
+                        enrollment.initialize();
+
+                System.out.println(
+                        "Agent identity initialized successfully"
+                );
+
+                System.out.println(
+                        "Node ID: " + identity.nodeId()
+                );
+
+                System.out.println(
+                        "Registration Epoch: "
+                                + identity.registrationEpoch()
+                );
+
+                System.out.println(
+                        "Heartbeat Interval: "
+                                + identity.heartbeatIntervalSeconds()
+                                + " seconds"
+                );
+
+                return 0;
             }
 
-            System.out.println(
-                    "Control Plane Status: UP"
-            );
-
-            System.out.println(
-                    "Agent foundation initialized successfully."
-            );
-
-            return 0;
-
-        } catch (IllegalArgumentException exception) {
+        } catch (RegistrationException exception) {
 
             System.err.println(
-                    "Agent configuration is invalid."
+                    "Agent registration failed: "
+                            + exception.reason().name()
+            );
+
+            System.err.println(
+                    "Registration outcome: "
+                            + exception.outcome().name()
             );
 
             return 1;
 
-        } catch (IOException exception) {
+        } catch (IllegalArgumentException exception) {
 
             System.err.println(
-                    "Unable to verify Control Plane connectivity."
+                    "Invalid Agent configuration"
             );
 
             return 1;
@@ -105,7 +133,20 @@ public final class NodeAgentApplication {
             Thread.currentThread().interrupt();
 
             System.err.println(
-                    "Agent initialization interrupted."
+                    "Agent initialization interrupted"
+            );
+
+            return 1;
+
+        } catch (IOException exception) {
+
+            System.err.println(
+                    "Agent initialization failed"
+            );
+
+            System.err.println(
+                    "Check Agent configuration and persistent "
+                            + "enrollment state"
             );
 
             return 1;

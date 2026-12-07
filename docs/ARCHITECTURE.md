@@ -1272,3 +1272,108 @@ execution are not implemented at this checkpoint.
 
 HTTP is used only for isolated local development.
 Production transport security remains deferred.
+
+## Day 02 - Secure Agent Enrollment Architecture
+
+### Component responsibilities
+
+| Component | Responsibility |
+|---|---|
+| AgentConfig | Validated immutable configuration |
+| EnrollmentInput | Deferred enrollment token access |
+| SecretFormatValidator | Canonical secret validation |
+| ControlPlaneClient | Registration HTTP communication |
+| BoundedHttpExecutor | Execution deadlines |
+| BoundedBodySubscriber | Response size limits |
+| StrictUtf8Decoder | Strict UTF-8 decoding |
+| RegistrationResponseReader | Response validation |
+| AgentIdentity | Immutable persistent identity |
+| SecureAgentDirectory | Linux filesystem security |
+| AgentInstanceLock | Exclusive process ownership |
+| CredentialStore | Atomic identity persistence |
+| EnrollmentAttemptStore | Durable recovery marker |
+| AgentEnrollmentService | Startup orchestration |
+| DefaultRegistrationRequestFactory | Runtime metadata |
+| NodeAgentApplication | Application entry point |
+
+### Enrollment workflow
+
+1. Load configuration.
+2. Acquire the exclusive instance lock.
+3. Inspect identity and pending enrollment state.
+4. Read enrollment input only when required.
+5. Construct registration metadata.
+6. Persist a durable pending marker.
+7. Submit registration.
+8. Validate the response.
+9. Persist the identity atomically.
+10. Finalize the marker.
+11. Complete initialization and release resources.
+
+### Recovery policy
+
+| Identity | Pending marker | Action |
+|---|---|---|
+| Absent | Absent | Permit explicit enrollment |
+| Valid | Absent | Reuse identity |
+| Valid | Matching | Finalize marker and reuse identity |
+| Absent | Present | Stop for operator recovery |
+| Invalid | Any | Stop safely |
+| Valid | Invalid or mismatching | Stop safely |
+
+Identity reuse requires matching Control Plane configuration
+and the configured node name when supplied.
+
+### Transport and filesystem security
+
+Use HTTPS with standard Java TLS validation.
+Restrict HTTP to numeric loopback addresses.
+Disable redirects and default proxy routing.
+Limit response bodies to 16 KiB.
+Enforce execution deadlines and strict JSON validation.
+
+Use native Linux storage, private permissions, ownership
+validation, symbolic-link rejection and hard-link checks.
+
+Use an exclusive OS lock with same-JVM coordination.
+Retain the lock file across restarts.
+
+Persist identity through private temporary files, file
+synchronization, atomic moves and directory synchronization.
+
+### Distributed consistency
+
+The server transaction and local filesystem do not share
+one atomic transaction.
+
+The pending marker prevents unsafe automatic re-enrollment.
+It is not a server-side idempotency key.
+
+### Runtime metadata
+
+Registration collects hostname, platform, architecture,
+OS version, CPU capacity and memory capacity.
+
+CPU capacity is expressed in millicores.
+Memory capacity is expressed in MiB.
+Disk capacity collection is deferred to D2.03.
+
+### Implementation boundaries
+
+Credentials are protected by filesystem permissions,
+not encryption at rest.
+
+Root and malicious same-user processes are outside the
+local credential protection boundary.
+Trusted ancestor directories are assumed.
+
+Process-termination recovery is tested.
+Physical power-loss durability remains unverified.
+Remote TLS deployment remains unverified.
+Operator-assisted enrollment recovery remains pending.
+
+The current Agent lifecycle is one-shot initialization.
+Authenticated heartbeat communication remains pending.
+
+No Control Plane code or database schema changes were
+required for this milestone.

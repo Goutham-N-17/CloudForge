@@ -1831,3 +1831,80 @@ and WSL networking reconfiguration.
 
 **Trade-off:** This local deployment does not establish
 multi-host networking or production TLS readiness.
+
+## ADR-095 - Deferred Enrollment Token Access
+
+**Status:** Accepted
+
+Read enrollment tokens only for permitted first enrollment.
+Keep bootstrap secrets outside general Agent configuration.
+
+## ADR-096 - Restricted Registration Transport
+
+**Status:** Accepted
+
+Support HTTPS and numeric loopback-only HTTP.
+Disable redirects and default proxy routing.
+Bound HTTP responses and execution deadlines.
+
+## ADR-097 - Strict Registration Validation
+
+**Status:** Accepted
+
+Validate DTOs, canonical secrets, UTF-8, JSON structure
+and response identity. Classify failures explicitly.
+
+## ADR-098 - Protected Local Agent Identity
+
+**Status:** Accepted
+
+Use private Linux POSIX identity storage.
+Bind identity reuse to configured server and node name.
+
+Credentials are not encrypted at rest.
+
+## ADR-099 - Exclusive Ownership and Atomic Persistence
+
+**Status:** Accepted
+
+Use a retained OS lock file, same-JVM coordination,
+private temporary files, file synchronization,
+atomic publication and directory synchronization.
+
+## ADR-100 - Conservative Enrollment Recovery
+
+**Status:** Accepted
+
+Persist a nonsecret marker before registration.
+Retain it following failure or ambiguous outcomes.
+Finalize only when a valid matching identity exists.
+
+Operator-assisted recovery is deferred.
+
+## ADR-101 - Testable Enrollment Orchestration
+
+**Status:** Accepted
+
+Inject registration communication, request construction
+and deferred enrollment input into the enrollment service.
+
+Keep filesystem and locking responsibilities separate.
+
+## ADR-102 - Provisional Capacity Collection
+
+**Status:** Accepted
+
+Collect mandatory registration metadata from Linux and
+Java runtime APIs. Defer comprehensive resource detection
+to D2.03.
+
+## ADR-103 - Real Enrollment and Restart Acceptance
+
+**Status:** Accepted
+
+Require automated regression, packaging verification,
+real enrollment, secure persistence, restart reuse
+and credential hash consistency.
+
+Treat missing-heartbeat lifecycle transitions independently
+of successful enrollment.
