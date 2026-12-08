@@ -1439,3 +1439,93 @@ up to 15 seconds for cooperative cleanup.
 
 Successful heartbeat processing does not clear workload
 inventory reconciliation requirements.
+
+## Command Lifecycle Domain Architecture - D2.06
+
+### Components
+
+Command:
+- Maintains logical command state.
+- Allocates execution attempt numbers.
+- Enforces attempt budgets and command deadlines.
+- Validates legal state transitions.
+
+CommandAttempt:
+- Maintains individual execution state.
+- Validates lease deadlines.
+- Stores execution results and failure information.
+- Prevents reopening terminal attempts.
+
+CommandLifecycleCoordinator:
+- Coordinates command and attempt transitions.
+- Validates cross-entity relationships.
+- Caps execution leases at command deadlines.
+- Applies trusted retry decisions.
+- Preserves historical execution attempts.
+
+### Component interaction
+
+Future Transactional Command Service
+    |
+    v
+CommandLifecycleCoordinator
+    |
+    +-- Command
+    |
+    +-- CommandAttempt
+
+The lifecycle coordinator is independent of Spring
+repositories and database infrastructure.
+
+Future transactional services must acquire appropriate
+locks, authenticate Agent requests, verify lease
+ownership and persist coordinated changes atomically.
+
+### Supported command transitions
+
+| From | To |
+|---|---|
+| PENDING | CLAIMED |
+| PENDING | CANCELLED |
+| PENDING | EXPIRED |
+| CLAIMED | SUCCEEDED |
+| CLAIMED | FAILED |
+| CLAIMED | PENDING |
+| CLAIMED | RECONCILING |
+| RECONCILING | PENDING |
+| RECONCILING | SUCCEEDED |
+| RECONCILING | FAILED |
+
+Reconciliation resolution methods exist at the entity
+level. Evidence-driven reconciliation orchestration
+is not yet implemented.
+
+### Supported attempt transitions
+
+| From | To |
+|---|---|
+| CLAIMED | SUCCEEDED |
+| CLAIMED | FAILED |
+| CLAIMED | LEASE_EXPIRED |
+| CLAIMED | CANCELLED |
+
+### Retry semantics
+
+A definitive failed attempt may permit another
+execution attempt when:
+
+- Trusted server-side policy permits retry.
+- Remaining attempts are available.
+- Retry availability precedes the command deadline.
+
+An uncertain expired lease moves the command into
+RECONCILING instead of automatically retrying.
+
+### Transactional guarantees
+
+PostgreSQL integration tests verify that coordinated
+changes commit together and roll back together when
+executed within an appropriate transaction.
+
+Production transactional services are introduced
+in subsequent milestones.
