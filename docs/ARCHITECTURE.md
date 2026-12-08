@@ -1377,3 +1377,31 @@ Authenticated heartbeat communication remains pending.
 
 No Control Plane code or database schema changes were
 required for this milestone.
+
+## Day 02 - Linux Resource Collection Architecture
+
+The ResourceCollector interface separates resource
+measurement from enrollment and future heartbeat logic.
+
+LinuxResourceCollector coordinates:
+
+- LinuxCpuCollector
+- LinuxMemoryCollector
+- LinuxDiskCollector
+
+ResourceCapacity represents node capacity.
+ResourceSnapshot represents sampled utilization.
+
+CPU utilization uses two aggregate counter samples
+separated by 250 milliseconds.
+
+Memory utilization uses MemTotal minus MemAvailable.
+
+Disk information is optional. Unavailable disk
+measurements are represented as null rather than zero.
+
+Measurements are sequential rather than atomic.
+Filesystem capacity is not a provisioning guarantee.
+
+The registration factory receives ResourceCollector
+through constructor dependency injection.

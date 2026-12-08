@@ -1908,3 +1908,27 @@ and credential hash consistency.
 
 Treat missing-heartbeat lifecycle transitions independently
 of successful enrollment.
+
+## ADR-104 - Dedicated Resource Collection Abstraction
+
+**Status:** Accepted
+
+Separate Linux resource measurement from enrollment
+and heartbeat communication using ResourceCollector.
+
+## ADR-105 - Linux Resource Measurement Semantics
+
+**Status:** Accepted
+
+Use aggregate CPU counter differences, available-memory
+accounting and filesystem-reported disk measurements.
+
+Defer advanced cgroup accounting and physical storage
+provisioning guarantees.
+
+## ADR-106 - Optional Disk Resource Information
+
+**Status:** Accepted
+
+Represent unavailable disk information as null.
+Do not fabricate capacity or utilization values.

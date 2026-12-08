@@ -1897,3 +1897,48 @@ passed without changing production code or database records.
 ### Next milestone
 
 D2.03 - Linux Runtime Capacity Collection.
+
+## D2.03 - Linux Runtime Capacity Collection
+
+**Date:** 2026-12-08
+
+**Branch:** feature/linux-resource-collection
+
+**Status:** Implementation and local verification completed.
+Remote CI verification pending.
+
+### Completed implementation
+
+- Immutable resource models and collector interface.
+- Linux CPU, memory and disk collectors.
+- Unified Linux resource collection.
+- Registration factory integration.
+- Real Linux runtime verification.
+
+### Verification
+
+| Metric | Result |
+|---|---:|
+| Test suites | 33 |
+| Tests | 2211 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Production Java files | 30 |
+| Test Java files | 33 |
+
+Maven clean verify: SUCCESS.
+
+No Control Plane changes, database migrations or
+additional Maven dependencies.
+
+### Remaining limitations
+
+- Advanced cgroup accounting.
+- Physical storage provisioning guarantees.
+- Existing registered node capacity updates.
+- Authenticated periodic heartbeats.
+
+### Next milestone
+
+D2.04 - Periodic Authenticated Heartbeats.
