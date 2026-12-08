@@ -1981,3 +1981,121 @@ sequence state for an existing legacy identity.
 
 Integrate sequence initialization into fresh enrollment
 before clearing the pending enrollment marker.
+
+## ADR-112 - Separate Logical Commands and Execution Attempts
+
+**Status:** Accepted
+
+Persist logical commands and individual execution attempts
+in separate relational tables.
+
+Retain historical attempts independently of the current
+logical command status.
+
+Use restrictive foreign keys to preserve execution history.
+
+## ADR-113 - Durable Command Idempotency
+
+**Status:** Accepted
+
+Assign a globally unique UUID idempotency key to each
+logical command.
+
+Enforce uniqueness at the database level.
+
+Transactional duplicate-request resolution and incompatible
+request detection will be implemented in D2.07.
+
+## ADR-114 - Single Active Execution Attempt
+
+**Status:** Accepted
+
+Use a partial unique index on command_attempts.command_id
+where status equals CLAIMED.
+
+Allow multiple historical attempts while preventing more
+than one active attempt record for a logical command.
+
+This does not guarantee exactly-once execution.
+
+## ADR-115 - Hashed Execution Lease Tokens
+
+**Status:** Accepted
+
+Use 32-byte opaque execution lease tokens.
+
+Persist only the canonical lowercase hexadecimal
+SHA-256 hash of each token.
+
+Bind execution attempts to the Agent registration epoch.
+
+Raw token generation, transmission and verification
+will be implemented in subsequent command milestones.
+
+## ADR-116 - Priority-Based Command Selection
+
+**Status:** Accepted
+
+Select eligible pending commands using:
+
+- Priority descending.
+- Creation timestamp ascending.
+- Command UUID ascending.
+
+Use PostgreSQL FOR UPDATE SKIP LOCKED for non-blocking
+selection of eligible unlocked rows.
+
+Perform selection and attempt allocation within the same
+future claiming transaction.
+
+Strict global priority and starvation prevention are
+not guaranteed under concurrent execution.
+
+## ADR-117 - Command Concurrency and Lock Ordering
+
+**Status:** Accepted
+
+Use optimistic version columns for both command entities.
+
+Use pessimistic row locks for transactional command
+processing.
+
+When multiple entity locks are required, acquire them
+in this order:
+
+1. Node.
+2. Command.
+3. Command attempt.
+
+Revalidate candidate state after acquiring locks.
+
+## ADR-118 - Command Timestamp and JSON Persistence
+
+**Status:** Accepted
+
+Normalize command and attempt timestamps to microsecond
+precision before validation.
+
+Treat availability and claim timestamps as inclusive,
+and expiration timestamps as exclusive.
+
+Store payloads and execution results as PostgreSQL JSONB
+objects.
+
+Use defensive copying to protect mutable JSON content.
+
+Restrict the initial command contract to NO_OP and
+payload version 1.
+
+## ADR-119 - Versioned Command Schema Verification
+
+**Status:** Accepted
+
+Introduce command persistence through Flyway V2 without
+modifying the existing V1 migration.
+
+Validate migrations against an isolated PostgreSQL
+test database before development database deployment.
+
+Require database constraint tests, repository integration
+tests, concurrency tests and full regression verification.

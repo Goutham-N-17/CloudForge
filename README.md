@@ -964,3 +964,36 @@ after an operator verifies that the identity has never
 submitted a heartbeat successfully.
 
 Verification: 2418 Agent tests across 40 suites passed.
+
+### Durable Command Engine Foundation (D2.05)
+
+CloudForge includes a PostgreSQL-backed persistence
+foundation for distributed command processing.
+
+Implemented capabilities:
+
+- Durable logical commands and execution attempt history.
+- Database-enforced command idempotency.
+- Execution lease metadata and hashed lease token storage.
+- Single-active-attempt database protection.
+- Priority-based command selection using SKIP LOCKED.
+- Optimistic and pessimistic locking.
+- JSONB command payload and execution result persistence.
+- Deadline and retry-limit validation.
+- Expiration and reconciliation candidate queries.
+
+The transactional command lifecycle, atomic claiming,
+Agent execution and retry orchestration will be
+implemented in subsequent milestones.
+
+#### Latest local regression verification
+
+| Module | Tests |
+|---|---:|
+| Common | 41 |
+| Control Plane | 1563 |
+| Node Agent | 2418 |
+| Total | 4022 |
+
+All 124 test suites passed with zero failures,
+errors or skipped tests.

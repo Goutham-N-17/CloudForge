@@ -416,3 +416,218 @@ lock to avoid overwriting concurrent usage timestamp updates.
 
 All results represent local verification as of 2026-11-28.
 Remote CI verification remains pending.
+
+## Durable Command Engine - Implemented Schema V2
+
+**Milestone:** D2.05
+
+**Implementation date:** 2026-12-08
+
+**Migration:** V2__create_command_schema.sql
+
+This section supersedes earlier planning statements
+concerning the command persistence schema.
+
+### Entity relationships
+
+nodes
+  |
+  | 1:N
+  |
+commands
+  |
+  | 1:N
+  |
+command_attempts
+
+Both foreign keys use ON DELETE RESTRICT.
+
+### Commands table
+
+| Column | PostgreSQL type | Nullable |
+|---|---|---|
+| id | UUID | No |
+| node_id | UUID | No |
+| command_type | VARCHAR(50) | No |
+| payload | JSONB | No |
+| payload_version | INTEGER | No |
+| idempotency_key | UUID | No |
+| status | VARCHAR(20) | No |
+| priority | INTEGER | No |
+| attempt_count | INTEGER | No |
+| max_attempts | INTEGER | No |
+| available_at | TIMESTAMPTZ | No |
+| expires_at | TIMESTAMPTZ | No |
+| completed_at | TIMESTAMPTZ | Yes |
+| created_at | TIMESTAMPTZ | No |
+| updated_at | TIMESTAMPTZ | No |
+| version | BIGINT | No |
+
+### Command attempts table
+
+| Column | PostgreSQL type | Nullable |
+|---|---|---|
+| id | UUID | No |
+| command_id | UUID | No |
+| attempt_number | INTEGER | No |
+| registration_epoch | BIGINT | No |
+| lease_token_hash | VARCHAR(64) | No |
+| status | VARCHAR(20) | No |
+| claimed_at | TIMESTAMPTZ | No |
+| lease_expires_at | TIMESTAMPTZ | No |
+| finished_at | TIMESTAMPTZ | Yes |
+| result | JSONB | Yes |
+| error_code | VARCHAR(100) | Yes |
+| error_message | VARCHAR(1024) | Yes |
+| updated_at | TIMESTAMPTZ | No |
+| version | BIGINT | No |
+
+### Command status contract
+
+Active states:
+
+- PENDING
+- CLAIMED
+- RECONCILING
+
+Terminal states:
+
+- SUCCEEDED
+- FAILED
+- CANCELLED
+- EXPIRED
+
+Terminal commands require a completion timestamp.
+
+Active commands must not contain a completion timestamp.
+
+Legal state transitions will be implemented in D2.06.
+
+### Attempt status contract
+
+Active state:
+
+- CLAIMED
+
+Terminal states:
+
+- SUCCEEDED
+- FAILED
+- LEASE_EXPIRED
+- CANCELLED
+
+Terminal attempts require a finished timestamp.
+
+Successful attempts require a JSON object result
+and must not contain error information.
+
+Failed attempts require an error code.
+
+Accepted successful and failed results must precede
+the execution lease deadline.
+
+LEASE_EXPIRED attempts cannot finish before their
+lease expiration timestamp.
+
+### Command configuration limits
+
+| Configuration | Value |
+|---|---|
+| Supported command type | NO_OP |
+| Payload version | 1 |
+| Priority range | 0-100 |
+| Default priority | 0 |
+| Maximum attempt range | 1-10 |
+| Default maximum attempts | 3 |
+| Default lease duration | 30 seconds |
+| Default command validity | 5 minutes |
+| Raw lease token length | 32 bytes |
+| Stored lease hash length | 64 hexadecimal characters |
+
+### Database indexes
+
+| Index | Purpose |
+|---|---|
+| pk_commands | Command primary key |
+| uq_commands_idempotency_key | Global idempotency |
+| idx_commands_pending_poll | Pending command selection |
+| idx_commands_pending_expiry | Pending command expiration |
+| idx_commands_node_created_at | Node command history |
+| idx_commands_reconciling | Reconciliation candidates |
+| pk_command_attempts | Attempt primary key |
+| uq_command_attempts_number | Unique attempt number per command |
+| uq_command_attempts_lease_token | Unique lease token hash |
+| uq_command_attempts_active | Single CLAIMED attempt |
+| idx_command_attempts_lease_expiry | Expired lease candidates |
+
+The schema contains 28 check constraints across the
+two command tables.
+
+The Flyway migration is the authoritative definition
+of individual constraint expressions.
+
+### Command selection semantics
+
+Pending command selection filters by:
+
+- Target node identity.
+- PENDING status.
+- Availability timestamp reached.
+- Expiration timestamp not reached.
+- Remaining execution attempts.
+
+Selection order:
+
+1. Priority descending.
+2. Creation timestamp ascending.
+3. Command UUID ascending.
+
+The repository uses FOR UPDATE SKIP LOCKED.
+
+Selection and durable ownership allocation must occur
+inside the same future claiming transaction.
+
+### Persistence and concurrency
+
+Map both command tables using Hibernate JPA.
+
+Use UUID foreign key fields rather than automatic
+entity relationship loading.
+
+Use optimistic locking version columns and explicit
+pessimistic locking queries.
+
+Maintain node, command and attempt lock ordering.
+
+Use PostgreSQL JSONB for payloads and results.
+
+Normalize Java Instant values to microsecond precision.
+
+### Transactional invariants
+
+The following require application-level transactional
+enforcement:
+
+- Command status and active attempt consistency.
+- Attempt count and allocated attempt consistency.
+- Agent authentication and registration epoch validation.
+- Execution lease token verification.
+- Command ownership and node eligibility.
+- Retry eligibility and reconciliation policy.
+- Command-specific payload validation.
+
+Database constraints provide independent protection
+but do not replace application lifecycle rules.
+
+### Verification
+
+- 160 new automated tests passed.
+- 4022 total automated tests passed.
+- 124 total test suites passed.
+- Zero failures, errors or skipped tests.
+- PostgreSQL concurrency protection verified.
+- JSONB payload and result persistence verified.
+- Test fixtures successfully removed.
+
+The development database migration will occur during
+an appropriate subsequent runtime checkpoint.
