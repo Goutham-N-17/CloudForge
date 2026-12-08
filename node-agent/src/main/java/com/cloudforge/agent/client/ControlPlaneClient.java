@@ -5,7 +5,14 @@ import com.cloudforge.agent.dto.AgentRegistrationRequest;
 import com.cloudforge.agent.dto.AgentRegistrationResponse;
 import com.cloudforge.agent.enrollment.RegistrationException;
 import com.cloudforge.agent.json.RegistrationResponseReader;
+import com.cloudforge.agent.dto.AgentHeartbeatRequest;
+import com.cloudforge.agent.dto.AgentHeartbeatResponse;
+import com.cloudforge.agent.identity.AgentIdentity;
+import com.cloudforge.agent.heartbeat.HeartbeatException;
+import com.cloudforge.agent.heartbeat.HeartbeatFailureReason;
+import com.cloudforge.agent.json.HeartbeatResponseReader;
 
+import java.net.http.HttpTimeoutException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -21,230 +28,367 @@ import java.util.regex.Pattern;
 
 public final class ControlPlaneClient {
 
-    private static final String HEALTH_ENDPOINT =
-            "/api/v1/health";
+        private static final String HEALTH_ENDPOINT = "/api/v1/health";
 
-    private static final String REGISTRATION_ENDPOINT =
-            "/api/v1/agents/register";
+        private static final String REGISTRATION_ENDPOINT = "/api/v1/agents/register";
 
-    private static final int MAXIMUM_HEALTH_RESPONSE_BYTES =
-            16 * 1024;
+        private static final int MAXIMUM_HEALTH_RESPONSE_BYTES = 16 * 1024;
 
-    private static final int MAXIMUM_REGISTRATION_RESPONSE_BYTES =
-            16 * 1024;
+        private static final int MAXIMUM_REGISTRATION_RESPONSE_BYTES = 16 * 1024;
 
-    private static final Pattern JSON_CONTENT_TYPE =
-            Pattern.compile(
-                    "application/json"
-                            + "(?:[ \\t]*;[ \\t]*charset[ \\t]*="
-                            + "[ \\t]*(?:utf-8|\"utf-8\"))?",
-                    Pattern.CASE_INSENSITIVE
-            );
+        private static final int MAXIMUM_HEARTBEAT_RESPONSE_BYTES = 16 * 1024;
 
-    private final AgentConfig config;
+        private final HeartbeatResponseReader heartbeatResponseReader = new HeartbeatResponseReader();
 
-    private final ObjectMapper objectMapper;
+        private static final Pattern JSON_CONTENT_TYPE = Pattern.compile(
+                        "application/json"
+                                        + "(?:[ \\t]*;[ \\t]*charset[ \\t]*="
+                                        + "[ \\t]*(?:utf-8|\"utf-8\"))?",
+                        Pattern.CASE_INSENSITIVE);
 
-    private final BoundedHttpExecutor httpExecutor;
+        private final AgentConfig config;
 
-    private final RegistrationResponseReader registrationResponseReader;
+        private final ObjectMapper objectMapper;
 
-    // Constructor
+        private final BoundedHttpExecutor httpExecutor;
 
-    public ControlPlaneClient(
-            AgentConfig config,
-            ObjectMapper objectMapper
-    ) {
+        private final RegistrationResponseReader registrationResponseReader;
 
-        this.config = Objects.requireNonNull(config);
+        // Constructor
 
-        this.objectMapper = Objects.requireNonNull(objectMapper);
+        public ControlPlaneClient(
+                        AgentConfig config,
+                        ObjectMapper objectMapper) {
 
-        HttpClient httpClient =
-                HttpClient.newBuilder()
-                        .connectTimeout(config.connectTimeout())
-                        .followRedirects(HttpClient.Redirect.NEVER)
-                        .proxy(HttpClient.Builder.NO_PROXY)
-                        .build();
+                this.config = Objects.requireNonNull(config);
 
-        this.httpExecutor =
-                new BoundedHttpExecutor(httpClient);
+                this.objectMapper = Objects.requireNonNull(objectMapper);
 
-        this.registrationResponseReader =
-                new RegistrationResponseReader();
-    }
+                HttpClient httpClient = HttpClient.newBuilder()
+                                .connectTimeout(config.connectTimeout())
+                                .followRedirects(HttpClient.Redirect.NEVER)
+                                .proxy(HttpClient.Builder.NO_PROXY)
+                                .build();
 
-    // Existing health-check functionality
+                this.httpExecutor = new BoundedHttpExecutor(httpClient);
 
-    public boolean checkHealth()
-            throws IOException, InterruptedException {
-
-        HttpRequest request =
-                HttpRequest.newBuilder()
-                        .uri(
-                                config.controlPlaneUrl()
-                                        .resolve(HEALTH_ENDPOINT)
-                        )
-                        .timeout(config.requestTimeout())
-                        .header("Accept", "application/json")
-                        .GET()
-                        .build();
-
-        HttpResponse<byte[]> response =
-                httpExecutor.execute(
-                        request,
-                        config.requestTimeout(),
-                        MAXIMUM_HEALTH_RESPONSE_BYTES
-                );
-
-        if (response.statusCode() != 200) {
-
-            throw new IOException(
-                    "Health check failed with HTTP status "
-                            + response.statusCode()
-            );
+                this.registrationResponseReader = new RegistrationResponseReader();
         }
 
-        String responseBody =
-                StrictUtf8Decoder.decode(response.body());
+        // Existing health-check functionality
 
-        JsonNode body;
+        public boolean checkHealth()
+                        throws IOException, InterruptedException {
 
-        try {
+                HttpRequest request = HttpRequest.newBuilder()
+                                .uri(
+                                                config.controlPlaneUrl()
+                                                                .resolve(HEALTH_ENDPOINT))
+                                .timeout(config.requestTimeout())
+                                .header("Accept", "application/json")
+                                .GET()
+                                .build();
 
-            body = objectMapper.readTree(responseBody);
+                HttpResponse<byte[]> response = httpExecutor.execute(
+                                request,
+                                config.requestTimeout(),
+                                MAXIMUM_HEALTH_RESPONSE_BYTES);
 
-        } catch (IOException exception) {
+                if (response.statusCode() != 200) {
 
-            throw new IOException(
-                    "Invalid health response JSON"
-            );
+                        throw new IOException(
+                                        "Health check failed with HTTP status "
+                                                        + response.statusCode());
+                }
+
+                String responseBody = StrictUtf8Decoder.decode(response.body());
+
+                JsonNode body;
+
+                try {
+
+                        body = objectMapper.readTree(responseBody);
+
+                } catch (IOException exception) {
+
+                        throw new IOException(
+                                        "Invalid health response JSON");
+                }
+
+                return body != null
+                                && body.isObject()
+                                && "UP".equals(body.path("status").asText());
         }
 
-        return body != null
-                && body.isObject()
-                && "UP".equals(body.path("status").asText());
-    }
+        // Node registration
 
-    // Node registration
+        public AgentRegistrationResponse register(
+                        AgentRegistrationRequest registrationRequest)
+                        throws RegistrationException, InterruptedException {
 
-    public AgentRegistrationResponse register(
-            AgentRegistrationRequest registrationRequest
-    ) throws RegistrationException, InterruptedException {
+                HttpRequest request = prepareRegistrationRequest(registrationRequest);
 
-        HttpRequest request =
-                prepareRegistrationRequest(registrationRequest);
+                HttpResponse<byte[]> response;
 
-        HttpResponse<byte[]> response;
+                try {
 
-        try {
+                        response = httpExecutor.execute(
+                                        request,
+                                        config.requestTimeout(),
+                                        MAXIMUM_REGISTRATION_RESPONSE_BYTES);
 
-            response = httpExecutor.execute(
-                    request,
-                    config.requestTimeout(),
-                    MAXIMUM_REGISTRATION_RESPONSE_BYTES
-            );
+                } catch (IOException exception) {
 
-        } catch (IOException exception) {
+                        throw RegistrationFailureClassifier
+                                        .transportFailure(exception);
+                }
 
-            throw RegistrationFailureClassifier
-                    .transportFailure(exception);
+                RegistrationFailureClassifier.requireCreated(
+                                response.statusCode());
+
+                if (!hasSupportedJsonContentType(response.headers())) {
+
+                        throw RegistrationFailureClassifier
+                                        .invalidContentType();
+                }
+
+                AgentRegistrationResponse registrationResponse;
+
+                try {
+
+                        String responseBody = StrictUtf8Decoder.decode(response.body());
+
+                        registrationResponse = registrationResponseReader.read(responseBody);
+
+                } catch (IOException exception) {
+
+                        throw RegistrationFailureClassifier
+                                        .invalidResponse();
+                }
+
+                if (!registrationRequest.nodeName().equals(
+                                registrationResponse.nodeName())) {
+
+                        throw RegistrationFailureClassifier
+                                        .nodeNameMismatch();
+                }
+
+                return registrationResponse;
         }
 
-        RegistrationFailureClassifier.requireCreated(
-                response.statusCode()
-        );
+        public AgentHeartbeatResponse heartbeat(
+                        AgentIdentity identity,
+                        AgentHeartbeatRequest heartbeatRequest) throws HeartbeatException, InterruptedException {
 
-        if (!hasSupportedJsonContentType(response.headers())) {
+                HttpRequest request = prepareHeartbeatRequest(
+                                identity,
+                                heartbeatRequest);
 
-            throw RegistrationFailureClassifier
-                    .invalidContentType();
+                HttpResponse<byte[]> response;
+
+                try {
+
+                        response = httpExecutor.execute(
+                                        request,
+                                        config.requestTimeout(),
+                                        MAXIMUM_HEARTBEAT_RESPONSE_BYTES);
+
+                } catch (HttpTimeoutException exception) {
+
+                        throw new HeartbeatException(
+                                        HeartbeatFailureReason.REQUEST_TIMEOUT);
+
+                } catch (IOException exception) {
+
+                        throw new HeartbeatException(
+                                        HeartbeatFailureReason.TRANSPORT_FAILURE);
+                }
+
+                requireSuccessfulHeartbeat(response.statusCode());
+
+                if (!hasSupportedJsonContentType(response.headers())) {
+
+                        throw new HeartbeatException(
+                                        HeartbeatFailureReason.INVALID_CONTENT_TYPE,
+                                        response.statusCode());
+                }
+
+                AgentHeartbeatResponse heartbeatResponse;
+
+                try {
+
+                        String responseBody = StrictUtf8Decoder.decode(response.body());
+
+                        heartbeatResponse = heartbeatResponseReader.read(responseBody);
+
+                } catch (IOException exception) {
+
+                        throw new HeartbeatException(
+                                        HeartbeatFailureReason.INVALID_RESPONSE,
+                                        response.statusCode());
+                }
+
+                if (!identity.nodeId().equals(
+                                heartbeatResponse.nodeId())
+
+                                || identity.registrationEpoch() != heartbeatResponse.registrationEpoch()
+
+                                || heartbeatRequest.sequence() != heartbeatResponse.acceptedSequence()) {
+
+                        throw new HeartbeatException(
+                                        HeartbeatFailureReason.RESPONSE_IDENTITY_MISMATCH,
+                                        response.statusCode());
+                }
+
+                return heartbeatResponse;
         }
 
-        AgentRegistrationResponse registrationResponse;
+        private HttpRequest prepareHeartbeatRequest(
+                        AgentIdentity identity,
+                        AgentHeartbeatRequest heartbeatRequest) throws HeartbeatException {
 
-        try {
+                try {
 
-            String responseBody =
-                    StrictUtf8Decoder.decode(response.body());
+                        Objects.requireNonNull(identity);
 
-            registrationResponse =
-                    registrationResponseReader.read(responseBody);
+                        Objects.requireNonNull(heartbeatRequest);
 
-        } catch (IOException exception) {
+                        if (!identity.matchesControlPlane(
+                                        config.controlPlaneUrl())) {
 
-            throw RegistrationFailureClassifier
-                    .invalidResponse();
+                                throw new IllegalArgumentException(
+                                                "Control Plane identity mismatch");
+                        }
+
+                        if (identity.registrationEpoch() != heartbeatRequest.registrationEpoch()) {
+
+                                throw new IllegalArgumentException(
+                                                "Registration epoch mismatch");
+                        }
+
+                        String endpoint = "/api/v1/agents/"
+                                        + identity.nodeId()
+                                        + "/heartbeat";
+
+                        String requestBody = objectMapper.writeValueAsString(
+                                        heartbeatRequest);
+
+                        return HttpRequest.newBuilder()
+
+                                        .uri(
+                                                        config.controlPlaneUrl()
+                                                                        .resolve(endpoint))
+
+                                        .timeout(config.requestTimeout())
+
+                                        .header("Accept", "application/json")
+
+                                        .header("Content-Type", "application/json")
+
+                                        .header(
+                                                        "Authorization",
+                                                        "Bearer " + identity.credential())
+
+                                        .POST(
+                                                        HttpRequest.BodyPublishers.ofString(
+                                                                        requestBody,
+                                                                        StandardCharsets.UTF_8))
+
+                                        .build();
+
+                } catch (IOException | RuntimeException exception) {
+
+                        throw new HeartbeatException(
+                                        HeartbeatFailureReason.REQUEST_PREPARATION_FAILED);
+                }
         }
 
-        if (!registrationRequest.nodeName().equals(
-                registrationResponse.nodeName()
-        )) {
+        private static void requireSuccessfulHeartbeat(
+                        int status) throws HeartbeatException {
 
-            throw RegistrationFailureClassifier
-                    .nodeNameMismatch();
+                if (status == 200) {
+                        return;
+                }
+
+                HeartbeatFailureReason reason = switch (status) {
+
+                        case 400 ->
+                                HeartbeatFailureReason.REQUEST_REJECTED;
+
+                        case 401 ->
+                                HeartbeatFailureReason.AUTHENTICATION_FAILED;
+
+                        case 403 ->
+                                HeartbeatFailureReason.ACCESS_DENIED;
+
+                        case 408 ->
+                                HeartbeatFailureReason.REQUEST_TIMEOUT;
+
+                        case 409 ->
+                                HeartbeatFailureReason.HEARTBEAT_CONFLICT;
+
+                        case 429 ->
+                                HeartbeatFailureReason.RATE_LIMITED;
+
+                        default -> status >= 500 && status <= 599
+
+                                        ? HeartbeatFailureReason.SERVER_ERROR
+
+                                        : HeartbeatFailureReason.UNEXPECTED_HTTP_STATUS;
+                };
+
+                throw new HeartbeatException(reason, status);
         }
 
-        return registrationResponse;
-    }
+        // Local request preparation
 
-    // Local request preparation
+        private HttpRequest prepareRegistrationRequest(
+                        AgentRegistrationRequest registrationRequest) throws RegistrationException {
 
-    private HttpRequest prepareRegistrationRequest(
-            AgentRegistrationRequest registrationRequest
-    ) throws RegistrationException {
+                if (registrationRequest == null) {
 
-        if (registrationRequest == null) {
+                        throw RegistrationFailureClassifier
+                                        .requestPreparationFailed();
+                }
 
-            throw RegistrationFailureClassifier
-                    .requestPreparationFailed();
+                try {
+
+                        String requestBody = objectMapper.writeValueAsString(
+                                        registrationRequest);
+
+                        return HttpRequest.newBuilder()
+                                        .uri(
+                                                        config.controlPlaneUrl()
+                                                                        .resolve(REGISTRATION_ENDPOINT))
+                                        .timeout(config.requestTimeout())
+                                        .header("Accept", "application/json")
+                                        .header("Content-Type", "application/json")
+                                        .POST(
+                                                        HttpRequest.BodyPublishers.ofString(
+                                                                        requestBody,
+                                                                        StandardCharsets.UTF_8))
+                                        .build();
+
+                } catch (IOException | RuntimeException exception) {
+
+                        throw RegistrationFailureClassifier
+                                        .requestPreparationFailed();
+                }
         }
 
-        try {
+        // Registration response media-type validation
 
-            String requestBody =
-                    objectMapper.writeValueAsString(
-                            registrationRequest
-                    );
+        private static boolean hasSupportedJsonContentType(
+                        HttpHeaders headers) {
 
-            return HttpRequest.newBuilder()
-                    .uri(
-                            config.controlPlaneUrl()
-                                    .resolve(REGISTRATION_ENDPOINT)
-                    )
-                    .timeout(config.requestTimeout())
-                    .header("Accept", "application/json")
-                    .header("Content-Type", "application/json")
-                    .POST(
-                            HttpRequest.BodyPublishers.ofString(
-                                    requestBody,
-                                    StandardCharsets.UTF_8
-                            )
-                    )
-                    .build();
+                List<String> values = headers.allValues("Content-Type");
 
-        } catch (IOException | RuntimeException exception) {
+                if (values.size() != 1) {
+                        return false;
+                }
 
-            throw RegistrationFailureClassifier
-                    .requestPreparationFailed();
+                return JSON_CONTENT_TYPE
+                                .matcher(values.getFirst().strip())
+                                .matches();
         }
-    }
-
-    // Registration response media-type validation
-
-    private static boolean hasSupportedJsonContentType(
-            HttpHeaders headers
-    ) {
-
-        List<String> values =
-                headers.allValues("Content-Type");
-
-        if (values.size() != 1) {
-            return false;
-        }
-
-        return JSON_CONTENT_TYPE
-                .matcher(values.getFirst().strip())
-                .matches();
-    }
 }

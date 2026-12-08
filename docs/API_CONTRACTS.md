@@ -1068,3 +1068,31 @@ Missing heartbeats can cause transition to UNREACHABLE.
 
 This transition was verified against the real Control Plane.
 Authenticated heartbeat communication remains part of D2.04.
+
+## Node Agent Heartbeat Client - D2.04
+
+The existing heartbeat endpoint is unchanged:
+
+    POST /api/v1/agents/{nodeId}/heartbeat
+
+The Node Agent sends its persisted credential using
+the Authorization Bearer header.
+
+HTTP 200 responses must contain the expected node ID,
+registration epoch and accepted heartbeat sequence.
+
+Retryable failures include transport failures, HTTP
+408, HTTP 429 and HTTP 5xx responses.
+
+HTTP 400, 401, 403 and 409 responses are treated as
+terminal failures by the current Agent implementation.
+
+Malformed successful responses and response identity
+mismatches are also terminal failures.
+
+The Agent reserves a new durable sequence before
+each application-level transmission attempt.
+
+Disk telemetry is temporarily omitted.
+Running workload count remains zero until CloudForge
+workload execution is implemented.

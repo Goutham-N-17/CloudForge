@@ -1932,3 +1932,52 @@ provisioning guarantees.
 
 Represent unavailable disk information as null.
 Do not fabricate capacity or utilization values.
+
+## ADR-107 - Durable Heartbeat Sequence Reservation
+
+**Status:** Accepted
+
+Persist each heartbeat sequence before transmission
+using atomic file replacement and directory synchronization.
+
+Never automatically recreate missing sequence state
+during normal Agent startup.
+
+## ADR-108 - Sequential Heartbeat Execution
+
+**Status:** Accepted
+
+Use fixed-delay execution with server-directed heartbeat
+intervals and no overlapping heartbeat requests.
+
+## ADR-109 - Bounded Heartbeat Retry Policy
+
+**Status:** Accepted
+
+Retry transient failures using exponential backoff
+from 2 seconds to a maximum of 30 seconds.
+
+Stop on terminal authentication, identity and protocol
+failures. Do not automatically re-enroll.
+
+Randomized jitter and Retry-After support are deferred.
+
+## ADR-110 - Cooperative Agent Shutdown
+
+**Status:** Accepted
+
+Interrupt the Agent execution thread during JVM shutdown
+and allow up to 15 seconds for cooperative cleanup.
+
+Retain durable state and release the exclusive instance
+lock through try-with-resources.
+
+## ADR-111 - Legacy Heartbeat Sequence Initialization
+
+**Status:** Accepted
+
+Require explicit operator verification before initializing
+sequence state for an existing legacy identity.
+
+Integrate sequence initialization into fresh enrollment
+before clearing the pending enrollment marker.

@@ -1942,3 +1942,63 @@ additional Maven dependencies.
 ### Next milestone
 
 D2.04 - Periodic Authenticated Heartbeats.
+
+## D2.04 - Periodic Authenticated Heartbeats
+
+**Date:** 2026-12-08
+
+**Branch:** feature/agent-heartbeat
+
+**Status:** Implementation and local verification completed.
+Remote CI verification pending.
+
+### Automated verification
+
+| Metric | Result |
+|---|---:|
+| Agent test suites | 40 |
+| Agent tests | 2418 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Production Java files | 39 |
+| Test Java files | 40 |
+| New test cases | 207 |
+| Packaged JAR bytes | 2607764 |
+
+Maven clean verify: SUCCESS.
+
+### Real runtime verification
+
+- Existing node identity and credential preserved.
+- Legacy heartbeat sequence initialized successfully.
+- Authenticated heartbeats accepted by the Control Plane.
+- Latest telemetry persisted in PostgreSQL.
+- Historical metric samples persisted.
+- SUSPECT state observed at heartbeat age 37.8 seconds.
+- UNREACHABLE state observed at heartbeat age 64.9 seconds.
+- Restart recovered the node to READY.
+- Sequence continuity verified across Agent restart.
+- Control Plane outage produced retry delays of
+  2, 4, 8, 16 and 30 seconds.
+- Automatic reconnection verified without Agent restart.
+- Normal 10-second heartbeat delay restored.
+- Registration epoch remained 1.
+- Exactly one active credential retained.
+- Reconciliation protection remained enabled.
+
+### Remaining limitations
+
+- Disk heartbeat telemetry is deferred.
+- Workload inventory reconciliation is not implemented.
+- Advanced cgroup accounting is deferred.
+- Randomized retry jitter and Retry-After are deferred.
+- Physical power-loss durability has not been tested.
+- Legacy sequence initialization requires operator verification.
+
+No Control Plane source changes, database migrations
+or additional Maven dependencies.
+
+### Next milestone
+
+D2.05 - Durable Command Schema.

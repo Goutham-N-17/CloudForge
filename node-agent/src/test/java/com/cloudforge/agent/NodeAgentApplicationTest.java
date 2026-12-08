@@ -208,7 +208,8 @@ class NodeAgentApplicationTest {
                 javaExecutable,
                 "-cp",
                 System.getProperty("java.class.path"),
-                NodeAgentApplication.class.getName()
+                NodeAgentApplication.class.getName(),
+                "--initialize-only"
         );
 
         var environment = builder.environment();
