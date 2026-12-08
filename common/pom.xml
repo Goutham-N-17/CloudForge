@@ -19,4 +19,14 @@
     <name>CloudForge Common</name>
     <description>Shared contracts and data models</description>
 
+    <dependencies>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
 </project>

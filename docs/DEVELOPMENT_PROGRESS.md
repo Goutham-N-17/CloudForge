@@ -2002,3 +2002,106 @@ or additional Maven dependencies.
 ### Next milestone
 
 D2.05 - Durable Command Schema.
+
+## D2.05 - Durable Command Schema
+
+**Date:** 2026-12-08
+
+**Branch:** feature/durable-command-schema
+
+**Status:** Implementation and local verification completed.
+Remote CI verification pending.
+
+### Completed implementation
+
+- Shared CommandType, CommandStatus and CommandAttemptStatus
+  enumerations.
+- Shared CommandLimits configuration and validation contracts.
+- Flyway V2 durable command schema.
+- Command and CommandAttempt JPA entities.
+- CommandRepository and CommandAttemptRepository.
+- PostgreSQL JSONB payload and execution result persistence.
+- Global command idempotency key uniqueness.
+- Unique command attempt numbering.
+- Hashed execution lease token persistence.
+- Partial unique index enforcing at most one CLAIMED attempt
+  per command.
+- Priority-based command selection using FOR UPDATE SKIP LOCKED.
+- Pessimistic locking query contracts.
+- Optimistic locking using JPA version columns.
+- Expired command and execution lease candidate queries.
+- Microsecond timestamp normalization.
+- Defensive copying of mutable JSON objects.
+
+### Database verification
+
+| Metric | Result |
+|---|---:|
+| New tables | 2 |
+| New columns | 30 |
+| Primary keys | 2 |
+| Foreign keys | 2 |
+| Unique constraints | 3 |
+| Check constraints | 28 |
+| Total indexes | 11 |
+| Explicit indexes | 6 |
+| Partial unique active-attempt indexes | 1 |
+
+Flyway V1 remained unchanged.
+
+V2 successfully migrated the isolated cloudforge_test
+database. The development database remained on V1
+during migration verification.
+
+### New automated tests
+
+| Test suite | Tests |
+|---|---:|
+| CommandContractsTest | 41 |
+| CommandPersistenceTest | 24 |
+| CommandDatabaseConstraintTest | 39 |
+| CommandTest | 24 |
+| CommandAttemptTest | 25 |
+| CommandConcurrencyTest | 7 |
+| Total | 160 |
+
+### Full regression verification
+
+| Module | Suites | Tests | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|---:|
+| Common | 1 | 41 | 0 | 0 | 0 |
+| Control Plane | 83 | 1563 | 0 | 0 | 0 |
+| Node Agent | 40 | 2418 | 0 | 0 | 0 |
+| Total | 124 | 4022 | 0 | 0 | 0 |
+
+Maven clean verify: SUCCESS.
+
+Build duration: 6 minutes 33 seconds.
+
+### Concurrency verification
+
+- Locked high-priority commands are skipped.
+- Selection returns empty when all eligible commands are locked.
+- Commands become selectable after lock release.
+- Concurrent active-attempt insertion permits only one winner.
+- Stale Command entity updates are rejected.
+- Stale CommandAttempt entity updates are rejected.
+- Non-null JSONB execution results persist and reload correctly.
+
+All committed concurrency test fixtures were removed.
+
+### Remaining limitations
+
+- Command lifecycle transitions are not implemented.
+- Transactional command creation is not implemented.
+- Atomic command claiming service is not implemented.
+- Agent command execution and result reporting are pending.
+- Lease expiration and retry orchestration are pending.
+- Command-specific payload validation and size limits are pending.
+- Cross-table business invariants require transactional services.
+- Database leases do not guarantee exactly-once execution.
+- Lease expiration does not prove execution has stopped.
+
+### Next milestone
+
+D2.06 - Command Lifecycle State Machine.
