@@ -1405,3 +1405,37 @@ Filesystem capacity is not a provisioning guarantee.
 
 The registration factory receives ResourceCollector
 through constructor dependency injection.
+
+## Day 02 - Periodic Heartbeat Architecture
+
+The Agent retains its exclusive instance lock throughout
+continuous execution.
+
+Execution flow:
+
+1. Initialize or load persistent Agent identity.
+2. Validate durable heartbeat sequence state.
+3. Collect current Linux resource measurements.
+4. Reserve and atomically persist the next sequence.
+5. Transmit the authenticated heartbeat.
+6. Validate the Control Plane response.
+7. Wait for the server-provided interval or retry delay.
+
+HeartbeatSequenceStore binds persistent sequence state
+to the node ID and registration epoch.
+
+Sequence gaps are allowed because failed or uncertain
+transmissions must not reuse reserved sequence numbers.
+
+HeartbeatLoop uses fixed-delay sequential execution
+to prevent overlapping heartbeat requests.
+
+Temporary failures trigger exponential backoff.
+Terminal authentication, request and identity failures
+stop Agent execution.
+
+The shutdown hook interrupts the Agent thread and waits
+up to 15 seconds for cooperative cleanup.
+
+Successful heartbeat processing does not clear workload
+inventory reconciliation requirements.

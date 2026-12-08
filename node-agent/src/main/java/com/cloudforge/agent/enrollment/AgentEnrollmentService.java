@@ -7,6 +7,7 @@ import com.cloudforge.agent.identity.AgentIdentity;
 import com.cloudforge.agent.identity.AgentInstanceLock;
 import com.cloudforge.agent.identity.CredentialStore;
 import com.cloudforge.agent.identity.EnrollmentAttemptStore;
+import com.cloudforge.agent.identity.HeartbeatSequenceStore;
 
 import java.io.IOException;
 import java.util.Objects;
@@ -15,12 +16,13 @@ import java.util.function.Supplier;
 
 public final class AgentEnrollmentService {
 
+    private final HeartbeatSequenceStore heartbeatSequences;
+
     @FunctionalInterface
     public interface RegistrationClient {
 
         AgentRegistrationResponse register(
-                AgentRegistrationRequest request
-        ) throws IOException, InterruptedException;
+                AgentRegistrationRequest request) throws IOException, InterruptedException;
     }
 
     @FunctionalInterface
@@ -28,8 +30,7 @@ public final class AgentEnrollmentService {
 
         AgentRegistrationRequest create(
                 String enrollmentToken,
-                String nodeName
-        ) throws IOException;
+                String nodeName) throws IOException;
     }
 
     private final AgentConfig config;
@@ -51,37 +52,30 @@ public final class AgentEnrollmentService {
             AgentInstanceLock instanceLock,
             RegistrationClient registrationClient,
             RegistrationRequestFactory requestFactory,
-            Supplier<Optional<EnrollmentInput>> enrollmentInput
-    ) {
+            Supplier<Optional<EnrollmentInput>> enrollmentInput) {
 
         this.config = Objects.requireNonNull(config);
 
-        this.instanceLock =
-                Objects.requireNonNull(instanceLock);
+        this.instanceLock = Objects.requireNonNull(instanceLock);
 
-        this.registrationClient =
-                Objects.requireNonNull(registrationClient);
+        this.registrationClient = Objects.requireNonNull(registrationClient);
 
-        this.requestFactory =
-                Objects.requireNonNull(requestFactory);
+        this.requestFactory = Objects.requireNonNull(requestFactory);
 
-        this.enrollmentInput =
-                Objects.requireNonNull(enrollmentInput);
+        this.enrollmentInput = Objects.requireNonNull(enrollmentInput);
 
         if (!config.agentHome().equals(
-                instanceLock.directory()
-        )) {
+                instanceLock.directory())) {
 
             throw new IllegalArgumentException(
-                    "Agent configuration and lock directory mismatch"
-            );
+                    "Agent configuration and lock directory mismatch");
         }
 
-        this.credentials =
-                new CredentialStore(instanceLock);
+        this.credentials = new CredentialStore(instanceLock);
 
-        this.attempts =
-                new EnrollmentAttemptStore(instanceLock);
+        this.attempts = new EnrollmentAttemptStore(instanceLock);
+
+        this.heartbeatSequences = new HeartbeatSequenceStore(instanceLock);
     }
 
     public AgentIdentity initialize()
@@ -91,26 +85,22 @@ public final class AgentEnrollmentService {
 
             instanceLock.requireHeld();
 
-            Optional<AgentIdentity> existing =
-                    credentials.load();
+            Optional<AgentIdentity> existing = credentials.load();
 
-            Optional<EnrollmentAttemptStore.Attempt> pending =
-                    attempts.load();
+            Optional<EnrollmentAttemptStore.Attempt> pending = attempts.load();
 
             if (existing.isPresent()) {
 
                 return recoverExistingIdentity(
                         existing.orElseThrow(),
-                        pending
-                );
+                        pending);
             }
 
             if (pending.isPresent()) {
 
                 throw new IOException(
                         "Unresolved enrollment attempt; "
-                                + "operator recovery required"
-                );
+                                + "operator recovery required");
             }
 
             return enrollNewAgent();
@@ -119,8 +109,7 @@ public final class AgentEnrollmentService {
 
     private AgentIdentity recoverExistingIdentity(
             AgentIdentity identity,
-            Optional<EnrollmentAttemptStore.Attempt> pending
-    ) throws IOException {
+            Optional<EnrollmentAttemptStore.Attempt> pending) throws IOException {
 
         validateConfiguredIdentity(identity);
 
@@ -131,9 +120,10 @@ public final class AgentEnrollmentService {
             if (!attempt.matches(identity)) {
 
                 throw new IOException(
-                        "Pending enrollment and identity mismatch"
-                );
+                        "Pending enrollment and identity mismatch");
             }
+
+            heartbeatSequences.initializeDuringEnrollment(identity);
 
             attempts.clearAfterIdentity(attempt);
         }
@@ -149,8 +139,7 @@ public final class AgentEnrollmentService {
         if (nodeName == null) {
 
             throw new IOException(
-                    "Node name is required for first enrollment"
-            );
+                    "Node name is required for first enrollment");
         }
 
         EnrollmentInput input;
@@ -161,38 +150,30 @@ public final class AgentEnrollmentService {
 
             input = enrollmentInput.get().orElseThrow(
                     () -> new IOException(
-                            "Enrollment token is required"
-                    )
-            );
+                            "Enrollment token is required"));
 
             request = requestFactory.create(
                     input.enrollmentToken(),
-                    nodeName
-            );
+                    nodeName);
 
             if (request == null
                     || !nodeName.equals(request.nodeName())
                     || !input.enrollmentToken().equals(
-                            request.enrollmentToken()
-                    )) {
+                            request.enrollmentToken())) {
 
                 throw new IOException(
-                        "Invalid registration request"
-                );
+                        "Invalid registration request");
             }
 
         } catch (IOException | RuntimeException exception) {
 
             throw new IOException(
-                    "Unable to prepare Agent enrollment"
-            );
+                    "Unable to prepare Agent enrollment");
         }
 
-        var attempt =
-                EnrollmentAttemptStore.Attempt.create(
-                        config.controlPlaneUrl(),
-                        nodeName
-                );
+        var attempt = EnrollmentAttemptStore.Attempt.create(
+                config.controlPlaneUrl(),
+                nodeName);
 
         // Durable marker must exist before network submission.
 
@@ -214,8 +195,7 @@ public final class AgentEnrollmentService {
         } catch (IOException | RuntimeException exception) {
 
             throw new IOException(
-                    "Agent registration could not be completed"
-            );
+                    "Agent registration could not be completed");
         }
 
         AgentIdentity identity;
@@ -224,16 +204,14 @@ public final class AgentEnrollmentService {
 
             identity = AgentIdentity.fromRegistration(
                     config.controlPlaneUrl(),
-                    response
-            );
+                    response);
 
             validateConfiguredIdentity(identity);
 
         } catch (IOException | RuntimeException exception) {
 
             throw new IOException(
-                    "Invalid enrolled Agent identity"
-            );
+                    "Invalid enrolled Agent identity");
         }
 
         // If persistence fails, the marker remains available
@@ -241,31 +219,28 @@ public final class AgentEnrollmentService {
 
         credentials.saveNew(identity);
 
+        heartbeatSequences.initializeDuringEnrollment(identity);
+
         attempts.clearAfterIdentity(attempt);
 
         return identity;
     }
 
     private void validateConfiguredIdentity(
-            AgentIdentity identity
-    ) throws IOException {
+            AgentIdentity identity) throws IOException {
 
         if (!identity.matchesControlPlane(
-                config.controlPlaneUrl()
-        )) {
+                config.controlPlaneUrl())) {
 
             throw new IOException(
-                    "Stored identity belongs to a different Control Plane"
-            );
+                    "Stored identity belongs to a different Control Plane");
         }
 
         if (!identity.matchesNodeName(
-                config.nodeName()
-        )) {
+                config.nodeName())) {
 
             throw new IOException(
-                    "Stored identity belongs to a different node name"
-            );
+                    "Stored identity belongs to a different node name");
         }
     }
 }

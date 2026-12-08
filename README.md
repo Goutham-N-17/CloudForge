@@ -927,3 +927,40 @@ not guaranteed physical storage availability.
 
 Advanced cgroup accounting and periodic heartbeats
 remain pending.
+
+## Periodic Authenticated Heartbeats - D2.04
+
+The Node Agent now runs continuously and reports resource
+utilization through authenticated heartbeats.
+
+Implemented capabilities:
+
+- Bearer credential authentication.
+- Strict heartbeat request and response validation.
+- Durable, monotonically increasing heartbeat sequences.
+- Atomic sequence persistence before transmission.
+- Server-directed heartbeat intervals.
+- Bounded exponential retry delays from 2 to 30 seconds.
+- Automatic reconnection after Control Plane outages.
+- Graceful shutdown and exclusive Agent ownership.
+- Recovery without re-enrollment.
+
+### Agent startup modes
+
+Normal continuous operation:
+
+    java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar
+
+Identity initialization only:
+
+    java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar --initialize-only
+
+Legacy sequence initialization:
+
+    java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar --initialize-heartbeat-sequence
+
+The legacy initialization command must only be used
+after an operator verifies that the identity has never
+submitted a heartbeat successfully.
+
+Verification: 2418 Agent tests across 40 suites passed.
