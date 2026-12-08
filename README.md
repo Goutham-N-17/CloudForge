@@ -997,3 +997,34 @@ implemented in subsequent milestones.
 
 All 124 test suites passed with zero failures,
 errors or skipped tests.
+
+### Command Lifecycle State Machine (D2.06)
+
+Implemented domain-level command processing capabilities:
+
+- Explicit command and execution attempt state machines.
+- Cross-entity lifecycle coordination.
+- Bounded retry eligibility.
+- Execution lease deadline enforcement.
+- Terminal-state immutability.
+- Historical execution attempt preservation.
+- Reconciliation handling for uncertain execution outcomes.
+- PostgreSQL transaction commit and rollback verification.
+
+Production command creation, atomic claiming and
+authenticated Agent result processing remain upcoming
+development milestones.
+
+#### Local regression verification - D2.06
+
+| Module | Tests |
+|---|---:|
+| Common | 41 |
+| Control Plane | 1737 |
+| Node Agent | 2418 |
+| Total | 4196 |
+
+All 128 test suites passed with zero failures,
+errors or skipped tests.
+
+D2.06 introduced 174 additional automated tests.

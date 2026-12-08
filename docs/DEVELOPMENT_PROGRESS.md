@@ -2105,3 +2105,101 @@ All committed concurrency test fixtures were removed.
 ### Next milestone
 
 D2.06 - Command Lifecycle State Machine.
+
+## D2.06 - Command Lifecycle State Machine
+
+**Date:** 2026-12-08
+
+**Branch:** feature/command-lifecycle-state-machine
+
+**Status:** Implementation and local verification completed.
+Remote CI verification pending.
+
+### Completed implementation
+
+- Ten legal logical command lifecycle transitions.
+- Four legal execution attempt lifecycle transitions.
+- Terminal-state immutability.
+- Monotonic transition timestamp validation.
+- Attempt count allocation and retry-budget enforcement.
+- Command availability and expiration enforcement.
+- Execution lease deadline validation.
+- Execution result and error information validation.
+- Defensive copying of execution results.
+- Cross-entity lifecycle coordination.
+- Lease duration capping at the command deadline.
+- Historical attempt protection.
+- Reconciliation state for uncertain execution outcomes.
+- Validation before entity mutation.
+
+### Production components
+
+- Command.java
+- CommandAttempt.java
+- CommandLifecycleCoordinator.java
+
+The coordinator remains independent of repositories,
+Spring services and network communication.
+
+### New automated tests
+
+| Test suite | Tests |
+|---|---:|
+| CommandLifecycleTest | 45 |
+| CommandAttemptLifecycleTest | 68 |
+| CommandLifecycleCoordinatorTest | 47 |
+| CommandLifecyclePersistenceTest | 14 |
+| Total | 174 |
+
+### PostgreSQL verification
+
+- Coordinated claim and attempt insertion.
+- Successful completion of both entities.
+- Terminal failure persistence.
+- Retry scheduling and historical attempt preservation.
+- Lease expiration and reconciliation persistence.
+- Pending command cancellation and expiration.
+- Hibernate dirty checking.
+- Automatic optimistic version increments.
+- Transaction rollback after SQL execution.
+- Rejected transition mutation protection.
+- Successful removal of committed test fixtures.
+
+### Consolidated regression verification
+
+| Module | Suites | Tests | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|---:|
+| Common | 1 | 41 | 0 | 0 | 0 |
+| Control Plane | 87 | 1737 | 0 | 0 | 0 |
+| Node Agent | 40 | 2418 | 0 | 0 | 0 |
+| Total | 128 | 4196 | 0 | 0 | 0 |
+
+The initial full reactor build successfully verified
+Common and Control Plane but encountered a Node Agent
+build-directory cleanup failure.
+
+The cleanup blocker was resolved, and a subsequent
+Common and Node Agent verification build succeeded.
+
+Consolidated Surefire reports confirmed that all
+4196 tests passed.
+
+### Remaining limitations
+
+- Transactional command creation is pending.
+- Production atomic command claiming is pending.
+- Agent command execution and result reporting are pending.
+- Authenticated lease ownership verification is pending.
+- Automated lease expiration and retry orchestration
+  are pending.
+- Reconciliation resolution requires reliable evidence.
+- The lifecycle coordinator does not independently
+  establish database transaction boundaries.
+- Exactly-once remote execution is not guaranteed.
+
+No database migrations or additional Maven dependencies
+were introduced.
+
+### Next milestone
+
+D2.07 - Transactional Command Creation.

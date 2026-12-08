@@ -313,6 +313,252 @@ public class Command {
                 && currentTime.isBefore(expiresAt);
     }
 
+    // ========================================================
+// Command lifecycle transitions
+// ========================================================
+
+/**
+ * Claims an eligible pending command and allocates
+ * the next execution attempt number.
+ */
+public int markClaimed(Instant now) {
+
+    Instant transitionTime = validateTransitionTime(now);
+
+    requireStatus(CommandStatus.PENDING);
+
+    if (!isClaimableAt(transitionTime)) {
+
+        throw new IllegalStateException(
+                "Command is not eligible for claiming"
+        );
+    }
+
+    int nextAttemptNumber = attemptCount + 1;
+
+    this.status = CommandStatus.CLAIMED;
+
+    this.attemptCount = nextAttemptNumber;
+
+    this.updatedAt = transitionTime;
+
+    return nextAttemptNumber;
+}
+
+/**
+ * Completes a claimed or reconciled command
+ * with a successful outcome.
+ */
+public void markSucceeded(Instant now) {
+
+    Instant transitionTime = validateTransitionTime(now);
+
+    requireStatus(
+            CommandStatus.CLAIMED,
+            CommandStatus.RECONCILING
+    );
+
+    complete(
+            CommandStatus.SUCCEEDED,
+            transitionTime
+    );
+}
+
+/**
+ * Completes a claimed or reconciled command
+ * with a definitive terminal failure.
+ */
+public void markFailed(Instant now) {
+
+    Instant transitionTime = validateTransitionTime(now);
+
+    requireStatus(
+            CommandStatus.CLAIMED,
+            CommandStatus.RECONCILING
+    );
+
+    complete(
+            CommandStatus.FAILED,
+            transitionTime
+    );
+}
+
+/**
+ * Determines whether a command can be scheduled
+ * for another execution attempt.
+ *
+ * This checks scheduling eligibility only.
+ * Safe retry semantics must be established
+ * by the coordinating service.
+ */
+public boolean canScheduleRetryAt(
+        Instant retryAt,
+        Instant now
+) {
+
+    Instant currentTime = normalizeTime(now);
+
+    Instant retryTime = normalizeTime(retryAt);
+
+    return (
+                status == CommandStatus.CLAIMED
+                || status == CommandStatus.RECONCILING
+            )
+            && hasRemainingAttempts()
+            && !currentTime.isBefore(updatedAt)
+            && !retryTime.isBefore(currentTime)
+            && retryTime.isBefore(expiresAt);
+}
+
+/**
+ * Schedules another execution attempt without
+ * resetting the previously allocated attempt count.
+ */
+public void scheduleRetry(
+        Instant retryAt,
+        Instant now
+) {
+
+    Instant transitionTime = validateTransitionTime(now);
+
+    Instant nextAvailability = normalizeTime(retryAt);
+
+    requireStatus(
+            CommandStatus.CLAIMED,
+            CommandStatus.RECONCILING
+    );
+
+    if (!canScheduleRetryAt(
+            nextAvailability,
+            transitionTime
+    )) {
+
+        throw new IllegalStateException(
+                "Command is not eligible for retry"
+        );
+    }
+
+    this.status = CommandStatus.PENDING;
+
+    this.availableAt = nextAvailability;
+
+    this.updatedAt = transitionTime;
+}
+
+/**
+ * Marks a command whose execution outcome
+ * cannot currently be established.
+ */
+public void markReconciling(Instant now) {
+
+    Instant transitionTime = validateTransitionTime(now);
+
+    requireStatus(CommandStatus.CLAIMED);
+
+    this.status = CommandStatus.RECONCILING;
+
+    this.updatedAt = transitionTime;
+}
+
+/**
+ * Cancels a command before another execution
+ * attempt has been allocated.
+ */
+public void cancel(Instant now) {
+
+    Instant transitionTime = validateTransitionTime(now);
+
+    requireStatus(CommandStatus.PENDING);
+
+    if (isExpiredAt(transitionTime)) {
+
+        throw new IllegalStateException(
+                "Expired command must be marked expired"
+        );
+    }
+
+    complete(
+            CommandStatus.CANCELLED,
+            transitionTime
+    );
+}
+
+/**
+ * Expires a pending command whose execution
+ * deadline has been reached.
+ */
+public void markExpired(Instant now) {
+
+    Instant transitionTime = validateTransitionTime(now);
+
+    requireStatus(CommandStatus.PENDING);
+
+    if (!isExpiredAt(transitionTime)) {
+
+        throw new IllegalStateException(
+                "Command deadline has not been reached"
+        );
+    }
+
+    complete(
+            CommandStatus.EXPIRED,
+            transitionTime
+    );
+}
+
+// ========================================================
+// Internal lifecycle validation
+// ========================================================
+
+private Instant validateTransitionTime(Instant now) {
+
+    Instant transitionTime = normalizeTime(now);
+
+    if (transitionTime.isBefore(updatedAt)) {
+
+        throw new IllegalArgumentException(
+                "Command transition cannot precede last update"
+        );
+    }
+
+    return transitionTime;
+}
+
+private void requireStatus(
+        CommandStatus... allowedStatuses
+) {
+
+    for (CommandStatus allowedStatus : allowedStatuses) {
+
+        if (status == allowedStatus) {
+            return;
+        }
+    }
+
+    throw new IllegalStateException(
+            "Illegal command transition from " + status
+    );
+}
+
+private void complete(
+        CommandStatus terminalStatus,
+        Instant transitionTime
+) {
+
+    if (!terminalStatus.isTerminal()) {
+
+        throw new IllegalArgumentException(
+                "Completion requires a terminal status"
+        );
+    }
+
+    this.status = terminalStatus;
+
+    this.completedAt = transitionTime;
+
+    this.updatedAt = transitionTime;
+}
+
     public UUID getId() {
 
         return id;

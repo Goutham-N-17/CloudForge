@@ -2099,3 +2099,93 @@ test database before development database deployment.
 
 Require database constraint tests, repository integration
 tests, concurrency tests and full regression verification.
+
+## ADR-120 - Explicit Command Lifecycle Transitions
+
+**Status:** Accepted
+
+Expose explicit domain methods for command lifecycle
+transitions instead of unrestricted status setters.
+
+Reject illegal transitions before modifying entity state.
+
+Terminal command states cannot be reopened.
+
+## ADR-121 - Independent Execution Attempt Lifecycle
+
+**Status:** Accepted
+
+Maintain execution attempt states independently
+of logical command states.
+
+Every retry allocates a new execution attempt.
+
+Terminal execution attempts cannot be reopened.
+
+Preserve historical execution results and failures.
+
+## ADR-122 - Monotonic Lifecycle Timestamps
+
+**Status:** Accepted
+
+Normalize lifecycle timestamps to microsecond precision.
+
+Reject transitions preceding the entity's last update.
+
+Treat availability and lease start as inclusive and
+expiration deadlines as exclusive.
+
+## ADR-123 - Command Lifecycle Coordinator
+
+**Status:** Accepted
+
+Coordinate logical command and execution attempt changes
+through a framework-independent domain component.
+
+Validate command ownership, current attempt numbering,
+state compatibility and timestamp consistency.
+
+Require future transactional services to enforce
+authentication, locking and persistence boundaries.
+
+## ADR-124 - Execution Lease Deadline Capping
+
+**Status:** Accepted
+
+Limit execution lease expiration to the earlier of:
+
+- Requested lease expiration.
+- Logical command expiration.
+
+Reject execution result reporting at or after the
+effective lease expiration.
+
+## ADR-125 - Conservative Uncertain Execution Handling
+
+**Status:** Accepted
+
+Move commands with expired execution leases into
+RECONCILING.
+
+Do not interpret lease expiration as proof that
+remote execution has stopped.
+
+Require trusted server-side policy for retry decisions.
+
+Resolve uncertain outcomes only using appropriate
+reconciliation evidence and command-specific policy.
+
+## ADR-126 - Transactional Lifecycle Verification
+
+**Status:** Accepted
+
+Verify coordinated entity changes against PostgreSQL
+using explicit transaction boundaries.
+
+Test successful commits and rollback after SQL flushing.
+
+Verify optimistic locking versions, historical attempt
+preservation and rejection without persistent mutation.
+
+Use explicit JPA persist operations for new entities
+and dirty checking for managed entity updates.
