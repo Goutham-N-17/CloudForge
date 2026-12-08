@@ -908,3 +908,22 @@ physical power-loss testing remain pending.
 
 The earlier foundation health-probe instructions describe
 a historical checkpoint rather than current startup behavior.
+
+### Linux Runtime Resource Collection - D2.03
+
+The Node Agent supports dedicated Linux resource collection.
+
+- CPU capacity from JVM-visible logical processors.
+- CPU utilization from /proc/stat counter differences.
+- Memory capacity and utilization from /proc/meminfo.
+- Disk capacity and usable space through Java FileStore.
+- Immutable resource capacity and snapshot models.
+- Resource collector integration with Agent registration.
+
+Verification: 2211 tests across 33 suites passed.
+
+Disk capacity represents filesystem-reported space,
+not guaranteed physical storage availability.
+
+Advanced cgroup accounting and periodic heartbeats
+remain pending.

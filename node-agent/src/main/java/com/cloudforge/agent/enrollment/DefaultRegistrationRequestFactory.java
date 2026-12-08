@@ -1,24 +1,23 @@
 package com.cloudforge.agent.enrollment;
 
 import com.cloudforge.agent.dto.AgentRegistrationRequest;
-
-import com.sun.management.OperatingSystemMXBean;
+import com.cloudforge.agent.resource.ResourceCollector;
 
 import java.io.IOException;
-import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 
 public final class DefaultRegistrationRequestFactory
         implements AgentEnrollmentService.RegistrationRequestFactory {
 
-    private static final long BYTES_PER_MIB =
-            1024L * 1024L;
-
     private final String agentVersion;
 
+    private final ResourceCollector resourceCollector;
+
     public DefaultRegistrationRequestFactory(
-            String agentVersion
+            String agentVersion,
+            ResourceCollector resourceCollector
     ) {
 
         if (agentVersion == null
@@ -30,6 +29,9 @@ public final class DefaultRegistrationRequestFactory
         }
 
         this.agentVersion = agentVersion;
+
+        this.resourceCollector =
+                Objects.requireNonNull(resourceCollector);
     }
 
     @Override
@@ -50,38 +52,12 @@ public final class DefaultRegistrationRequestFactory
                 );
             }
 
-            String hostname =
-                    Files.readString(
-                            Path.of("/proc/sys/kernel/hostname")
-                    ).strip();
+            String hostname = Files.readString(
+                    Path.of("/proc/sys/kernel/hostname")
+            ).strip();
 
-            String architecture =
-                    System.getProperty("os.arch");
-
-            String osVersion =
-                    System.getProperty("os.version");
-
-            int cpuCapacityMillicores =
-                    Math.multiplyExact(
-                            Runtime.getRuntime()
-                                    .availableProcessors(),
-                            1000
-                    );
-
-            var operatingSystem =
-                    ManagementFactory.getOperatingSystemMXBean();
-
-            if (!(operatingSystem
-                    instanceof OperatingSystemMXBean linux)) {
-
-                throw new IOException(
-                        "Runtime memory capacity is unavailable"
-                );
-            }
-
-            long memoryCapacityMib =
-                    linux.getTotalMemorySize()
-                            / BYTES_PER_MIB;
+            var capacity =
+                    resourceCollector.collectCapacity();
 
             return new AgentRegistrationRequest(
 
@@ -93,17 +69,17 @@ public final class DefaultRegistrationRequestFactory
 
                     platform,
 
-                    architecture,
+                    System.getProperty("os.arch"),
 
-                    osVersion,
+                    System.getProperty("os.version"),
 
                     agentVersion,
 
-                    cpuCapacityMillicores,
+                    capacity.cpuCapacityMillicores(),
 
-                    memoryCapacityMib,
+                    capacity.memoryCapacityMib(),
 
-                    null
+                    capacity.diskCapacityMib()
             );
 
         } catch (IOException | RuntimeException exception) {
