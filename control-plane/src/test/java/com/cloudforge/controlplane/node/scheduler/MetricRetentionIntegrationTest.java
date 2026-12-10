@@ -26,7 +26,6 @@ import org.springframework.context.annotation.Primary;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.dao.DataAccessException;
 
 import java.time.Clock;
 import java.util.List;

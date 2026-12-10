@@ -8,7 +8,6 @@ import com.cloudforge.controlplane.command.dto.CommandCreationRequest;
 import com.cloudforge.controlplane.command.dto.CommandCreationResult;
 import com.cloudforge.controlplane.command.exception.CommandCreationException;
 import com.cloudforge.controlplane.command.exception.CommandIdempotencyViolationClassifier;
-import com.cloudforge.controlplane.command.repository.CommandRepository;
 import com.cloudforge.controlplane.command.service.CommandCreationService;
 import com.cloudforge.controlplane.command.service.CommandNodeEligibilityPolicy;
 
@@ -55,8 +54,6 @@ class CommandCreationConcurrencyTest {
     @Autowired
     private CommandCreationService creationService;
 
-    @Autowired
-    private CommandRepository commands;
 
     @Autowired
     private NodeRepository nodes;
