@@ -1028,3 +1028,57 @@ All 128 test suites passed with zero failures,
 errors or skipped tests.
 
 D2.06 introduced 174 additional automated tests.
+
+### Transactional Command Creation (D2.07)
+
+CloudForge supports durable command submission through a trusted
+internal Control Plane service.
+
+Implemented capabilities:
+
+- Immutable command creation requests and result snapshots.
+- Versioned and bounded JSON command payload validation.
+- Configurable execution priority and retry budgets.
+- Delayed execution and command expiration windows.
+- Heartbeat-aware target node eligibility.
+- Transactional PostgreSQL command insertion.
+- Global command idempotency protection.
+- Lifecycle-independent compatible request replay.
+- Pessimistic node locking.
+- Concurrent database uniqueness collision recovery.
+- Independent transaction rollback and recovery.
+- Immutable original scheduling parameters across execution retries.
+
+The command creation service currently supports NO_OP commands.
+
+Public administrative command submission, atomic command claiming,
+Agent execution and authenticated result reporting remain subsequent
+development milestones.
+
+Command creation idempotency does not guarantee exactly-once remote
+execution.
+
+#### Local regression verification - D2.07
+
+| Module | Suites | Tests |
+|---|---:|---:|
+| Common | 2 | 89 |
+| Control Plane | 97 | 2040 |
+| Node Agent | 40 | 2418 |
+| Total | 139 | 4547 |
+
+All 4547 automated tests passed with zero failures,
+errors or skipped tests.
+
+D2.07 introduced 351 additional automated tests.
+
+Full Maven clean verify completed successfully.
+
+#### Database migration note
+
+Flyway V3 preserves original command availability for reliable
+idempotency comparison.
+
+The migration deliberately rejects historical commands with allocated
+execution attempts when their original availability cannot be
+reliably reconstructed.

@@ -2189,3 +2189,321 @@ preservation and rejection without persistent mutation.
 
 Use explicit JPA persist operations for new entities
 and dirty checking for managed entity updates.
+
+## ADR-127 - Trusted Internal Command Creation Boundary
+
+**Status:** Accepted
+
+**Date:** 2026-12-10
+
+### Context
+
+CloudForge requires a reliable mechanism for creating durable
+logical commands before implementing distributed command claiming
+and execution.
+
+### Decision
+
+Introduce CommandCreationService as the trusted internal command
+creation entry point.
+
+The service accepts immutable creation requests and returns immutable
+command result snapshots.
+
+New commands are initially persisted in the PENDING state with zero
+allocated execution attempts.
+
+No public administrative command creation endpoint is introduced
+during this milestone.
+
+### Consequences
+
+- Command creation is independent of HTTP transport.
+- Future authorized platform services can reuse the creation boundary.
+- Agent execution remains independent of command submission.
+- Public command creation authorization remains future work.
+
+---
+
+## ADR-128 - Versioned and Bounded Command Payload Validation
+
+**Status:** Accepted
+
+**Date:** 2026-12-10
+
+### Decision
+
+Command creation enforces the following constraints:
+
+- Supported command type: NO_OP.
+- Supported payload version: 1.
+- Payload representation: JSON object.
+- Maximum serialized payload size: 16 KiB.
+- Optional NO_OP message: non-blank string.
+- Maximum message length: 1024 UTF-16 code units.
+- Unknown payload fields are rejected.
+- Invalid Unicode surrogate sequences and ISO control characters
+  are rejected.
+- Priority range: 0 to 100.
+- Maximum attempts range: 1 to 10.
+
+Creation requests defensively copy their JSON payloads.
+
+### Consequences
+
+Command-specific validation occurs before transactional creation.
+
+Payload validation does not replace future transport-level request
+size limits or execution-side validation.
+
+New command types require explicit payload and eligibility policies.
+
+---
+
+## ADR-129 - Immutable Original Command Scheduling Parameters
+
+**Status:** Accepted
+
+**Date:** 2026-12-10
+
+### Context
+
+Retry scheduling modifies the current command availability timestamp.
+
+Using current availability for idempotency comparison would incorrectly
+reject compatible requests after execution retries.
+
+### Decision
+
+Introduce Flyway migration V3 to preserve the original command
+availability through the initial_available_at column.
+
+Original availability is immutable through the JPA entity mapping.
+
+Current availability remains mutable through validated lifecycle
+transitions.
+
+The database enforces:
+
+- Original availability cannot precede creation.
+- Original availability must precede expiration.
+- Current availability cannot precede original availability.
+
+Scheduling parameters use microsecond precision.
+
+Initial delay must be between zero and one hour.
+
+Validity duration must be between one second and 24 hours.
+
+Initial delay must be strictly shorter than validity duration.
+
+Default initial delay is zero.
+
+Default command validity is five minutes.
+
+### Migration safety
+
+V3 acquires an exclusive commands table lock during migration.
+
+Existing commands without allocated attempts are backfilled using
+their current availability.
+
+The migration deliberately rejects databases containing commands
+with allocated execution attempts because original availability
+cannot be reliably reconstructed.
+
+Historical data requiring migration must receive an explicit,
+verified migration strategy.
+
+### Consequences
+
+Exact original scheduling parameters remain available for
+idempotency comparison throughout the command lifecycle.
+
+The JPA immutability mapping does not independently prevent
+arbitrary external SQL modifications.
+
+---
+
+## ADR-130 - Heartbeat-Aware Command Creation Eligibility
+
+**Status:** Accepted
+
+**Date:** 2026-12-10
+
+### Decision
+
+New NO_OP commands require a target node that:
+
+- Exists in persistent storage.
+- Is currently READY.
+- Has an accepted heartbeat.
+- Has not reached the configured suspect timeout.
+- Has timestamps consistent with authoritative server time.
+
+The existing NodeHealthPolicy determines heartbeat freshness.
+
+The node is pessimistically locked before eligibility evaluation.
+
+Authoritative server time is obtained after acquiring the node lock.
+
+NO_OP creation does not require workload scheduling eligibility.
+
+The command creation policy does not modify node lifecycle state.
+
+### Consequences
+
+New commands cannot be created for stale or ineligible nodes.
+
+Existing compatible idempotent requests remain replayable even if
+the target node subsequently becomes ineligible.
+
+Node eligibility must be evaluated again during command claiming.
+
+---
+
+## ADR-131 - Lifecycle-Independent Idempotency Compatibility
+
+**Status:** Accepted
+
+**Date:** 2026-12-10
+
+### Decision
+
+Command idempotency keys are globally unique.
+
+An existing command is compatible with a repeated creation request
+only when all original creation parameters match:
+
+- Idempotency key.
+- Target node ID.
+- Command type.
+- Payload version.
+- Structural JSON payload.
+- Priority.
+- Maximum attempts.
+- Original initial delay.
+- Original validity duration.
+
+Mutable execution state is excluded from compatibility comparison.
+
+Compatible requests return the current persisted command snapshot
+with newlyCreated set to false.
+
+Incompatible requests are rejected with IDEMPOTENCY_CONFLICT.
+
+### Consequences
+
+Replaying a creation request does not allocate a new command,
+reset lifecycle state, or consume another execution attempt.
+
+Command creation idempotency does not guarantee exactly-once
+remote execution.
+
+---
+
+## ADR-132 - Independent Transactional Creation and Conflict Recovery
+
+**Status:** Accepted
+
+**Date:** 2026-12-10
+
+### Decision
+
+Separate command creation orchestration from transactional persistence.
+
+CommandCreationService uses transaction propagation NEVER.
+
+CommandCreationTransaction uses REQUIRES_NEW with READ_COMMITTED
+isolation.
+
+The transactional creation operation:
+
+1. Looks up the idempotency key.
+2. Acquires the target node row lock when creation is necessary.
+3. Rechecks the idempotency key.
+4. Obtains authoritative server time.
+5. Validates node eligibility.
+6. Constructs a PENDING command.
+7. Persists and flushes the new entity.
+8. Returns an immutable result snapshot.
+
+PostgreSQL enforces global idempotency uniqueness.
+
+Concurrent insertion failures are classified using Hibernate
+constraint metadata.
+
+Recovery requires both SQLSTATE 23505 and the exact constraint
+name uq_commands_idempotency_key.
+
+Recovery executes only after the failed creation transaction
+has rolled back.
+
+The recovery operation uses an independent read-only transaction.
+
+Compatible winning commands are returned as idempotent replays.
+
+Incompatible winning commands produce IDEMPOTENCY_CONFLICT.
+
+If no winning command is found, the original persistence
+exception is propagated.
+
+Unrelated persistence failures are not treated as idempotency
+collisions.
+
+### Consequences
+
+Each service invocation performs at most one creation transaction
+and one recovery transaction.
+
+There are no automatic insertion retries.
+
+The public service cannot participate in an existing caller
+transaction.
+
+Database uniqueness remains the final protection against
+cross-node concurrent idempotency collisions.
+
+---
+
+## ADR-133 - Deterministic Command Creation Verification
+
+**Status:** Accepted
+
+**Date:** 2026-12-10
+
+### Decision
+
+Verify command creation through isolated unit tests and real
+PostgreSQL integration tests.
+
+Use committed node fixtures and independent worker threads for
+concurrent transaction verification.
+
+Use test-only synchronization barriers to deliberately exercise
+cross-node idempotency uniqueness collisions.
+
+Verify actual transaction rollback, collision classification,
+conflict recovery and subsequent service operation.
+
+Preserve existing command lifecycle and database constraint
+regression coverage.
+
+### Verification
+
+- 351 additional automated tests.
+- 551 focused command engine regression tests passed.
+- 4547 full project regression tests passed.
+- 139 automated test suites passed.
+- Zero failures, errors or skipped tests.
+- All creation test fixtures removed.
+- Maven clean verify completed successfully.
+
+### Limitations
+
+Deterministic concurrency verification does not establish
+production throughput or comprehensive stress-test performance.
+
+Command execution, authenticated claiming, lease ownership
+verification and automatic retry orchestration remain subsequent
+development milestones.

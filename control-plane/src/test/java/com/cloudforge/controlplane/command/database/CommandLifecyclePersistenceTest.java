@@ -39,991 +39,920 @@ import static org.junit.jupiter.api.Assertions.*;
 @ActiveProfiles("test")
 class CommandLifecyclePersistenceTest {
 
-    private static final ObjectMapper MAPPER =
-            new ObjectMapper();
+        private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private static final Instant NOW =
-            Instant.parse("2026-12-08T09:00:00.123456Z");
+        private static final Instant NOW = Instant.parse("2026-12-08T09:00:00.123456Z");
 
-    private static final Instant DEADLINE =
-            NOW.plusSeconds(300);
+        private static final Instant DEADLINE = NOW.plusSeconds(300);
 
-    private static final Duration LEASE =
-            Duration.ofSeconds(30);
+        private static final Duration LEASE = Duration.ofSeconds(30);
 
-    private static final Duration RETRY_DELAY =
-            Duration.ofSeconds(5);
+        private static final Duration RETRY_DELAY = Duration.ofSeconds(5);
 
-    @Autowired
-    private JdbcTemplate jdbc;
+        @Autowired
+        private JdbcTemplate jdbc;
 
-    @Autowired
-    private PlatformTransactionManager transactionManager;
+        @Autowired
+        private PlatformTransactionManager transactionManager;
 
-    @Autowired
-    private CommandRepository commands;
+        @Autowired
+        private CommandRepository commands;
 
-    @Autowired
-    private CommandAttemptRepository attempts;
+        @Autowired
+        private CommandAttemptRepository attempts;
 
-    @PersistenceContext
-    private EntityManager entityManager;
+        @PersistenceContext
+        private EntityManager entityManager;
 
-    private final CommandLifecycleCoordinator coordinator =
-            new CommandLifecycleCoordinator();
+        private final CommandLifecycleCoordinator coordinator = new CommandLifecycleCoordinator();
 
-    private TransactionTemplate transaction;
+        private TransactionTemplate transaction;
 
-    private UUID nodeId;
+        private UUID nodeId;
 
-    // ========================================================
-    // A. Isolated transactional fixtures
-    // ========================================================
+        // ========================================================
+        // A. Isolated transactional fixtures
+        // ========================================================
 
-    @BeforeEach
-    void setUp() {
+        @BeforeEach
+        void setUp() {
 
-        assertEquals(
-                "cloudforge_test",
-                jdbc.queryForObject(
-                        "SELECT current_database()",
-                        String.class
-                )
-        );
+                assertEquals(
+                                "cloudforge_test",
+                                jdbc.queryForObject(
+                                                "SELECT current_database()",
+                                                String.class));
 
-        transaction =
-                new TransactionTemplate(transactionManager);
+                transaction = new TransactionTemplate(transactionManager);
 
-        transaction.setPropagationBehavior(
-                TransactionDefinition.PROPAGATION_REQUIRES_NEW
-        );
+                transaction.setPropagationBehavior(
+                                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
-        transaction.setIsolationLevel(
-                TransactionDefinition.ISOLATION_READ_COMMITTED
-        );
+                transaction.setIsolationLevel(
+                                TransactionDefinition.ISOLATION_READ_COMMITTED);
 
-        transaction.setTimeout(20);
+                transaction.setTimeout(20);
 
-        nodeId = UUID.randomUUID();
+                nodeId = UUID.randomUUID();
 
-        transaction.executeWithoutResult(status -> {
+                transaction.executeWithoutResult(status -> {
 
-            jdbc.update(
-                    """
-                    INSERT INTO nodes (
-                        id,
-                        node_name,
-                        hostname,
-                        platform,
-                        architecture,
-                        agent_version,
-                        cpu_capacity_millicores,
-                        memory_capacity_mib,
-                        status,
-                        status_changed_at,
-                        created_at,
-                        updated_at
-                    )
-                    VALUES (
-                        ?, ?, 'test-host',
-                        'Linux', 'x86_64',
-                        '0.1.0-SNAPSHOT',
-                        4000, 8192,
-                        'REGISTERING',
-                        NOW(), NOW(), NOW()
-                    )
-                    """,
-                    nodeId,
-                    "command-lifecycle-" + nodeId
-            );
-        });
-    }
-
-    @AfterEach
-    void cleanUp() {
-
-        if (transaction == null || nodeId == null) {
-            return;
+                        jdbc.update(
+                                        """
+                                                        INSERT INTO nodes (
+                                                            id,
+                                                            node_name,
+                                                            hostname,
+                                                            platform,
+                                                            architecture,
+                                                            agent_version,
+                                                            cpu_capacity_millicores,
+                                                            memory_capacity_mib,
+                                                            status,
+                                                            status_changed_at,
+                                                            created_at,
+                                                            updated_at
+                                                        )
+                                                        VALUES (
+                                                            ?, ?, 'test-host',
+                                                            'Linux', 'x86_64',
+                                                            '0.1.0-SNAPSHOT',
+                                                            4000, 8192,
+                                                            'REGISTERING',
+                                                            NOW(), NOW(), NOW()
+                                                        )
+                                                        """,
+                                        nodeId,
+                                        "command-lifecycle-" + nodeId);
+                });
         }
 
-        transaction.executeWithoutResult(status -> {
-
-            jdbc.update(
-                    """
-                    DELETE FROM command_attempts
-                    WHERE command_id IN (
-                        SELECT id
-                        FROM commands
-                        WHERE node_id = ?
-                    )
-                    """,
-                    nodeId
-            );
-
-            jdbc.update(
-                    """
-                    DELETE FROM commands
-                    WHERE node_id = ?
-                    """,
-                    nodeId
-            );
-
-            jdbc.update(
-                    """
-                    DELETE FROM nodes
-                    WHERE id = ?
-                    """,
-                    nodeId
-            );
-        });
-    }
-
-    private UUID createCommand(int maxAttempts) {
-
-        UUID id = UUID.randomUUID();
-
-        transaction.executeWithoutResult(status -> {
-
-            Command command = Command.createPending(
-                    id,
-                    nodeId,
-                    CommandType.NO_OP,
-                    MAPPER.createObjectNode()
-                            .put("message", "Persistence test"),
-                    1,
-                    UUID.randomUUID(),
-                    0,
-                    maxAttempts,
-                    NOW,
-                    DEADLINE,
-                    NOW
-            );
-
-            entityManager.persist(command);
-
-            entityManager.flush();
-        });
-
-        return id;
-    }
-
-    private UUID claimCommand(
-            UUID commandId,
-            Instant now
-    ) {
-
-        return transaction.execute(status -> {
-
-            Command command = lockedCommand(commandId);
-
-            CommandAttempt attempt =
-                    allocateAttempt(command, now);
-
-            entityManager.flush();
-
-            return attempt.getId();
-        });
-    }
-
-    private CommandAttempt allocateAttempt(
-            Command command,
-            Instant now
-    ) {
-
-        CommandAttempt attempt = coordinator.claim(
-                command,
-                UUID.randomUUID(),
-                1L,
-                randomHash(),
-                LEASE,
-                now
-        );
-
-        entityManager.persist(attempt);
-
-        return attempt;
-    }
-
-    private Command lockedCommand(UUID commandId) {
-
-        return commands.findByIdForUpdate(commandId)
-                .orElseThrow();
-    }
-
-    private CommandAttempt lockedAttempt(
-            UUID attemptId,
-            UUID commandId
-    ) {
-
-        return attempts.findByIdAndCommandIdForUpdate(
-                attemptId,
-                commandId
-        ).orElseThrow();
-    }
-
-    private Command readCommand(UUID commandId) {
-
-        return transaction.execute(status ->
-                commands.findById(commandId)
-                        .orElseThrow()
-        );
-    }
-
-    private CommandAttempt readAttempt(UUID attemptId) {
-
-        return transaction.execute(status ->
-                attempts.findById(attemptId)
-                        .orElseThrow()
-        );
-    }
-
-    private List<CommandAttempt> readHistory(
-            UUID commandId
-    ) {
-
-        return transaction.execute(status ->
-                attempts.findAllByCommandIdOrderByAttemptNumberAsc(
-                        commandId
-                )
-        );
-    }
-
-    private long activeAttemptCount(UUID commandId) {
-
-        return transaction.execute(status ->
-                attempts.countByCommandIdAndStatus(
-                        commandId,
-                        CommandAttemptStatus.CLAIMED
-                )
-        );
-    }
+        @AfterEach
+        void cleanUp() {
+
+                if (transaction == null || nodeId == null) {
+                        return;
+                }
+
+                transaction.executeWithoutResult(status -> {
+
+                        jdbc.update(
+                                        """
+                                                        DELETE FROM command_attempts
+                                                        WHERE command_id IN (
+                                                            SELECT id
+                                                            FROM commands
+                                                            WHERE node_id = ?
+                                                        )
+                                                        """,
+                                        nodeId);
+
+                        jdbc.update(
+                                        """
+                                                        DELETE FROM commands
+                                                        WHERE node_id = ?
+                                                        """,
+                                        nodeId);
+
+                        jdbc.update(
+                                        """
+                                                        DELETE FROM nodes
+                                                        WHERE id = ?
+                                                        """,
+                                        nodeId);
+                });
+        }
 
-    private static String randomHash() {
-
-        return UUID.randomUUID()
-                .toString()
-                .replace("-", "")
-                + UUID.randomUUID()
-                .toString()
-                .replace("-", "");
-    }
-
-    private JsonNode successResult() {
+        private UUID createCommand(int maxAttempts) {
+
+                UUID id = UUID.randomUUID();
 
-        return MAPPER.createObjectNode()
-                .put("acknowledged", true);
-    }
+                transaction.executeWithoutResult(status -> {
 
-    private void failAttempt(
-            UUID commandId,
-            UUID attemptId,
-            boolean safeToRetry,
-            Instant now
-    ) {
+                        Command command = Command.createPending(
+                                        id,
+                                        nodeId,
+                                        CommandType.NO_OP,
+                                        MAPPER.createObjectNode()
+                                                        .put("message", "Persistence test"),
+                                        1,
+                                        UUID.randomUUID(),
+                                        0,
+                                        maxAttempts,
+                                        NOW,
+                                        DEADLINE,
+                                        NOW);
 
-        transaction.executeWithoutResult(status -> {
+                        entityManager.persist(command);
+
+                        entityManager.flush();
+                });
 
-            Command command =
-                    lockedCommand(commandId);
+                return id;
+        }
 
-            CommandAttempt attempt =
-                    lockedAttempt(attemptId, commandId);
+        private UUID claimCommand(
+                        UUID commandId,
+                        Instant now) {
 
-            coordinator.fail(
-                    command,
-                    attempt,
-                    "EXECUTION_FAILED",
-                    "Execution failed",
-                    null,
-                    safeToRetry,
-                    RETRY_DELAY,
-                    now
-            );
+                return transaction.execute(status -> {
 
-            entityManager.flush();
-        });
-    }
+                        Command command = lockedCommand(commandId);
 
-    // ========================================================
-    // B. Claim persistence
-    // ========================================================
+                        CommandAttempt attempt = allocateAttempt(command, now);
+
+                        entityManager.flush();
+
+                        return attempt.getId();
+                });
+        }
+
+        private CommandAttempt allocateAttempt(
+                        Command command,
+                        Instant now) {
+
+                CommandAttempt attempt = coordinator.claim(
+                                command,
+                                UUID.randomUUID(),
+                                1L,
+                                randomHash(),
+                                LEASE,
+                                now);
 
-    @Test
-    void shouldPersistClaimAndExecutionAttemptTogether() {
+                entityManager.persist(attempt);
 
-        UUID commandId = createCommand(3);
+                return attempt;
+        }
 
-        UUID attemptId = claimCommand(commandId, NOW);
+        private Command lockedCommand(UUID commandId) {
 
-        Command command = readCommand(commandId);
+                return commands.findByIdForUpdate(commandId)
+                                .orElseThrow();
+        }
 
-        CommandAttempt attempt = readAttempt(attemptId);
+        private CommandAttempt lockedAttempt(
+                        UUID attemptId,
+                        UUID commandId) {
 
-        assertEquals(
-                CommandStatus.CLAIMED,
-                command.getStatus()
-        );
+                return attempts.findByIdAndCommandIdForUpdate(
+                                attemptId,
+                                commandId).orElseThrow();
+        }
 
-        assertEquals(
-                CommandAttemptStatus.CLAIMED,
-                attempt.getStatus()
-        );
+        private Command readCommand(UUID commandId) {
 
-        assertEquals(1, command.getAttemptCount());
+                return transaction.execute(status -> commands.findById(commandId)
+                                .orElseThrow());
+        }
 
-        assertEquals(1, attempt.getAttemptNumber());
+        private CommandAttempt readAttempt(UUID attemptId) {
 
-        assertEquals(
-                commandId,
-                attempt.getCommandId()
-        );
+                return transaction.execute(status -> attempts.findById(attemptId)
+                                .orElseThrow());
+        }
 
-        assertEquals(
-                NOW.plusSeconds(30),
-                attempt.getLeaseExpiresAt()
-        );
+        private List<CommandAttempt> readHistory(
+                        UUID commandId) {
 
-        assertEquals(1L, command.getVersion());
+                return transaction.execute(status -> attempts.findAllByCommandIdOrderByAttemptNumberAsc(
+                                commandId));
+        }
 
-        assertEquals(0L, attempt.getVersion());
+        private long activeAttemptCount(UUID commandId) {
 
-        assertEquals(1L, activeAttemptCount(commandId));
-    }
+                return transaction.execute(status -> attempts.countByCommandIdAndStatus(
+                                commandId,
+                                CommandAttemptStatus.CLAIMED));
+        }
 
-    @Test
-    void shouldPersistLeaseCappedAtCommandDeadline() {
+        private static String randomHash() {
 
-        UUID commandId = createCommand(3);
+                return UUID.randomUUID()
+                                .toString()
+                                .replace("-", "")
+                                + UUID.randomUUID()
+                                                .toString()
+                                                .replace("-", "");
+        }
 
-        UUID attemptId = claimCommand(
-                commandId,
-                DEADLINE.minusSeconds(5)
-        );
+        private JsonNode successResult() {
 
-        CommandAttempt attempt = readAttempt(attemptId);
+                return MAPPER.createObjectNode()
+                                .put("acknowledged", true);
+        }
 
-        assertEquals(
-                DEADLINE,
-                attempt.getLeaseExpiresAt()
-        );
-    }
+        private void failAttempt(
+                        UUID commandId,
+                        UUID attemptId,
+                        boolean safeToRetry,
+                        Instant now) {
 
-    // ========================================================
-    // C. Successful completion
-    // ========================================================
+                transaction.executeWithoutResult(status -> {
 
-    @Test
-    void shouldPersistSuccessfulCompletionOfBothEntities() {
+                        Command command = lockedCommand(commandId);
 
-        UUID commandId = createCommand(3);
+                        CommandAttempt attempt = lockedAttempt(attemptId, commandId);
 
-        UUID attemptId = claimCommand(commandId, NOW);
+                        coordinator.fail(
+                                        command,
+                                        attempt,
+                                        "EXECUTION_FAILED",
+                                        "Execution failed",
+                                        null,
+                                        safeToRetry,
+                                        RETRY_DELAY,
+                                        now);
 
-        Instant completedAt = NOW.plusSeconds(5);
+                        entityManager.flush();
+                });
+        }
 
-        transaction.executeWithoutResult(status -> {
+        // ========================================================
+        // B. Claim persistence
+        // ========================================================
 
-            Command command =
-                    lockedCommand(commandId);
+        @Test
+        void shouldPersistClaimAndExecutionAttemptTogether() {
 
-            CommandAttempt attempt =
-                    lockedAttempt(attemptId, commandId);
+                UUID commandId = createCommand(3);
 
-            coordinator.succeed(
-                    command,
-                    attempt,
-                    successResult(),
-                    completedAt
-            );
+                UUID attemptId = claimCommand(commandId, NOW);
 
-            entityManager.flush();
-        });
+                Command command = readCommand(commandId);
 
-        Command command = readCommand(commandId);
+                CommandAttempt attempt = readAttempt(attemptId);
 
-        CommandAttempt attempt = readAttempt(attemptId);
+                assertEquals(
+                                CommandStatus.CLAIMED,
+                                command.getStatus());
 
-        assertEquals(
-                CommandStatus.SUCCEEDED,
-                command.getStatus()
-        );
+                assertEquals(
+                                CommandAttemptStatus.CLAIMED,
+                                attempt.getStatus());
 
-        assertEquals(
-                CommandAttemptStatus.SUCCEEDED,
-                attempt.getStatus()
-        );
+                assertEquals(1, command.getAttemptCount());
 
-        assertEquals(
-                completedAt,
-                command.getCompletedAt()
-        );
+                assertEquals(1, attempt.getAttemptNumber());
 
-        assertEquals(
-                completedAt,
-                attempt.getFinishedAt()
-        );
+                assertEquals(
+                                commandId,
+                                attempt.getCommandId());
 
-        assertEquals(
-                successResult(),
-                attempt.getResult()
-        );
+                assertEquals(
+                                NOW.plusSeconds(30),
+                                attempt.getLeaseExpiresAt());
 
-        assertEquals(2L, command.getVersion());
+                assertEquals(1L, command.getVersion());
 
-        assertEquals(1L, attempt.getVersion());
+                assertEquals(0L, attempt.getVersion());
 
-        assertEquals(0L, activeAttemptCount(commandId));
-    }
+                assertEquals(1L, activeAttemptCount(commandId));
+        }
 
-    // ========================================================
-    // D. Failure and retry persistence
-    // ========================================================
+        @Test
+        void shouldPersistLeaseCappedAtCommandDeadline() {
 
-    @Test
-    void shouldPersistDefinitiveTerminalFailure() {
+                UUID commandId = createCommand(3);
 
-        UUID commandId = createCommand(3);
+                UUID attemptId = claimCommand(
+                                commandId,
+                                DEADLINE.minusSeconds(5));
 
-        UUID attemptId = claimCommand(commandId, NOW);
+                CommandAttempt attempt = readAttempt(attemptId);
 
-        failAttempt(
-                commandId,
-                attemptId,
-                false,
-                NOW.plusSeconds(5)
-        );
+                assertEquals(
+                                DEADLINE,
+                                attempt.getLeaseExpiresAt());
+        }
 
-        Command command = readCommand(commandId);
+        // ========================================================
+        // C. Successful completion
+        // ========================================================
 
-        CommandAttempt attempt = readAttempt(attemptId);
+        @Test
+        void shouldPersistSuccessfulCompletionOfBothEntities() {
 
-        assertEquals(
-                CommandStatus.FAILED,
-                command.getStatus()
-        );
+                UUID commandId = createCommand(3);
 
-        assertEquals(
-                CommandAttemptStatus.FAILED,
-                attempt.getStatus()
-        );
+                UUID attemptId = claimCommand(commandId, NOW);
 
-        assertEquals(
-                "EXECUTION_FAILED",
-                attempt.getErrorCode()
-        );
+                Instant completedAt = NOW.plusSeconds(5);
 
-        assertEquals(
-                "Execution failed",
-                attempt.getErrorMessage()
-        );
+                transaction.executeWithoutResult(status -> {
 
-        assertEquals(0L, activeAttemptCount(commandId));
-    }
+                        Command command = lockedCommand(commandId);
 
-    @Test
-    void shouldPersistRetryAndPreserveAttemptHistory() {
+                        CommandAttempt attempt = lockedAttempt(attemptId, commandId);
 
-        UUID commandId = createCommand(3);
+                        coordinator.succeed(
+                                        command,
+                                        attempt,
+                                        successResult(),
+                                        completedAt);
 
-        UUID firstId = claimCommand(commandId, NOW);
+                        entityManager.flush();
+                });
 
-        failAttempt(
-                commandId,
-                firstId,
-                true,
-                NOW.plusSeconds(5)
-        );
+                Command command = readCommand(commandId);
 
-        Command pending = readCommand(commandId);
+                CommandAttempt attempt = readAttempt(attemptId);
 
-        assertEquals(
-                CommandStatus.PENDING,
-                pending.getStatus()
-        );
+                assertEquals(
+                                CommandStatus.SUCCEEDED,
+                                command.getStatus());
 
-        assertEquals(
-                NOW.plusSeconds(10),
-                pending.getAvailableAt()
-        );
+                assertEquals(
+                                CommandAttemptStatus.SUCCEEDED,
+                                attempt.getStatus());
 
-        assertEquals(1, pending.getAttemptCount());
+                assertEquals(
+                                completedAt,
+                                command.getCompletedAt());
 
-        assertEquals(0L, activeAttemptCount(commandId));
+                assertEquals(
+                                completedAt,
+                                attempt.getFinishedAt());
 
-        UUID secondId = claimCommand(
-                commandId,
-                NOW.plusSeconds(10)
-        );
+                assertEquals(
+                                successResult(),
+                                attempt.getResult());
 
-        List<CommandAttempt> history =
-                readHistory(commandId);
+                assertEquals(2L, command.getVersion());
 
-        assertEquals(2, history.size());
+                assertEquals(1L, attempt.getVersion());
 
-        assertEquals(firstId, history.get(0).getId());
+                assertEquals(0L, activeAttemptCount(commandId));
+        }
 
-        assertEquals(secondId, history.get(1).getId());
+        // ========================================================
+        // D. Failure and retry persistence
+        // ========================================================
 
-        assertEquals(
-                CommandAttemptStatus.FAILED,
-                history.get(0).getStatus()
-        );
+        @Test
+        void shouldPersistDefinitiveTerminalFailure() {
 
-        assertEquals(
-                CommandAttemptStatus.CLAIMED,
-                history.get(1).getStatus()
-        );
+                UUID commandId = createCommand(3);
 
-        assertEquals(2, history.get(1).getAttemptNumber());
+                UUID attemptId = claimCommand(commandId, NOW);
 
-        assertEquals(
-                2,
-                readCommand(commandId).getAttemptCount()
-        );
+                failAttempt(
+                                commandId,
+                                attemptId,
+                                false,
+                                NOW.plusSeconds(5));
 
-        assertEquals(1L, activeAttemptCount(commandId));
-    }
+                Command command = readCommand(commandId);
 
-    @Test
-    void shouldPersistTerminalFailureWhenBudgetExhausted() {
+                CommandAttempt attempt = readAttempt(attemptId);
 
-        UUID commandId = createCommand(1);
+                assertEquals(
+                                CommandStatus.FAILED,
+                                command.getStatus());
 
-        UUID attemptId = claimCommand(commandId, NOW);
+                assertEquals(
+                                CommandAttemptStatus.FAILED,
+                                attempt.getStatus());
 
-        failAttempt(
-                commandId,
-                attemptId,
-                true,
-                NOW.plusSeconds(5)
-        );
+                assertEquals(
+                                "EXECUTION_FAILED",
+                                attempt.getErrorCode());
 
-        Command command = readCommand(commandId);
+                assertEquals(
+                                "Execution failed",
+                                attempt.getErrorMessage());
 
-        assertEquals(
-                CommandStatus.FAILED,
-                command.getStatus()
-        );
+                assertEquals(0L, activeAttemptCount(commandId));
+        }
 
-        assertFalse(command.hasRemainingAttempts());
+        @Test
+        void shouldPersistRetryAndPreserveAttemptHistory() {
 
-        assertEquals(
-                CommandAttemptStatus.FAILED,
-                readAttempt(attemptId).getStatus()
-        );
+                UUID commandId = createCommand(3);
 
-        assertEquals(0L, activeAttemptCount(commandId));
-    }
+                UUID firstId = claimCommand(commandId, NOW);
 
-    // ========================================================
-    // E. Expiration and reconciliation
-    // ========================================================
+                failAttempt(
+                                commandId,
+                                firstId,
+                                true,
+                                NOW.plusSeconds(5));
 
-    @Test
-    void shouldPersistLeaseExpiryAndReconciliation() {
+                Command pending = readCommand(commandId);
 
-        UUID commandId = createCommand(3);
+                assertEquals(
+                                CommandStatus.PENDING,
+                                pending.getStatus());
 
-        UUID attemptId = claimCommand(commandId, NOW);
+                assertEquals(
+                                NOW.plusSeconds(10),
+                                pending.getAvailableAt());
 
-        transaction.executeWithoutResult(status -> {
+                assertEquals(1, pending.getAttemptCount());
 
-            Command command =
-                    lockedCommand(commandId);
+                assertEquals(0L, activeAttemptCount(commandId));
 
-            CommandAttempt attempt =
-                    lockedAttempt(attemptId, commandId);
+                UUID secondId = claimCommand(
+                                commandId,
+                                NOW.plusSeconds(10));
 
-            coordinator.expireLease(
-                    command,
-                    attempt,
-                    NOW.plusSeconds(30)
-            );
+                List<CommandAttempt> history = readHistory(commandId);
 
-            entityManager.flush();
-        });
+                assertEquals(2, history.size());
 
-        Command command = readCommand(commandId);
+                assertEquals(firstId, history.get(0).getId());
 
-        CommandAttempt attempt = readAttempt(attemptId);
+                assertEquals(secondId, history.get(1).getId());
 
-        assertEquals(
-                CommandStatus.RECONCILING,
-                command.getStatus()
-        );
+                assertEquals(
+                                CommandAttemptStatus.FAILED,
+                                history.get(0).getStatus());
 
-        assertEquals(
-                CommandAttemptStatus.LEASE_EXPIRED,
-                attempt.getStatus()
-        );
+                assertEquals(
+                                CommandAttemptStatus.CLAIMED,
+                                history.get(1).getStatus());
 
-        assertNull(command.getCompletedAt());
+                assertEquals(2, history.get(1).getAttemptNumber());
 
-        assertEquals(
-                NOW.plusSeconds(30),
-                attempt.getFinishedAt()
-        );
+                assertEquals(
+                                2,
+                                readCommand(commandId).getAttemptCount());
 
-        assertEquals(
-                "LEASE_EXPIRED",
-                attempt.getErrorCode()
-        );
+                assertEquals(1L, activeAttemptCount(commandId));
+        }
 
-        assertEquals(0L, activeAttemptCount(commandId));
-    }
+        @Test
+        void shouldPersistTerminalFailureWhenBudgetExhausted() {
 
-    @Test
-    void shouldPersistPendingCommandCancellation() {
+                UUID commandId = createCommand(1);
 
-        UUID commandId = createCommand(3);
+                UUID attemptId = claimCommand(commandId, NOW);
 
-        transaction.executeWithoutResult(status -> {
+                failAttempt(
+                                commandId,
+                                attemptId,
+                                true,
+                                NOW.plusSeconds(5));
 
-            coordinator.cancelPending(
-                    lockedCommand(commandId),
-                    NOW.plusSeconds(5)
-            );
+                Command command = readCommand(commandId);
 
-            entityManager.flush();
-        });
+                assertEquals(
+                                CommandStatus.FAILED,
+                                command.getStatus());
 
-        Command command = readCommand(commandId);
+                assertFalse(command.hasRemainingAttempts());
 
-        assertEquals(
-                CommandStatus.CANCELLED,
-                command.getStatus()
-        );
+                assertEquals(
+                                CommandAttemptStatus.FAILED,
+                                readAttempt(attemptId).getStatus());
 
-        assertEquals(
-                NOW.plusSeconds(5),
-                command.getCompletedAt()
-        );
+                assertEquals(0L, activeAttemptCount(commandId));
+        }
 
-        assertTrue(readHistory(commandId).isEmpty());
-    }
+        // ========================================================
+        // E. Expiration and reconciliation
+        // ========================================================
 
-    @Test
-    void shouldPersistPendingCommandExpiration() {
+        @Test
+        void shouldPersistLeaseExpiryAndReconciliation() {
 
-        UUID commandId = createCommand(3);
+                UUID commandId = createCommand(3);
 
-        transaction.executeWithoutResult(status -> {
+                UUID attemptId = claimCommand(commandId, NOW);
 
-            coordinator.expirePending(
-                    lockedCommand(commandId),
-                    DEADLINE
-            );
+                transaction.executeWithoutResult(status -> {
 
-            entityManager.flush();
-        });
+                        Command command = lockedCommand(commandId);
 
-        Command command = readCommand(commandId);
+                        CommandAttempt attempt = lockedAttempt(attemptId, commandId);
 
-        assertEquals(
-                CommandStatus.EXPIRED,
-                command.getStatus()
-        );
+                        coordinator.expireLease(
+                                        command,
+                                        attempt,
+                                        NOW.plusSeconds(30));
 
-        assertEquals(
-                DEADLINE,
-                command.getCompletedAt()
-        );
+                        entityManager.flush();
+                });
 
-        assertTrue(readHistory(commandId).isEmpty());
-    }
+                Command command = readCommand(commandId);
 
-    // ========================================================
-    // F. Transaction rollback verification
-    // ========================================================
+                CommandAttempt attempt = readAttempt(attemptId);
 
-    @Test
-    void shouldRollbackClaimAndAttemptInsertionTogether() {
+                assertEquals(
+                                CommandStatus.RECONCILING,
+                                command.getStatus());
 
-        UUID commandId = createCommand(3);
+                assertEquals(
+                                CommandAttemptStatus.LEASE_EXPIRED,
+                                attempt.getStatus());
 
-        UUID attemptId = transaction.execute(status -> {
+                assertNull(command.getCompletedAt());
 
-            Command command =
-                    lockedCommand(commandId);
+                assertEquals(
+                                NOW.plusSeconds(30),
+                                attempt.getFinishedAt());
 
-            CommandAttempt attempt =
-                    allocateAttempt(command, NOW);
+                assertEquals(
+                                "LEASE_EXPIRED",
+                                attempt.getErrorCode());
 
-            // Execute SQL before requesting rollback.
+                assertEquals(0L, activeAttemptCount(commandId));
+        }
 
-            entityManager.flush();
+        @Test
+        void shouldPersistPendingCommandCancellation() {
 
-            assertEquals(
-                    CommandStatus.CLAIMED,
-                    command.getStatus()
-            );
+                UUID commandId = createCommand(3);
 
-            assertEquals(
-                    1L,
-                    attempts.countByCommandId(commandId)
-            );
+                transaction.executeWithoutResult(status -> {
 
-            status.setRollbackOnly();
+                        coordinator.cancelPending(
+                                        lockedCommand(commandId),
+                                        NOW.plusSeconds(5));
 
-            return attempt.getId();
-        });
+                        entityManager.flush();
+                });
 
-        Command command = readCommand(commandId);
+                Command command = readCommand(commandId);
 
-        assertEquals(
-                CommandStatus.PENDING,
-                command.getStatus()
-        );
+                assertEquals(
+                                CommandStatus.CANCELLED,
+                                command.getStatus());
 
-        assertEquals(0, command.getAttemptCount());
+                assertEquals(
+                                NOW.plusSeconds(5),
+                                command.getCompletedAt());
 
-        assertEquals(0L, command.getVersion());
+                assertTrue(readHistory(commandId).isEmpty());
+        }
 
-        assertFalse(
-                attempts.existsById(attemptId)
-        );
+        @Test
+        void shouldPersistPendingCommandExpiration() {
 
-        assertTrue(readHistory(commandId).isEmpty());
-    }
+                UUID commandId = createCommand(3);
 
-    @Test
-    void shouldRollbackSuccessfulCompletionOfBothEntities() {
+                transaction.executeWithoutResult(status -> {
 
-        UUID commandId = createCommand(3);
+                        coordinator.expirePending(
+                                        lockedCommand(commandId),
+                                        DEADLINE);
 
-        UUID attemptId = claimCommand(commandId, NOW);
+                        entityManager.flush();
+                });
 
-        transaction.executeWithoutResult(status -> {
+                Command command = readCommand(commandId);
 
-            Command command =
-                    lockedCommand(commandId);
+                assertEquals(
+                                CommandStatus.EXPIRED,
+                                command.getStatus());
 
-            CommandAttempt attempt =
-                    lockedAttempt(attemptId, commandId);
+                assertEquals(
+                                DEADLINE,
+                                command.getCompletedAt());
 
-            coordinator.succeed(
-                    command,
-                    attempt,
-                    successResult(),
-                    NOW.plusSeconds(5)
-            );
+                assertTrue(readHistory(commandId).isEmpty());
+        }
 
-            entityManager.flush();
+        // ========================================================
+        // F. Transaction rollback verification
+        // ========================================================
 
-            assertEquals(
-                    CommandStatus.SUCCEEDED,
-                    command.getStatus()
-            );
+        @Test
+        void shouldRollbackClaimAndAttemptInsertionTogether() {
 
-            assertEquals(
-                    CommandAttemptStatus.SUCCEEDED,
-                    attempt.getStatus()
-            );
+                UUID commandId = createCommand(3);
 
-            status.setRollbackOnly();
-        });
+                UUID attemptId = transaction.execute(status -> {
 
-        Command command = readCommand(commandId);
+                        Command command = lockedCommand(commandId);
 
-        CommandAttempt attempt = readAttempt(attemptId);
+                        CommandAttempt attempt = allocateAttempt(command, NOW);
 
-        assertEquals(
-                CommandStatus.CLAIMED,
-                command.getStatus()
-        );
+                        // Execute SQL before requesting rollback.
 
-        assertEquals(
-                CommandAttemptStatus.CLAIMED,
-                attempt.getStatus()
-        );
+                        entityManager.flush();
 
-        assertNull(command.getCompletedAt());
+                        assertEquals(
+                                        CommandStatus.CLAIMED,
+                                        command.getStatus());
 
-        assertNull(attempt.getFinishedAt());
+                        assertEquals(
+                                        1L,
+                                        attempts.countByCommandId(commandId));
 
-        assertNull(attempt.getResult());
+                        status.setRollbackOnly();
 
-        assertEquals(1L, command.getVersion());
+                        return attempt.getId();
+                });
 
-        assertEquals(0L, attempt.getVersion());
+                Command command = readCommand(commandId);
 
-        assertEquals(1L, activeAttemptCount(commandId));
-    }
+                assertEquals(
+                                CommandStatus.PENDING,
+                                command.getStatus());
 
-    @Test
-    void shouldRollbackRetrySchedulingAndAttemptFailure() {
+                assertEquals(0, command.getAttemptCount());
 
-        UUID commandId = createCommand(3);
+                assertEquals(0L, command.getVersion());
 
-        UUID attemptId = claimCommand(commandId, NOW);
+                assertFalse(
+                                attempts.existsById(attemptId));
 
-        transaction.executeWithoutResult(status -> {
+                assertTrue(readHistory(commandId).isEmpty());
+        }
 
-            Command command =
-                    lockedCommand(commandId);
+        @Test
+        void shouldRollbackSuccessfulCompletionOfBothEntities() {
 
-            CommandAttempt attempt =
-                    lockedAttempt(attemptId, commandId);
+                UUID commandId = createCommand(3);
 
-            coordinator.fail(
-                    command,
-                    attempt,
-                    "EXECUTION_FAILED",
-                    null,
-                    null,
-                    true,
-                    RETRY_DELAY,
-                    NOW.plusSeconds(5)
-            );
+                UUID attemptId = claimCommand(commandId, NOW);
 
-            entityManager.flush();
+                transaction.executeWithoutResult(status -> {
 
-            assertEquals(
-                    CommandStatus.PENDING,
-                    command.getStatus()
-            );
+                        Command command = lockedCommand(commandId);
 
-            assertEquals(
-                    CommandAttemptStatus.FAILED,
-                    attempt.getStatus()
-            );
+                        CommandAttempt attempt = lockedAttempt(attemptId, commandId);
 
-            status.setRollbackOnly();
-        });
+                        coordinator.succeed(
+                                        command,
+                                        attempt,
+                                        successResult(),
+                                        NOW.plusSeconds(5));
 
-        Command command = readCommand(commandId);
+                        entityManager.flush();
 
-        CommandAttempt attempt = readAttempt(attemptId);
+                        assertEquals(
+                                        CommandStatus.SUCCEEDED,
+                                        command.getStatus());
 
-        assertEquals(
-                CommandStatus.CLAIMED,
-                command.getStatus()
-        );
+                        assertEquals(
+                                        CommandAttemptStatus.SUCCEEDED,
+                                        attempt.getStatus());
 
-        assertEquals(
-                CommandAttemptStatus.CLAIMED,
-                attempt.getStatus()
-        );
+                        status.setRollbackOnly();
+                });
 
-        assertEquals(NOW, command.getAvailableAt());
+                Command command = readCommand(commandId);
 
-        assertNull(attempt.getErrorCode());
+                CommandAttempt attempt = readAttempt(attemptId);
 
-        assertNull(attempt.getFinishedAt());
+                assertEquals(
+                                CommandStatus.CLAIMED,
+                                command.getStatus());
 
-        assertEquals(1L, activeAttemptCount(commandId));
-    }
+                assertEquals(
+                                CommandAttemptStatus.CLAIMED,
+                                attempt.getStatus());
 
-    // ========================================================
-    // G. Rejected transition persistence
-    // ========================================================
+                assertNull(command.getCompletedAt());
 
-    @Test
-    void shouldNotPersistRejectedLateResult() {
+                assertNull(attempt.getFinishedAt());
 
-        UUID commandId = createCommand(3);
+                assertNull(attempt.getResult());
 
-        UUID attemptId = claimCommand(commandId, NOW);
+                assertEquals(1L, command.getVersion());
 
-        transaction.executeWithoutResult(status -> {
+                assertEquals(0L, attempt.getVersion());
 
-            Command command =
-                    lockedCommand(commandId);
+                assertEquals(1L, activeAttemptCount(commandId));
+        }
 
-            CommandAttempt attempt =
-                    lockedAttempt(attemptId, commandId);
+        @Test
+        void shouldRollbackRetrySchedulingAndAttemptFailure() {
 
-            assertThrows(
-                    IllegalStateException.class,
-                    () -> coordinator.succeed(
-                            command,
-                            attempt,
-                            successResult(),
-                            NOW.plusSeconds(30)
-                    )
-            );
+                UUID commandId = createCommand(3);
 
-            // Intentionally commit after rejection to
-            // detect unintended dirty entity mutations.
+                UUID attemptId = claimCommand(commandId, NOW);
 
-            entityManager.flush();
-        });
+                transaction.executeWithoutResult(status -> {
 
-        Command command = readCommand(commandId);
+                        Command command = lockedCommand(commandId);
 
-        CommandAttempt attempt = readAttempt(attemptId);
+                        CommandAttempt attempt = lockedAttempt(attemptId, commandId);
 
-        assertEquals(
-                CommandStatus.CLAIMED,
-                command.getStatus()
-        );
+                        coordinator.fail(
+                                        command,
+                                        attempt,
+                                        "EXECUTION_FAILED",
+                                        null,
+                                        null,
+                                        true,
+                                        RETRY_DELAY,
+                                        NOW.plusSeconds(5));
 
-        assertEquals(
-                CommandAttemptStatus.CLAIMED,
-                attempt.getStatus()
-        );
+                        entityManager.flush();
 
-        assertEquals(1L, command.getVersion());
+                        assertEquals(
+                                        CommandStatus.PENDING,
+                                        command.getStatus());
 
-        assertEquals(0L, attempt.getVersion());
+                        assertEquals(
+                                        CommandAttemptStatus.FAILED,
+                                        attempt.getStatus());
 
-        assertNull(attempt.getResult());
+                        status.setRollbackOnly();
+                });
 
-        assertNull(command.getCompletedAt());
-    }
+                Command command = readCommand(commandId);
 
-    @Test
-    void shouldNotPersistRejectedInvalidFailure() {
+                CommandAttempt attempt = readAttempt(attemptId);
 
-        UUID commandId = createCommand(3);
+                assertEquals(
+                                CommandStatus.CLAIMED,
+                                command.getStatus());
 
-        UUID attemptId = claimCommand(commandId, NOW);
+                assertEquals(
+                                CommandAttemptStatus.CLAIMED,
+                                attempt.getStatus());
 
-        transaction.executeWithoutResult(status -> {
+                assertEquals(NOW, command.getAvailableAt());
 
-            Command command =
-                    lockedCommand(commandId);
+                assertNull(attempt.getErrorCode());
 
-            CommandAttempt attempt =
-                    lockedAttempt(attemptId, commandId);
+                assertNull(attempt.getFinishedAt());
 
-            assertThrows(
-                    IllegalArgumentException.class,
-                    () -> coordinator.fail(
-                            command,
-                            attempt,
-                            "",
-                            null,
-                            null,
-                            true,
-                            RETRY_DELAY,
-                            NOW.plusSeconds(5)
-                    )
-            );
+                assertEquals(1L, activeAttemptCount(commandId));
+        }
 
-            entityManager.flush();
-        });
+        // ========================================================
+        // G. Rejected transition persistence
+        // ========================================================
 
-        Command command = readCommand(commandId);
+        @Test
+        void shouldNotPersistRejectedLateResult() {
 
-        CommandAttempt attempt = readAttempt(attemptId);
+                UUID commandId = createCommand(3);
 
-        assertEquals(
-                CommandStatus.CLAIMED,
-                command.getStatus()
-        );
+                UUID attemptId = claimCommand(commandId, NOW);
 
-        assertEquals(
-                CommandAttemptStatus.CLAIMED,
-                attempt.getStatus()
-        );
+                transaction.executeWithoutResult(status -> {
 
-        assertEquals(1L, command.getVersion());
+                        Command command = lockedCommand(commandId);
 
-        assertEquals(0L, attempt.getVersion());
+                        CommandAttempt attempt = lockedAttempt(attemptId, commandId);
 
-        assertNull(attempt.getErrorCode());
+                        assertThrows(
+                                        IllegalStateException.class,
+                                        () -> coordinator.succeed(
+                                                        command,
+                                                        attempt,
+                                                        successResult(),
+                                                        NOW.plusSeconds(30)));
 
-        assertEquals(1L, activeAttemptCount(commandId));
-    }
+                        // Intentionally commit after rejection to
+                        // detect unintended dirty entity mutations.
+
+                        entityManager.flush();
+                });
+
+                Command command = readCommand(commandId);
+
+                CommandAttempt attempt = readAttempt(attemptId);
+
+                assertEquals(
+                                CommandStatus.CLAIMED,
+                                command.getStatus());
+
+                assertEquals(
+                                CommandAttemptStatus.CLAIMED,
+                                attempt.getStatus());
+
+                assertEquals(1L, command.getVersion());
+
+                assertEquals(0L, attempt.getVersion());
+
+                assertNull(attempt.getResult());
+
+                assertNull(command.getCompletedAt());
+        }
+
+        @Test
+        void shouldNotPersistRejectedInvalidFailure() {
+
+                UUID commandId = createCommand(3);
+
+                UUID attemptId = claimCommand(commandId, NOW);
+
+                transaction.executeWithoutResult(status -> {
+
+                        Command command = lockedCommand(commandId);
+
+                        CommandAttempt attempt = lockedAttempt(attemptId, commandId);
+
+                        assertThrows(
+                                        IllegalArgumentException.class,
+                                        () -> coordinator.fail(
+                                                        command,
+                                                        attempt,
+                                                        "",
+                                                        null,
+                                                        null,
+                                                        true,
+                                                        RETRY_DELAY,
+                                                        NOW.plusSeconds(5)));
+
+                        entityManager.flush();
+                });
+
+                Command command = readCommand(commandId);
+
+                CommandAttempt attempt = readAttempt(attemptId);
+
+                assertEquals(
+                                CommandStatus.CLAIMED,
+                                command.getStatus());
+
+                assertEquals(
+                                CommandAttemptStatus.CLAIMED,
+                                attempt.getStatus());
+
+                assertEquals(1L, command.getVersion());
+
+                assertEquals(0L, attempt.getVersion());
+
+                assertNull(attempt.getErrorCode());
+
+                assertEquals(1L, activeAttemptCount(commandId));
+        }
+
+        @Test
+        void shouldPersistOriginalAvailabilityAcrossRetries() {
+
+                UUID commandId = createCommand(3);
+
+                UUID attemptId = claimCommand(
+                                commandId,
+                                NOW);
+
+                failAttempt(
+                                commandId,
+                                attemptId,
+                                true,
+                                NOW.plusSeconds(5));
+
+                Command command = readCommand(commandId);
+
+                assertEquals(
+                                NOW,
+                                command.getInitialAvailableAt());
+
+                assertEquals(
+                                NOW.plusSeconds(10),
+                                command.getAvailableAt());
+
+                assertEquals(
+                                Duration.ZERO,
+                                Duration.between(
+                                                command.getCreatedAt(),
+                                                command.getInitialAvailableAt()));
+
+                assertEquals(
+                                CommandStatus.PENDING,
+                                command.getStatus());
+
+                assertEquals(
+                                CommandAttemptStatus.FAILED,
+                                readAttempt(attemptId).getStatus());
+        }
+
 }
