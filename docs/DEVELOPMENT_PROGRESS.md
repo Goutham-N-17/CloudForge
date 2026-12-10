@@ -2203,3 +2203,157 @@ were introduced.
 ### Next milestone
 
 D2.07 - Transactional Command Creation.
+
+## D2.07 - Transactional Command Creation
+
+**Date:** 2026-12-10
+
+**Branch:** feature/transactional-command-creation
+
+**Status:** Implementation and local verification completed.
+Remote CI verification pending.
+
+### Completed implementation
+
+- Immutable command creation request and result models.
+- Versioned command-specific payload validation.
+- Serialized JSON payload size enforcement.
+- Bounded priority, attempt and scheduling parameters.
+- Microsecond scheduling precision.
+- Immutable original command availability.
+- Heartbeat-aware node eligibility validation.
+- Global idempotency compatibility validation.
+- Pessimistic target node locking.
+- Transactional PENDING command creation.
+- Independent transaction propagation boundaries.
+- Exact database constraint violation classification.
+- Concurrent idempotency collision recovery.
+- Lifecycle-independent idempotent replay.
+- Immutable command result snapshots.
+
+### Production components
+
+- CommandLimits.java
+- Command.java
+- CommandCreationRequest.java
+- CommandCreationResult.java
+- CommandCreationException.java
+- CommandPayloadValidator.java
+- CommandIdempotencyValidator.java
+- CommandIdempotencyViolationClassifier.java
+- CommandNodeEligibilityPolicy.java
+- CommandCreationTransaction.java
+- CommandCreationService.java
+
+### Database migration
+
+V3__preserve_initial_command_availability.sql
+
+Introduces the original command availability column and its
+associated scheduling constraints.
+
+Existing V1 and V2 migrations remain unchanged.
+
+V3 rejects historical commands with allocated execution attempts
+when original availability cannot be reliably reconstructed.
+
+No additional Maven dependencies were introduced.
+
+### New automated tests
+
+| Test suite | Additional tests |
+|---|---:|
+| CommandCreationLimitsTest | 48 |
+| CommandCreationRequestTest | 49 |
+| CommandCreationResultTest | 38 |
+| CommandPayloadValidatorTest | 53 |
+| CommandIdempotencyViolationClassifierTest | 27 |
+| CommandCreationServiceTest | 17 |
+| CommandCreationWiringTest | 10 |
+| CommandCreationConcurrencyTest | 6 |
+| CommandNodeEligibilityPolicyTest | 34 |
+| CommandIdempotencyValidatorTest | 43 |
+| CommandCreationPersistenceTest | 18 |
+| CommandDatabaseConstraintTest | 4 |
+| CommandLifecycleTest | 3 |
+| CommandLifecyclePersistenceTest | 1 |
+| Total | 351 |
+
+### PostgreSQL verification
+
+- Successful durable command insertion.
+- Default and custom scheduling parameter persistence.
+- Microsecond timestamp preservation.
+- JSONB payload and Unicode persistence.
+- Independent transaction visibility.
+- Compatible idempotent replay without database mutation.
+- Incompatible request rejection.
+- Concurrent identical request deduplication.
+- Deterministic cross-node uniqueness collision recovery.
+- Transaction rollback after flushed insertion.
+- Successful creation following rollback.
+- Replay after node disconnection.
+- Replay after command cancellation.
+- Original scheduling parameter preservation across retries.
+- Successful removal of committed test fixtures.
+
+### Focused regression verification
+
+| Module | Tests | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|
+| Common | 48 | 0 | 0 | 0 |
+| Control Plane | 503 | 0 | 0 | 0 |
+| Total | 551 | 0 | 0 | 0 |
+
+### Full regression verification
+
+| Module | Suites | Tests | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|---:|
+| Common | 2 | 89 | 0 | 0 | 0 |
+| Control Plane | 97 | 2040 | 0 | 0 | 0 |
+| Node Agent | 40 | 2418 | 0 | 0 | 0 |
+| Total | 139 | 4547 | 0 | 0 | 0 |
+
+Maven clean verify: SUCCESS.
+
+Build duration: 8 minutes 3 seconds.
+
+All modules passed within one complete clean reactor execution.
+
+### Resolved verification issues
+
+An initial persistence test incorrectly attempted to retrieve an
+aspect-managed transaction status from a TransactionTemplate
+transaction.
+
+The test was corrected to use the supplied TransactionStatus
+and explicitly mark the transaction rollback-only.
+
+The corrected test, combined focused regression and full reactor
+regression subsequently passed.
+
+No production code modification was required for this test issue.
+
+### Database cleanup
+
+- Remaining commands: 0.
+- Remaining command attempts: 0.
+- Remaining creation test nodes: 0.
+- Flyway V1, V2 and V3 successfully applied to the test database.
+
+### Remaining limitations
+
+- Command creation is currently a trusted internal operation.
+- Public administrative authorization and HTTP submission are pending.
+- Production atomic command claiming is pending.
+- Agent execution and result reporting are pending.
+- Authenticated lease ownership verification is pending.
+- Automated lease expiration and retry orchestration are pending.
+- Recovery and reconciliation resolution remain pending.
+- Exactly-once remote execution is not guaranteed.
+- Production throughput and stress testing remain pending.
+- The V3 historical-command migration restriction remains in effect.
+
+### Next milestone
+
+D2.08 - Atomic Command Claiming.
