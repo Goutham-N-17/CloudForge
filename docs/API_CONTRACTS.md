@@ -1096,3 +1096,161 @@ each application-level transmission attempt.
 Disk telemetry is temporarily omitted.
 Running workload count remains zero until CloudForge
 workload execution is implemented.
+
+## Agent Command Claiming
+
+Introduced in D2.08.
+
+### Endpoint
+
+POST /api/v1/agents/{nodeId}/commands/claim
+
+### Authentication
+
+Authorization: Bearer <node-credential>
+
+The credential must be active and belong to the target node.
+
+The target node identity is supplied as a UUID path parameter.
+
+### Request headers
+
+- Content-Type: application/json
+- Accept: application/json
+- Authorization: Bearer <node-credential>
+
+### Request body
+
+```json
+{
+  "registrationEpoch": 1
+}
+```
+
+### Request validation
+
+- Maximum request body size: 1024 bytes.
+- JSON object required.
+- Exactly one registrationEpoch field required.
+- Positive signed 64-bit integer required.
+- Unknown fields rejected.
+- Duplicate fields rejected.
+- Trailing JSON tokens rejected.
+- Numeric strings and floating-point values rejected.
+- Numeric overflow rejected.
+
+### Successful allocation
+
+HTTP 200 OK
+
+Cache-Control: no-store
+
+Content-Type: application/json
+
+Example response:
+
+```json
+{
+  "commandId": "10000000-0000-4000-8000-000000000001",
+  "attemptId": "20000000-0000-4000-8000-000000000001",
+  "nodeId": "30000000-0000-4000-8000-000000000001",
+  "registrationEpoch": 1,
+  "commandType": "NO_OP",
+  "payloadVersion": 1,
+  "payload": {
+    "message": "CloudForge command execution"
+  },
+  "attemptNumber": 1,
+  "maxAttempts": 3,
+  "leaseToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "claimedAt": "2026-12-11T12:00:00Z",
+  "leaseExpiresAt": "2026-12-11T12:00:30Z",
+  "commandExpiresAt": "2026-12-11T12:05:00Z"
+}
+```
+
+The identifiers, timestamps and lease token above are
+illustrative values only.
+
+Production execution lease tokens are independently generated
+using cryptographically secure randomness.
+
+### Response field definitions
+
+| Field | Type | Description |
+|---|---|---|
+| commandId | UUID | Durable command identity |
+| attemptId | UUID | Execution attempt identity |
+| nodeId | UUID | Assigned node identity |
+| registrationEpoch | Integer | Authoritative node registration epoch |
+| commandType | String | Supported command type |
+| payloadVersion | Integer | Command payload contract version |
+| payload | Object | Command execution parameters |
+| attemptNumber | Integer | Current execution attempt number |
+| maxAttempts | Integer | Maximum allowed attempts |
+| leaseToken | String | Raw execution lease ownership token |
+| claimedAt | Timestamp | Committed allocation timestamp |
+| leaseExpiresAt | Timestamp | Execution lease deadline |
+| commandExpiresAt | Timestamp | Absolute command deadline |
+
+Timestamps are represented as UTC ISO-8601 instants with
+microsecond-compatible precision.
+
+### No allocation
+
+HTTP 204 No Content
+
+Cache-Control: no-store
+
+The response body is empty.
+
+This means no command was allocated during the current poll.
+It does not guarantee that no pending commands exist.
+
+### Error responses
+
+| HTTP status | Error code |
+|---|---|
+| 400 | INVALID_REQUEST |
+| 401 | AUTHENTICATION_FAILED |
+| 403 | ACCESS_DENIED |
+| 409 | REGISTRATION_EPOCH_MISMATCH |
+| 409 | NODE_NOT_ELIGIBLE |
+| 409 | NODE_HEARTBEAT_MISSING |
+| 409 | NODE_HEARTBEAT_STALE |
+| 405 | METHOD_NOT_ALLOWED |
+| 413 | PAYLOAD_TOO_LARGE |
+| 415 | UNSUPPORTED_MEDIA_TYPE |
+| 500 | INTERNAL_ERROR |
+
+Unsupported response media negotiation returns HTTP 406
+with an empty response body.
+
+HTTP 401 responses include:
+
+WWW-Authenticate: Bearer
+
+Errors use the existing sanitized ApiErrorResponse contract.
+
+### Allocation semantics
+
+- At most one command is allocated per request.
+- Only eligible commands assigned to the authenticated node
+  can be allocated.
+- Higher-priority available commands are preferred.
+- Locked command candidates may be skipped.
+- Allocation and attempt insertion are atomic.
+- Successful allocation is committed before returning.
+- Default execution lease duration is 30 seconds.
+- The lease deadline cannot exceed the command deadline.
+- Raw execution lease tokens are not persisted.
+- Execution lease hashes are not returned.
+- Repeated requests can allocate different commands.
+- Exactly-once remote execution is not guaranteed.
+
+### Current implementation scope
+
+The Control Plane claiming endpoint is implemented.
+
+Agent-side polling, command execution and authenticated
+result reporting are introduced in subsequent milestones.

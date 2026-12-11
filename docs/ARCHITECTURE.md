@@ -1529,3 +1529,103 @@ executed within an appropriate transaction.
 
 Production transactional services are introduced
 in subsequent milestones.
+
+## Atomic Command Claiming Architecture (D2.08)
+
+The Control Plane exposes an authenticated polling endpoint
+for registered Node Agents.
+
+### Component flow
+
+```mermaid
+flowchart TD
+    A[Node Agent Claim Request] --> B[CommandClaimController]
+    B --> C[BearerCredentialExtractor]
+    C --> D[Bounded JSON Request Reader]
+    D --> E[CommandClaimService]
+    E --> F[CommandClaimTransaction]
+    F --> G[Lock Target Node]
+    G --> H[Authenticate Node Credential]
+    H --> I[Validate Registration Epoch and Eligibility]
+    I --> J[Select Pending Command]
+    J --> K{Candidate Available?}
+    K -->|No| L[Commit Empty Result]
+    K -->|Yes| M[Lock and Revalidate Command]
+    M --> N[Generate Execution Lease Token]
+    N --> O[CommandLifecycleCoordinator]
+    O --> P[Persist Command and Attempt]
+    P --> Q[Commit Allocation Transaction]
+    Q --> R[HTTP 200 Command Assignment]
+    L --> S[HTTP 204 No Content]
+```
+
+### Transaction boundaries
+
+CommandClaimService is a nontransactional entry boundary
+enforced using Propagation.NEVER.
+
+CommandClaimTransaction executes within an independent
+REQUIRES_NEW transaction using READ_COMMITTED isolation.
+
+CommandClaimAuthenticator requires an existing transaction
+through Propagation.MANDATORY.
+
+The target node is locked before authoritative credential
+authentication and command selection.
+
+The command state transition and execution attempt insertion
+commit within the same transaction.
+
+### Database locking strategy
+
+1. Lock the target node.
+2. Authenticate its current credential.
+3. Validate registration epoch and node eligibility.
+4. Select an available pending command using SKIP LOCKED.
+5. Lock and revalidate the selected command.
+6. Allocate an execution attempt.
+7. Persist and commit the allocation.
+
+Credential rotation and revocation follow compatible
+node-first locking semantics.
+
+The existing database uniqueness constraints provide
+additional protection against duplicate active attempts.
+
+### Security model
+
+Execution lease tokens are independently generated from
+32 cryptographically secure random bytes.
+
+Only the SHA-256 token hash is stored in PostgreSQL.
+
+The raw execution lease token is returned to the
+authenticated Agent through the successful claim response.
+
+The HTTP endpoint uses bounded request reading,
+strict JSON validation, sanitized exceptions and
+Cache-Control: no-store.
+
+### Failure semantics
+
+A failed allocation transaction rolls back command state
+changes and execution attempt insertion.
+
+A locked or unavailable candidate can result in an empty
+allocation response.
+
+A lost successful response can leave a committed command
+assignment unknown to the Agent.
+
+Such uncertain execution outcomes require lease expiration,
+retry policy and reconciliation handling.
+
+Command claiming establishes durable allocation ownership,
+not exactly-once remote execution.
+
+### Current implementation boundary
+
+The Control Plane supports atomic command claiming.
+
+The next milestone introduces Agent-side command polling,
+execution and authenticated result reporting.

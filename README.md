@@ -1082,3 +1082,72 @@ idempotency comparison.
 The migration deliberately rejects historical commands with allocated
 execution attempts when their original availability cannot be
 reliably reconstructed.
+
+### Atomic Command Claiming (D2.08)
+
+CloudForge supports authenticated and transactional
+command allocation through its Control Plane.
+
+Implemented capabilities:
+
+- Secure Node Agent command claiming API.
+- Node credential ownership verification.
+- Registration epoch validation.
+- Heartbeat-aware command allocation eligibility.
+- Node-first pessimistic locking.
+- PostgreSQL FOR UPDATE SKIP LOCKED candidate selection.
+- Priority-based command allocation.
+- Atomic command and execution attempt persistence.
+- Cryptographically secure execution lease tokens.
+- SHA-256 lease token storage.
+- Constant-time token hash comparison.
+- Transaction rollback and recovery.
+- Concurrent duplicate allocation protection.
+- Credential rotation and revocation race protection.
+- Strict JSON request validation.
+- Bounded 1024-byte request body reading.
+- Sanitized API errors and response cache prevention.
+
+#### Agent command claiming endpoint
+
+    POST /api/v1/agents/{nodeId}/commands/claim
+
+Successful allocation returns HTTP 200 with an execution
+assignment.
+
+An empty allocation result returns HTTP 204.
+
+The Control Plane currently supports allocation of NO_OP
+commands.
+
+Agent-side execution, authenticated result reporting,
+automated lease expiration and retry orchestration remain
+subsequent development milestones.
+
+Command allocation does not guarantee exactly-once
+remote execution.
+
+#### Local regression verification - D2.08
+
+| Module | Suites | Tests |
+|---|---:|---:|
+| Common | 2 | 89 |
+| Control Plane | 112 | 2450 |
+| Node Agent | 40 | 2418 |
+| Total | 154 | 4957 |
+
+All 4957 automated tests passed with zero failures,
+errors or skipped tests.
+
+D2.08 introduced 410 additional automated tests across
+15 new test suites.
+
+Local verification was completed through complementary
+clean Maven build executions after resolving a generated
+build directory deletion issue.
+
+Combined fresh Surefire reports verified the complete
+automated test inventory.
+
+No additional Maven dependencies or database migrations
+were introduced.
