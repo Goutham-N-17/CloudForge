@@ -2507,3 +2507,379 @@ production throughput or comprehensive stress-test performance.
 Command execution, authenticated claiming, lease ownership
 verification and automatic retry orchestration remain subsequent
 development milestones.
+
+## ADR-134: Authenticated Command Claiming Contract
+
+Status: Accepted
+
+Date: 2026-12-11
+
+### Context
+
+Registered Node Agents require a secure mechanism to retrieve
+durable commands assigned to their node.
+
+Command claiming must preserve command ownership, registration
+epoch boundaries, execution attempt identity and lease deadlines.
+
+### Decision
+
+Introduce immutable CommandClaimRequest and CommandClaimResponse
+contracts.
+
+The request contains the current positive registration epoch.
+
+The response contains:
+
+- Command identity.
+- Execution attempt identity.
+- Target node identity.
+- Registration epoch.
+- Command type and payload version.
+- Command payload.
+- Current attempt number and maximum attempts.
+- Raw execution lease token.
+- Claim timestamp.
+- Lease expiration timestamp.
+- Command expiration timestamp.
+
+Command payloads are defensively copied.
+
+Execution lease tokens and command payloads are redacted from
+the response object's diagnostic string representation.
+
+### Consequences
+
+Command allocation returns an immutable execution assignment.
+
+The response does not expose the persisted execution lease hash.
+
+The allocation contract does not guarantee exactly-once remote
+execution.
+
+
+## ADR-135: Secure Execution Lease Token Generation
+
+Status: Accepted
+
+Date: 2026-12-11
+
+### Context
+
+Execution attempts require independent proof of lease ownership.
+
+Persisting raw execution lease tokens would expose reusable
+credentials through database access.
+
+### Decision
+
+Generate execution lease tokens using 32 cryptographically
+secure random bytes.
+
+Encode tokens using canonical unpadded Base64URL encoding.
+
+Persist only the lowercase SHA-256 hexadecimal token hash.
+
+Use constant-time digest comparison for valid token and hash
+verification operations.
+
+Reject malformed or noncanonical tokens.
+
+Redact raw tokens and hashes from diagnostic string
+representations.
+
+Reuse the existing SecretGenerator and SecretHasher components.
+
+### Consequences
+
+Raw execution lease tokens are returned to authorized Agents
+but are not persisted in command_attempts.
+
+Database access alone does not reveal the original lease token.
+
+Lease token verification does not independently establish node
+authorization, registration epoch validity or lease freshness.
+
+Authenticated result processing will enforce these conditions
+in subsequent milestones.
+
+
+## ADR-136: Node-First Locking and Claim Eligibility
+
+Status: Accepted
+
+Date: 2026-12-11
+
+### Context
+
+Command claiming can race with node lifecycle operations and
+credential rotation or revocation.
+
+Authentication based on an outdated node snapshot could permit
+allocation using invalid credentials.
+
+### Decision
+
+Acquire the target node's pessimistic write lock before
+performing authoritative command claim authentication.
+
+Validate:
+
+- Node credential authenticity.
+- Credential ownership.
+- Node registration epoch.
+- Node lifecycle status.
+- Accepted heartbeat availability.
+- Heartbeat freshness.
+
+Reuse the existing node authentication and health policies.
+
+Require an eligible READY node for NO_OP allocation.
+
+Revalidate eligibility before committing command allocation.
+
+Preserve the node-first locking order used by credential
+management operations.
+
+### Consequences
+
+Command claiming and credential lifecycle operations serialize
+through the target node row lock.
+
+Committed credential revocation prevents subsequent claims
+using that credential.
+
+Credential operations that roll back do not permanently
+invalidate the original credential.
+
+Already committed execution assignments are not automatically
+cancelled by credential rotation or revocation.
+
+
+## ADR-137: Atomic Command Allocation
+
+Status: Accepted
+
+Date: 2026-12-11
+
+### Context
+
+Concurrent Agent polls must not allocate the same pending
+command more than once.
+
+Command status updates and execution attempt insertion must
+succeed or fail together.
+
+### Decision
+
+Separate the public claiming service from the transactional
+claiming implementation.
+
+Use Propagation.NEVER on the claiming service boundary.
+
+Use Propagation.REQUIRES_NEW with READ_COMMITTED isolation
+for the allocation transaction.
+
+Select eligible commands using PostgreSQL:
+
+    FOR UPDATE SKIP LOCKED
+
+Apply candidate ordering by:
+
+1. Descending priority.
+2. Ascending creation timestamp.
+3. Ascending command identity.
+
+Allocate at most one command per claim request.
+
+Use the existing command lifecycle coordinator to transition
+the command from PENDING to CLAIMED.
+
+Increment the execution attempt count and persist the new
+execution attempt within the same transaction.
+
+Cap the execution lease deadline at the command expiration
+deadline.
+
+Use a default execution lease duration of 30 seconds.
+
+Flush the managed command and execution attempt before
+constructing the successful response.
+
+Return the response through the service boundary only after
+the allocation transaction commits.
+
+### Consequences
+
+A failed transaction rolls back both the command transition
+and execution attempt insertion.
+
+Concurrent polls cannot create duplicate active attempts for
+the same command through the verified allocation path.
+
+Locked candidates can be skipped in favor of another eligible
+command.
+
+An empty result does not necessarily mean the queue contains
+no commands.
+
+It means no command was allocated during that poll.
+
+A repeated polling request can allocate a different command.
+
+Exactly-once remote execution is not guaranteed.
+
+
+## ADR-138: Strict Agent Command Claiming HTTP Contract
+
+Status: Accepted
+
+Date: 2026-12-11
+
+### Context
+
+Node Agents require an authenticated HTTP interface for
+retrieving command execution assignments.
+
+The endpoint must reject ambiguous or incorrectly typed
+request values.
+
+### Decision
+
+Introduce the endpoint:
+
+    POST /api/v1/agents/{nodeId}/commands/claim
+
+Require canonical Bearer node credentials.
+
+Use a dedicated CommandClaimController.
+
+Preserve the existing registration and heartbeat controller
+interfaces.
+
+Accept a JSON object containing exactly one registrationEpoch
+field.
+
+Require the registration epoch to be a positive signed
+64-bit integer.
+
+Reject duplicate fields, unknown fields, trailing JSON tokens,
+incorrect scalar types and numeric overflow.
+
+Use an endpoint-specific ObjectReader rather than modifying
+the shared application ObjectMapper.
+
+Return HTTP 200 with a command assignment when allocation
+succeeds.
+
+Return HTTP 204 with an empty response body when no command
+is allocated.
+
+Apply Cache-Control: no-store to successful responses.
+
+Reuse the global sanitized API error response infrastructure.
+
+### Consequences
+
+Malformed requests cannot reach the allocation service.
+
+Existing registration and heartbeat JSON behavior remains
+unchanged by the endpoint-specific parser configuration.
+
+Sensitive execution assignment responses are marked as
+non-cacheable.
+
+
+## ADR-139: Deterministic Concurrency and Credential Race Testing
+
+Status: Accepted
+
+Date: 2026-12-11
+
+### Context
+
+Successful sequential tests cannot establish correctness
+under competing database transactions.
+
+Command allocation must remain consistent during concurrent
+polling and credential lifecycle changes.
+
+### Decision
+
+Use real PostgreSQL integration tests with independent
+worker transactions.
+
+Use CyclicBarrier for coordinated competing claim requests.
+
+Hold command row locks explicitly to verify SKIP LOCKED
+behavior.
+
+Use CountDownLatch and PostgreSQL blocking inspection to
+verify credential lifecycle contention.
+
+Test both commit and rollback outcomes.
+
+Use a test-only synchronization spy during lease token
+generation without replacing the real cryptographic operation.
+
+Verify committed command states, attempt counts, credential
+states and fixture cleanup.
+
+### Consequences
+
+The tested concurrency scenarios verify atomic allocation,
+credential serialization and transaction rollback behavior.
+
+The tests do not establish production throughput limits,
+exhaustive transaction interleavings or exactly-once
+remote execution.
+
+Concurrency tests must run against the dedicated test
+database without unrelated competing activity.
+
+
+## ADR-140: Bounded Command Claim Request Reading
+
+Status: Accepted
+
+Date: 2026-12-11
+
+### Context
+
+Buffering an unrestricted HTTP request body before validation
+can consume unnecessary application memory.
+
+The command claim request requires only a small JSON object.
+
+### Decision
+
+Limit command claim request bodies to 1024 bytes.
+
+Validate the authentication header before reading the request
+body inside the controller.
+
+Reject declared Content-Length values exceeding the limit.
+
+Read at most 1025 bytes from the servlet input stream.
+
+Reject actual request bodies exceeding 1024 bytes, including
+requests with an unknown declared length.
+
+Return HTTP 413 with the PAYLOAD_TOO_LARGE error code for
+oversized authenticated requests.
+
+Preserve sanitized error responses and cache prevention.
+
+### Consequences
+
+Application-level command claim request reading is bounded.
+
+Exactly 1024 bytes is permitted when the request is otherwise
+valid.
+
+Invalid or missing authentication headers are rejected before
+application-level body reading.
+
+Server-level connection limits, network request timeouts,
+rate limiting and actual chunked transport verification
+remain separate infrastructure concerns.

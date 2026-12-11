@@ -2357,3 +2357,191 @@ No production code modification was required for this test issue.
 ### Next milestone
 
 D2.08 - Atomic Command Claiming.
+
+## D2.08 - Atomic Command Claiming
+
+Date: 2026-12-11
+
+Status: Implementation and local verification completed.
+GitHub CI and merge pending.
+
+### Implemented capabilities
+
+- Immutable command claiming request and response contracts.
+- Secure execution lease token generation.
+- SHA-256 execution lease token hashing.
+- Constant-time digest comparison.
+- Canonical Base64URL token validation.
+- Authenticated command ownership verification.
+- Registration epoch validation.
+- Heartbeat-aware node eligibility.
+- Node-first pessimistic locking.
+- Transactional command allocation.
+- Priority-based candidate selection.
+- PostgreSQL FOR UPDATE SKIP LOCKED.
+- Atomic command state transition and attempt insertion.
+- Execution lease deadline enforcement during allocation.
+- Independent allocation transaction rollback.
+- Authenticated Agent command claiming endpoint.
+- Strict endpoint-specific JSON validation.
+- Bounded 1024-byte request body reading.
+- Sanitized API exception handling.
+- Sensitive response cache prevention.
+- Concurrent allocation protection.
+- Credential rotation and revocation race protection.
+
+### Implementation inventory
+
+- New production Java files: 10.
+- Modified production Java files: 1.
+- New automated test suites: 15.
+- New automated tests: 410.
+- New Maven dependencies: 0.
+- New database migrations: 0.
+
+### New automated tests
+
+| Test suite | Tests |
+|---|---:|
+| CommandClaimRequestTest | 17 |
+| CommandClaimResponseTest | 57 |
+| CommandClaimExceptionTest | 19 |
+| CommandLeaseTokenTest | 26 |
+| CommandLeaseTokenServiceTest | 64 |
+| CommandClaimEligibilityPolicyTest | 35 |
+| CommandClaimAuthenticatorTest | 26 |
+| CommandClaimServiceTest | 8 |
+| CommandClaimTransactionTest | 27 |
+| CommandClaimWiringTest | 13 |
+| CommandClaimPersistenceTest | 11 |
+| CommandClaimControllerTest | 84 |
+| CommandClaimApiIntegrationTest | 12 |
+| CommandClaimConcurrencyTest | 5 |
+| CommandClaimCredentialConcurrencyTest | 6 |
+| Total | 410 |
+
+### PostgreSQL verification
+
+- Successful durable command allocation.
+- Atomic execution attempt insertion.
+- Independent transaction commit visibility.
+- Rollback following flushed allocation.
+- Successful allocation following rollback.
+- Concurrent single-command allocation protection.
+- Distinct allocation of multiple pending commands.
+- Locked candidate skipping.
+- Empty result when no unlocked candidate is available.
+- Descending priority allocation.
+- Execution lease token hash verification.
+- Cross-node authorization rejection.
+- Invalid registration epoch rejection.
+- Stale heartbeat rejection.
+- Credential revocation serialization.
+- Credential rotation serialization.
+- Credential lifecycle rollback protection.
+- Successful replacement credential authentication.
+- Successful removal of committed test fixtures.
+
+### HTTP verification
+
+- HTTP 200 successful allocation.
+- HTTP 204 empty allocation result.
+- HTTP 400 malformed request rejection.
+- HTTP 401 authentication failure.
+- HTTP 403 authorization failure.
+- HTTP 409 registration epoch and eligibility conflicts.
+- HTTP 413 oversized request rejection.
+- HTTP 500 sanitized internal errors.
+- Strict JSON field and scalar validation.
+- Duplicate JSON field rejection.
+- Trailing JSON token rejection.
+- Signed 64-bit integer overflow rejection.
+- Bounded request stream reading.
+- Cache-Control: no-store.
+- No execution lease hash in successful responses.
+
+### Local regression verification
+
+| Module | Suites | Tests | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|---:|
+| Common | 2 | 89 | 0 | 0 | 0 |
+| Control Plane | 112 | 2450 | 0 | 0 | 0 |
+| Node Agent | 40 | 2418 | 0 | 0 | 0 |
+| Total | 154 | 4957 | 0 | 0 | 0 |
+
+Combined local regression acceptance: PASSED.
+
+D2.08 introduced 410 additional automated tests and 15 new
+test suites.
+
+The final local regression was completed through two
+complementary clean build executions.
+
+The Control Plane passed its full regression, but the initial
+reactor stopped during Node Agent build directory deletion.
+
+The Node Agent build directory was removed separately, and
+Common and Node Agent were rebuilt successfully.
+
+The combined fresh Surefire XML inventory confirmed all
+4957 tests across 154 suites.
+
+An uninterrupted complete reactor execution remains a GitHub
+CI acceptance requirement.
+
+### Resolved verification issues
+
+1. PostgreSQL authentication initially failed because the
+   correct database environment was not available to Maven.
+   Reloading the database environment resolved the error.
+
+2. The allocation concurrency source file accidentally
+   contained the credential concurrency implementation,
+   while the intended credential concurrency file was empty.
+
+   Both source files were restored to their correct locations.
+
+   All 11 concurrency tests subsequently passed together.
+
+3. Node Agent build directory deletion failed during local
+   Maven cleanup.
+
+   The generated build directory was removed separately,
+   and the remaining module regression passed.
+
+No production logic changes were required to resolve these
+verification issues.
+
+### Database cleanup
+
+- Remaining commands: 0.
+- Remaining command attempts: 0.
+- Remaining claim test nodes: 0.
+- Flyway V1, V2 and V3 remain unchanged.
+
+### Remaining limitations
+
+- Command creation remains a trusted internal operation.
+- Public administrative command submission is pending.
+- Agent-side command polling and execution are pending.
+- Authenticated result reporting is pending.
+- Result-side lease ownership verification is pending.
+- Automated lease expiration processing is pending.
+- Retry orchestration is pending.
+- Stale execution result rejection is pending.
+- Recovery and reconciliation resolution remain pending.
+- Exactly-once remote execution is not guaranteed.
+- Production throughput and stress testing remain pending.
+- Network-level chunked request verification remains pending.
+- Connection-level protection and rate limiting remain pending.
+- Mockito dynamic Java agent configuration requires review.
+- Maven Shade resource overlap warnings require review.
+
+### Architecture decisions
+
+ADR-134 through ADR-140 document the accepted command
+claiming architecture and security decisions.
+
+### Next milestone
+
+D2.09 - Command Execution and Result Reporting.

@@ -7,6 +7,7 @@ import com.cloudforge.controlplane.auth.exception.EnrollmentTokenException;
 import com.cloudforge.controlplane.auth.exception.NodeAccessDeniedException;
 import com.cloudforge.controlplane.node.exception.NodeRegistrationException;
 import com.cloudforge.controlplane.node.exception.NodeHeartbeatException;
+import com.cloudforge.controlplane.command.exception.CommandClaimException;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -328,6 +329,55 @@ public class GlobalExceptionHandler {
 
                                 LOGGER.error(
                                                 "Heartbeat operation failed timestamp validation");
+
+                                yield internalError(request);
+                        }
+                };
+        }
+
+        // ==========================================
+        // Command claiming failures
+        // ==========================================
+
+        @ExceptionHandler(CommandClaimException.class)
+        public ResponseEntity<ApiErrorResponse> handleCommandClaim(
+                        CommandClaimException exception,
+                        HttpServletRequest request) {
+
+                return switch (exception.getReason()) {
+
+                        case REGISTRATION_EPOCH_MISMATCH ->
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "REGISTRATION_EPOCH_MISMATCH",
+                                                "Node registration epoch does not match",
+                                                request);
+
+                        case NODE_NOT_ELIGIBLE ->
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "NODE_NOT_ELIGIBLE",
+                                                "Node is not eligible to claim commands",
+                                                request);
+
+                        case NODE_HEARTBEAT_MISSING ->
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "NODE_HEARTBEAT_MISSING",
+                                                "Node has no accepted heartbeat",
+                                                request);
+
+                        case NODE_HEARTBEAT_STALE ->
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "NODE_HEARTBEAT_STALE",
+                                                "Node heartbeat is stale",
+                                                request);
+
+                        case INVALID_SERVER_TIMESTAMP -> {
+
+                                LOGGER.error(
+                                                "Command claiming failed timestamp validation");
 
                                 yield internalError(request);
                         }
