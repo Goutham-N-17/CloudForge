@@ -32,6 +32,27 @@ public final class CommandLimits {
 
     public static final int MAX_PAYLOAD_BYTES = 16 * 1024;
 
+    /**
+     * Maximum serialized UTF-8 size of a non-null
+     * command execution result JSON object.
+     */
+    public static final int MAX_RESULT_BYTES = 16 * 1024;
+
+    /**
+     * Maximum raw HTTP request body size accepted
+     * for command result submission.
+     *
+     * Includes execution result, attempt identity,
+     * lease token and error information.
+     */
+    public static final int MAX_RESULT_REQUEST_BYTES = 32 * 1024;
+
+    /**
+     * Maximum HTTP response body size accepted
+     * for command result acknowledgement.
+     */
+    public static final int MAX_RESULT_RESPONSE_BYTES = 16 * 1024;
+
     public static final int MAX_NO_OP_MESSAGE_LENGTH = 1024;
 
     public static final Duration DEFAULT_INITIAL_DELAY = Duration.ZERO;
@@ -110,6 +131,42 @@ public final class CommandLimits {
 
         return payloadBytes > 0
                 && payloadBytes <= MAX_PAYLOAD_BYTES;
+    }
+
+    /**
+     * Returns whether a serialized non-null execution
+     * result fits within the permitted byte limit.
+     *
+     * Null result handling belongs to the result
+     * contract validator.
+     */
+    public static boolean isValidResultSize(
+            int sizeBytes) {
+
+        return sizeBytes > 0
+                && sizeBytes <= MAX_RESULT_BYTES;
+    }
+
+    /**
+     * Returns whether a serialized result submission
+     * request fits within the permitted body limit.
+     */
+    public static boolean isValidResultRequestSize(
+            int sizeBytes) {
+
+        return sizeBytes > 0
+                && sizeBytes <= MAX_RESULT_REQUEST_BYTES;
+    }
+
+    /**
+     * Returns whether a result acknowledgement
+     * response fits within the permitted body limit.
+     */
+    public static boolean isValidResultResponseSize(
+            int sizeBytes) {
+
+        return sizeBytes > 0
+                && sizeBytes <= MAX_RESULT_RESPONSE_BYTES;
     }
 
     /**

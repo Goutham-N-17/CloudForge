@@ -1254,3 +1254,115 @@ The Control Plane claiming endpoint is implemented.
 
 Agent-side polling, command execution and authenticated
 result reporting are introduced in subsequent milestones.
+
+## Agent Command Result Reporting - D2.09
+
+### Endpoint
+
+```text
+POST /api/v1/agents/{nodeId}/commands/{commandId}/result
+```
+
+### Authentication
+
+```http
+Authorization: Bearer <node-credential>
+Content-Type: application/json
+Accept: application/json
+```
+
+The authenticated node must own the specified command.
+
+### Request body
+
+| Field | Type | Description |
+|---|---|---|
+| attemptId | UUID | Execution attempt identifier |
+| registrationEpoch | Integer | Current positive registration epoch |
+| leaseToken | String | Opaque execution lease token |
+| status | String | SUCCEEDED or FAILED |
+| result | Object or null | Structured execution result |
+| errorCode | String or null | Structured failure code |
+| errorMessage | String or null | Sanitized failure description |
+
+All seven request fields are required in the JSON document, including nullable fields.
+
+Successful NO_OP result example:
+
+```json
+{
+  "attemptId": "550e8400-e29b-41d4-a716-446655440000",
+  "registrationEpoch": 1,
+  "leaseToken": "<assigned-lease-token>",
+  "status": "SUCCEEDED",
+  "result": {
+    "acknowledged": true
+  },
+  "errorCode": null,
+  "errorMessage": null
+}
+```
+
+The lease token placeholder must be replaced with the actual token received during command claiming.
+
+### Validation constraints
+
+- Canonical UUID identifiers.
+- Positive registration epoch.
+- Canonical lease token encoding.
+- Supported terminal execution status.
+- Maximum request body size: 32 KiB.
+- Maximum serialized result size: 16 KiB.
+- Maximum error code length: 100 characters.
+- Maximum error message length: 1024 characters.
+- Strict JSON parsing, including rejection of duplicate and unexpected fields.
+
+### Successful response
+
+HTTP 200 OK
+
+```json
+{
+  "commandId": "550e8400-e29b-41d4-a716-446655440001",
+  "attemptId": "550e8400-e29b-41d4-a716-446655440000",
+  "nodeId": "550e8400-e29b-41d4-a716-446655440002",
+  "registrationEpoch": 1,
+  "commandStatus": "SUCCEEDED",
+  "attemptStatus": "SUCCEEDED",
+  "attemptNumber": 1,
+  "finishedAt": "2026-12-12T12:00:00Z",
+  "idempotentReplay": false
+}
+```
+
+The response includes `Cache-Control: no-store`.
+
+### Error responses
+
+| HTTP status | Description |
+|---|---|
+| 400 | Invalid request or result payload |
+| 401 | Missing or invalid node authentication |
+| 403 | Command ownership, attempt identity or lease authorization failure |
+| 409 | Stale epoch, invalid lifecycle state, expired lease or conflicting result |
+| 413 | Request exceeds the permitted size |
+| 415 | Unsupported request media type |
+| 500 | Unexpected internal processing failure |
+
+### Idempotency
+
+A matching result submitted for an already completed authorized execution attempt can receive a successful acknowledgement with `idempotentReplay=true`.
+
+Conflicting terminal results are rejected.
+
+Idempotent acknowledgement does not imply exactly-once execution of external workload operations.
+
+### Security
+
+Credentials and raw lease tokens must not appear in application logs, exception descriptions or persisted result payloads. Lease authorization uses the stored lease token hash.
+
+### Agent behavior
+
+The Agent validates the response against its original assignment and submitted outcome before accepting the acknowledgement.
+
+Uncertain submission outcomes are not automatically retried in D2.09.

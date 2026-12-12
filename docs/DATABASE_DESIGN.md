@@ -631,3 +631,66 @@ but do not replace application lifecycle rules.
 
 The development database migration will occur during
 an appropriate subsequent runtime checkpoint.
+
+## D2.09 - Transactional Command Result Persistence
+
+### Existing schema
+
+Command result reporting uses the existing commands and command_attempts tables introduced by the command engine migrations.
+
+No additional Flyway migration is required for D2.09.
+
+### Lock ordering
+
+Result processing follows the established database lock ordering:
+
+```text
+Node
+  |
+  v
+Command
+  |
+  v
+Command attempt
+```
+
+This ordering preserves consistency with node authentication and command allocation.
+
+### Transaction boundary
+
+Result processing executes within a dedicated transaction using READ COMMITTED isolation.
+
+The transaction authenticates the node, locks and validates the command and execution attempt, verifies lease ownership, evaluates completion eligibility, and persists the terminal result.
+
+### Successful completion
+
+| Record | Persisted state |
+|---|---|
+| Command | SUCCEEDED |
+| Command attempt | SUCCEEDED |
+| Command completed_at | Server completion timestamp |
+| Attempt finished_at | Same completion timestamp |
+| Attempt result | Structured execution result |
+| Error fields | Null |
+
+### Failed completion
+
+A valid terminal failure updates both the command and execution attempt to FAILED and persists the structured failure information.
+
+Automatic failure retry scheduling remains outside D2.09.
+
+### Idempotent replay
+
+An authorized replay matching the previously committed result returns the existing completion acknowledgement without modifying persisted command state.
+
+### Rollback guarantees
+
+An unsuccessful result transaction must not leave partially updated command and attempt records.
+
+### End-to-end fixture isolation
+
+The integration suite uses the dedicated cloudforge_test database, uniquely named test nodes and temporary Agent identity directories.
+
+Fixture cleanup terminates the Agent process before deleting records in foreign-key-compatible order.
+
+All fixture deletion is restricted to the test database and fixture-owned records.

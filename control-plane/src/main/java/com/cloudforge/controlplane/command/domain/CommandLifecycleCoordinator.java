@@ -8,6 +8,8 @@ import com.cloudforge.controlplane.command.entity.CommandAttempt;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import org.springframework.stereotype.Component;
+
 import java.time.Instant;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
@@ -22,6 +24,7 @@ import java.util.UUID;
  *
  * This component does not perform database operations.
  */
+@Component
 public final class CommandLifecycleCoordinator {
 
     // ========================================================

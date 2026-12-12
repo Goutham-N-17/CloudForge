@@ -1151,3 +1151,83 @@ automated test inventory.
 
 No additional Maven dependencies or database migrations
 were introduced.
+
+### Command Execution and Result Reporting (D2.09)
+
+CloudForge supports authenticated, distributed command execution between the Control Plane and Linux Node Agents.
+
+#### Implemented capabilities
+
+- Strict command assignment decoding and validation.
+- Authenticated command claiming and lease-based execution eligibility.
+- Extensible command dispatcher and executor abstraction.
+- NO_OP command execution.
+- Structured execution outcomes.
+- Authenticated command result submission.
+- Transactional command and attempt completion.
+- Idempotent acknowledgement of previously committed results.
+- Independent heartbeat and command polling workers.
+- Runtime supervision and coordinated process shutdown.
+- Real end-to-end integration using PostgreSQL and a packaged Node Agent.
+
+#### Command execution lifecycle
+
+```text
+Command creation
+      |
+      v
+   PENDING
+      |
+      v
+   CLAIMED
+      |
+      v
+Agent execution
+      |
+      v
+Result submission
+      |
+      +---------> SUCCEEDED
+      |
+      +---------> FAILED
+```
+
+The Node Agent executes one command at a time while maintaining an independent heartbeat worker.
+
+#### Automated verification
+
+Run the complete standard regression:
+
+```bash
+./mvnw -B clean verify
+```
+
+After packaging the Node Agent, execute the real distributed integration suite from Linux or WSL with the test database environment configured:
+
+```bash
+export POSTGRES_DB=cloudforge_test
+
+bash scripts/verify-command-e2e.sh
+```
+
+The GitHub Actions workflow executes both verification stages automatically.
+
+#### Verified regression baseline
+
+| Module | Tests | Suites |
+|---|---:|---:|
+| Common | 189 | 3 |
+| Control Plane | 3331 | 135 |
+| Node Agent | 5056 | 69 |
+| Total | 8576 | 207 |
+
+The consolidated local regression completed on 2026-12-12 with zero failures, errors or skipped tests, including 16 real end-to-end tests.
+
+#### Current limitations
+
+- NO_OP is the only supported command type.
+- Command execution is sequential within each agent.
+- Automatic retry scheduling and expired lease recovery are not yet complete.
+- Agent restart and crash reconciliation remain pending.
+- Distributed exactly-once execution is not guaranteed.
+- End-to-end verification currently requires Linux or WSL.

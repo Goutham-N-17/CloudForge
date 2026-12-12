@@ -2545,3 +2545,85 @@ claiming architecture and security decisions.
 ### Next milestone
 
 D2.09 - Command Execution and Result Reporting.
+
+## D2.09 - Command Execution and Result Reporting
+
+**Implementation status:** Complete.
+
+**Local verification status:** Passed.
+
+**Remote CI and merge status:** Pending.
+
+### Completed implementation
+
+- Agent command assignment validation.
+- Structured command execution outcomes.
+- NO_OP executor and extensible dispatcher.
+- Lease and execution eligibility validation.
+- Agent result submission client.
+- Transactional Control Plane result processing.
+- Idempotent result acknowledgement.
+- Command result HTTP endpoint.
+- Independent heartbeat and command polling workers.
+- Agent runtime supervision.
+- Real end-to-end integration infrastructure.
+- Automated two-stage CI verification configuration.
+
+### Verified regression results
+
+Verification completed on 2026-12-12 using Java 21, PostgreSQL 17 and WSL Ubuntu.
+
+| Module | Tests | Suites |
+|---|---:|---:|
+| Common | 189 | 3 |
+| Control Plane | 3331 | 135 |
+| Node Agent | 5056 | 69 |
+| Total | 8576 | 207 |
+
+Failures: 0
+
+Errors: 0
+
+Skipped: 0
+
+The Control Plane total includes all 16 real end-to-end tests.
+
+### Artifact fingerprints
+
+Common:
+
+```text
+c6dc013df59c5a059ead0253fba44ec99150eb0b693abef9f41eae321daba428
+```
+
+Control Plane:
+
+```text
+34cd82463603a4a49ea5f1b4a628fbad8cd3ab5ebb59fc49598d20648ac61798
+```
+
+Node Agent:
+
+```text
+cc19754efbc16d28db455819af4c3e60b5f7c5ee47ae4e4cf87cad3f301af277
+```
+
+### Regression investigation
+
+An initial complete regression encountered one failure in AgentApiConcurrencyTest.shouldPersistSingleMetricAtConcurrentSamplingBoundary.
+
+The test expected two persisted metrics but observed one.
+
+The sampling policy, timestamp precision and deterministic test clock were inspected. The isolated test and a focused regression containing 79 tests subsequently passed without production changes.
+
+The repeated complete regression and automated end-to-end verification also passed.
+
+The original intermittent failure was not conclusively diagnosed and remains a recorded testing risk.
+
+### Remaining work
+
+- Validate GitHub-hosted CI.
+- Commit and merge D2.09.
+- D2.10: Lease expiration, bounded retries and stale-result handling.
+- D2.11: Agent disconnection, restart and recovery.
+- D2.12: Final Day 02 regression, warning review, documentation and handoff.
