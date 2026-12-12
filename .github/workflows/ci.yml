@@ -19,7 +19,7 @@ jobs:
   build-and-test:
     name: Build and Test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     services:
       postgres:
@@ -67,11 +67,15 @@ jobs:
       - name: Build and run automated tests
         run: ./mvnw -B clean verify
 
+      - name: Run real command execution end-to-end tests
+        run: bash scripts/verify-command-e2e.sh
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: cloudforge-test-reports
-          path: '**/target/surefire-reports/*.txt'
+          path: |
+            **/target/surefire-reports/*.txt
           if-no-files-found: warn
           retention-days: 7

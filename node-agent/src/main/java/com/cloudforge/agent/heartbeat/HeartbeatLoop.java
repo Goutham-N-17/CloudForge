@@ -13,256 +13,258 @@ import java.util.function.Consumer;
 
 public final class HeartbeatLoop {
 
-    @FunctionalInterface
-    public interface HeartbeatClient {
+        @FunctionalInterface
+        public interface HeartbeatClient {
 
-        AgentHeartbeatResponse send(
-                AgentIdentity identity,
-                AgentHeartbeatRequest request
-        ) throws HeartbeatException, InterruptedException;
-    }
+                AgentHeartbeatResponse send(
+                                AgentIdentity identity,
+                                AgentHeartbeatRequest request) throws HeartbeatException, InterruptedException;
+        }
 
-    @FunctionalInterface
-    public interface SequenceAllocator {
+        @FunctionalInterface
+        public interface SequenceAllocator {
 
-        long reserveNext(
-                AgentIdentity identity
-        ) throws IOException;
-    }
+                long reserveNext(
+                                AgentIdentity identity) throws IOException;
+        }
 
-    @FunctionalInterface
-    public interface Sleeper {
+        @FunctionalInterface
+        public interface Sleeper {
 
-        void sleep(Duration duration)
-                throws InterruptedException;
-    }
+                void sleep(Duration duration)
+                                throws InterruptedException;
+        }
 
-    private final AgentIdentity identity;
+        private final AgentIdentity identity;
 
-    private final ResourceCollector resourceCollector;
+        private final ResourceCollector resourceCollector;
 
-    private final SequenceAllocator sequenceAllocator;
+        private final SequenceAllocator sequenceAllocator;
 
-    private final HeartbeatClient heartbeatClient;
+        private final HeartbeatClient heartbeatClient;
 
-    private final HeartbeatRetryPolicy retryPolicy;
+        private final HeartbeatRetryPolicy retryPolicy;
 
-    private final Sleeper sleeper;
+        private final Sleeper sleeper;
 
-    private final Consumer<String> logger;
+        private final Consumer<String> logger;
 
-    public HeartbeatLoop(
-            AgentIdentity identity,
-            ResourceCollector resourceCollector,
-            SequenceAllocator sequenceAllocator,
-            HeartbeatClient heartbeatClient,
-            HeartbeatRetryPolicy retryPolicy,
-            Sleeper sleeper,
-            Consumer<String> logger
-    ) {
+        private final Consumer<AgentHeartbeatResponse> acceptedHeartbeatListener;
 
-        this.identity =
-                Objects.requireNonNull(identity);
+        public HeartbeatLoop(
+                        AgentIdentity identity,
+                        ResourceCollector resourceCollector,
+                        SequenceAllocator sequenceAllocator,
+                        HeartbeatClient heartbeatClient,
+                        HeartbeatRetryPolicy retryPolicy,
+                        Sleeper sleeper,
+                        Consumer<String> logger) {
 
-        this.resourceCollector =
-                Objects.requireNonNull(resourceCollector);
+                this(
+                                identity,
+                                resourceCollector,
+                                sequenceAllocator,
+                                heartbeatClient,
+                                retryPolicy,
+                                sleeper,
+                                logger,
+                                response -> {
+                                        // Existing callers do not require
+                                        // heartbeat acceptance notifications.
+                                });
+        }
 
-        this.sequenceAllocator =
-                Objects.requireNonNull(sequenceAllocator);
+        public HeartbeatLoop(
+                        AgentIdentity identity,
+                        ResourceCollector resourceCollector,
+                        SequenceAllocator sequenceAllocator,
+                        HeartbeatClient heartbeatClient,
+                        HeartbeatRetryPolicy retryPolicy,
+                        Sleeper sleeper,
+                        Consumer<String> logger,
+                        Consumer<AgentHeartbeatResponse> acceptedHeartbeatListener) {
 
-        this.heartbeatClient =
-                Objects.requireNonNull(heartbeatClient);
+                this.identity = Objects.requireNonNull(identity);
 
-        this.retryPolicy =
-                Objects.requireNonNull(retryPolicy);
+                this.resourceCollector = Objects.requireNonNull(resourceCollector);
 
-        this.sleeper =
-                Objects.requireNonNull(sleeper);
+                this.sequenceAllocator = Objects.requireNonNull(sequenceAllocator);
 
-        this.logger =
-                Objects.requireNonNull(logger);
-    }
+                this.heartbeatClient = Objects.requireNonNull(heartbeatClient);
 
-    public void run()
-            throws IOException, InterruptedException {
+                this.retryPolicy = Objects.requireNonNull(retryPolicy);
 
-        int consecutiveFailures = 0;
+                this.sleeper = Objects.requireNonNull(sleeper);
 
-        Duration heartbeatInterval =
-                Duration.ofSeconds(
-                        identity.heartbeatIntervalSeconds()
-                );
+                this.logger = Objects.requireNonNull(logger);
 
-        logger.accept("Heartbeat loop started");
+                this.acceptedHeartbeatListener = Objects.requireNonNull(
+                                acceptedHeartbeatListener,
+                                "Heartbeat acceptance listener is required");
+        }
 
-        try {
+        public void run()
+                        throws IOException, InterruptedException {
 
-            while (true) {
+                int consecutiveFailures = 0;
 
-                requireNotInterrupted();
+                Duration heartbeatInterval = Duration.ofSeconds(
+                                identity.heartbeatIntervalSeconds());
 
-                ResourceSnapshot snapshot;
+                logger.accept("Heartbeat loop started");
 
                 try {
 
-                    snapshot =
-                            resourceCollector.collectSnapshot();
+                        while (true) {
 
-                } catch (IOException exception) {
+                                requireNotInterrupted();
 
-                    consecutiveFailures =
-                            incrementFailureCount(
-                                    consecutiveFailures
-                            );
+                                ResourceSnapshot snapshot;
 
-                    Duration retryDelay =
-                            retryPolicy.delayFor(
-                                    consecutiveFailures
-                            );
+                                try {
 
-                    logger.accept(
-                            "Resource collection failed"
-                                    + "; retry in "
-                                    + retryDelay.toSeconds()
-                                    + " seconds"
-                    );
+                                        snapshot = resourceCollector.collectSnapshot();
 
-                    sleeper.sleep(retryDelay);
+                                } catch (IOException exception) {
 
-                    continue;
+                                        consecutiveFailures = incrementFailureCount(
+                                                        consecutiveFailures);
+
+                                        Duration retryDelay = retryPolicy.delayFor(
+                                                        consecutiveFailures);
+
+                                        logger.accept(
+                                                        "Resource collection failed"
+                                                                        + "; retry in "
+                                                                        + retryDelay.toSeconds()
+                                                                        + " seconds");
+
+                                        sleeper.sleep(retryDelay);
+
+                                        continue;
+                                }
+
+                                requireNotInterrupted();
+
+                                // Persistence failures must terminate the loop.
+
+                                long sequence = sequenceAllocator.reserveNext(identity);
+
+                                requireNotInterrupted();
+
+                                AgentHeartbeatRequest request = createRequest(snapshot, sequence);
+
+                                AgentHeartbeatResponse response;
+
+                                try {
+
+                                        response = heartbeatClient.send(
+                                                        identity,
+                                                        request);
+
+                                } catch (HeartbeatException exception) {
+
+                                        if (!exception.isRetryable()) {
+
+                                                logger.accept(
+                                                                "Terminal heartbeat failure: "
+                                                                                + exception.reason());
+
+                                                throw exception;
+                                        }
+
+                                        consecutiveFailures = incrementFailureCount(
+                                                        consecutiveFailures);
+
+                                        Duration retryDelay = retryPolicy.delayFor(
+                                                        consecutiveFailures);
+
+                                        logger.accept(
+                                                        "Heartbeat failed: "
+                                                                        + exception.reason()
+                                                                        + "; sequence="
+                                                                        + sequence
+                                                                        + "; retry in "
+                                                                        + retryDelay.toSeconds()
+                                                                        + " seconds");
+
+                                        sleeper.sleep(retryDelay);
+
+                                        continue;
+                                }
+
+                                consecutiveFailures = 0;
+
+                                heartbeatInterval = Duration.ofSeconds(
+                                                response.heartbeatIntervalSeconds());
+
+                                logger.accept(
+                                                "Heartbeat accepted"
+                                                                + "; sequence="
+                                                                + response.acceptedSequence()
+                                                                + "; status="
+                                                                + response.status()
+                                                                + "; reconciliationRequired="
+                                                                + response.reconciliationRequired()
+                                                                + "; nextIntervalSeconds="
+                                                                + heartbeatInterval.toSeconds());
+
+                                requireNotInterrupted();
+
+                                acceptedHeartbeatListener.accept(response);
+
+                                requireNotInterrupted();
+
+                                sleeper.sleep(heartbeatInterval);
+                        }
+
+                } finally {
+
+                        logger.accept("Heartbeat loop stopped");
                 }
+        }
 
-                requireNotInterrupted();
+        private AgentHeartbeatRequest createRequest(
+                        ResourceSnapshot snapshot,
+                        long sequence) {
 
-                // Persistence failures must terminate the loop.
+                return new AgentHeartbeatRequest(
 
-                long sequence =
-                        sequenceAllocator.reserveNext(identity);
+                                identity.registrationEpoch(),
 
-                requireNotInterrupted();
+                                sequence,
 
-                AgentHeartbeatRequest request =
-                        createRequest(snapshot, sequence);
+                                snapshot.cpuUsagePercent(),
 
-                AgentHeartbeatResponse response;
+                                snapshot.memoryUsedMib(),
 
-                try {
+                                // Optional disk telemetry is deferred until
+                                // registered capacity compatibility is verified.
 
-                    response = heartbeatClient.send(
-                            identity,
-                            request
-                    );
+                                null,
 
-                } catch (HeartbeatException exception) {
+                                // Workload inventory is not implemented yet.
 
-                    if (!exception.isRetryable()) {
+                                0);
+        }
 
-                        logger.accept(
-                                "Terminal heartbeat failure: "
-                                        + exception.reason()
-                        );
+        private static int incrementFailureCount(
+                        int current) {
 
-                        throw exception;
-                    }
+                return current == Integer.MAX_VALUE
 
-                    consecutiveFailures =
-                            incrementFailureCount(
-                                    consecutiveFailures
-                            );
+                                ? Integer.MAX_VALUE
 
-                    Duration retryDelay =
-                            retryPolicy.delayFor(
-                                    consecutiveFailures
-                            );
+                                : current + 1;
+        }
 
-                    logger.accept(
-                            "Heartbeat failed: "
-                                    + exception.reason()
-                                    + "; sequence="
-                                    + sequence
-                                    + "; retry in "
-                                    + retryDelay.toSeconds()
-                                    + " seconds"
-                    );
+        private static void requireNotInterrupted()
+                        throws InterruptedException {
 
-                    sleeper.sleep(retryDelay);
+                if (Thread.currentThread().isInterrupted()) {
 
-                    continue;
+                        throw new InterruptedException(
+                                        "Heartbeat loop interrupted");
                 }
-
-                consecutiveFailures = 0;
-
-                heartbeatInterval =
-                        Duration.ofSeconds(
-                                response.heartbeatIntervalSeconds()
-                        );
-
-                logger.accept(
-                        "Heartbeat accepted"
-                                + "; sequence="
-                                + response.acceptedSequence()
-                                + "; status="
-                                + response.status()
-                                + "; reconciliationRequired="
-                                + response.reconciliationRequired()
-                                + "; nextIntervalSeconds="
-                                + heartbeatInterval.toSeconds()
-                );
-
-                sleeper.sleep(heartbeatInterval);
-            }
-
-        } finally {
-
-            logger.accept("Heartbeat loop stopped");
         }
-    }
-
-    private AgentHeartbeatRequest createRequest(
-            ResourceSnapshot snapshot,
-            long sequence
-    ) {
-
-        return new AgentHeartbeatRequest(
-
-                identity.registrationEpoch(),
-
-                sequence,
-
-                snapshot.cpuUsagePercent(),
-
-                snapshot.memoryUsedMib(),
-
-                // Optional disk telemetry is deferred until
-                // registered capacity compatibility is verified.
-
-                null,
-
-                // Workload inventory is not implemented yet.
-
-                0
-        );
-    }
-
-    private static int incrementFailureCount(
-            int current
-    ) {
-
-        return current == Integer.MAX_VALUE
-
-                ? Integer.MAX_VALUE
-
-                : current + 1;
-    }
-
-    private static void requireNotInterrupted()
-            throws InterruptedException {
-
-        if (Thread.currentThread().isInterrupted()) {
-
-            throw new InterruptedException(
-                    "Heartbeat loop interrupted"
-            );
-        }
-    }
 }

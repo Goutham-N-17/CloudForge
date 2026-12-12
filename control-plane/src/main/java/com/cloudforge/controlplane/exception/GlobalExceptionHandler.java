@@ -8,6 +8,8 @@ import com.cloudforge.controlplane.auth.exception.NodeAccessDeniedException;
 import com.cloudforge.controlplane.node.exception.NodeRegistrationException;
 import com.cloudforge.controlplane.node.exception.NodeHeartbeatException;
 import com.cloudforge.controlplane.command.exception.CommandClaimException;
+import com.cloudforge.controlplane.command.domain.CommandResultRejectedException;
+import com.cloudforge.controlplane.command.validation.CommandResultValidationException;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -159,6 +161,150 @@ public class GlobalExceptionHandler {
         // ==========================================
         // Node credential management failures
         // ==========================================
+        // ========================================================
+        // Command result reporting failures
+        // ========================================================
+
+        @ExceptionHandler(CommandResultRejectedException.class)
+        public ResponseEntity<ApiErrorResponse> handleCommandResult(
+                        CommandResultRejectedException exception,
+                        HttpServletRequest request) {
+
+                return switch (exception.reason()) {
+
+                        // =================================================
+                        // A. Resource and execution authorization failures
+                        // =================================================
+
+                        case COMMAND_NOT_FOUND,
+                                        COMMAND_OWNERSHIP_MISMATCH,
+                                        ATTEMPT_NOT_FOUND,
+                                        INVALID_LEASE_TOKEN ->
+
+                                buildResponse(
+                                                HttpStatus.FORBIDDEN,
+                                                "ACCESS_DENIED",
+                                                "Node access denied",
+                                                request);
+
+                        // =================================================
+                        // B. Registration identity conflicts
+                        // =================================================
+
+                        case REGISTRATION_EPOCH_MISMATCH ->
+
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "REGISTRATION_EPOCH_MISMATCH",
+                                                "Node registration epoch does not match",
+                                                request);
+
+                        case ATTEMPT_EPOCH_MISMATCH ->
+
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "ATTEMPT_EPOCH_MISMATCH",
+                                                "Execution attempt registration epoch does not match",
+                                                request);
+
+                        // =================================================
+                        // C. Execution attempt conflicts
+                        // =================================================
+
+                        case STALE_ATTEMPT ->
+
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "STALE_ATTEMPT",
+                                                "Execution attempt is no longer current",
+                                                request);
+
+                        // =================================================
+                        // D. Command lifecycle conflicts
+                        // =================================================
+
+                        case COMMAND_NOT_CLAIMED ->
+
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "COMMAND_NOT_CLAIMED",
+                                                "Command cannot accept a new execution result",
+                                                request);
+
+                        case ATTEMPT_NOT_CLAIMED ->
+
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "ATTEMPT_NOT_CLAIMED",
+                                                "Execution attempt cannot accept a new result",
+                                                request);
+
+                        // =================================================
+                        // E. Execution expiration conflicts
+                        // =================================================
+
+                        case COMMAND_EXPIRED ->
+
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "COMMAND_EXPIRED",
+                                                "Command validity period has expired",
+                                                request);
+
+                        case LEASE_EXPIRED ->
+
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "LEASE_EXPIRED",
+                                                "Execution lease has expired",
+                                                request);
+
+                        // =================================================
+                        // F. Invalid server completion timestamp
+                        // =================================================
+
+                        case INVALID_COMPLETION_TIME -> {
+
+                                // Completion timestamps are generated by
+                                // the Control Plane, not the Node Agent.
+                                //
+                                // Never expose internal timestamp diagnostics.
+
+                                LOGGER.error(
+                                                "Command result reporting failed timestamp validation");
+
+                                yield internalError(request);
+                        }
+
+                        // =================================================
+                        // G. Conflicting committed execution result
+                        // =================================================
+
+                        case RESULT_MISMATCH ->
+
+                                buildResponse(
+                                                HttpStatus.CONFLICT,
+                                                "RESULT_MISMATCH",
+                                                "Submitted result conflicts with the committed execution result",
+                                                request);
+                };
+        }
+
+        // ========================================================
+        // Command result content validation failures
+        // ========================================================
+
+        @ExceptionHandler(CommandResultValidationException.class)
+        public ResponseEntity<ApiErrorResponse> handleCommandResultValidation(
+                        CommandResultValidationException exception,
+                        HttpServletRequest request) {
+
+                return buildResponse(
+                                HttpStatus.BAD_REQUEST,
+                                "INVALID_REQUEST",
+                                "The request is invalid",
+                                request);
+        }
 
         @ExceptionHandler(CredentialConflictException.class)
         public ResponseEntity<ApiErrorResponse> handleCredentialConflict(

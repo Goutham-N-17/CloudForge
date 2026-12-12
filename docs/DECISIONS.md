@@ -2883,3 +2883,63 @@ application-level body reading.
 Server-level connection limits, network request timeouts,
 rate limiting and actual chunked transport verification
 remain separate infrastructure concerns.
+
+## ADR-141 - Extensible Agent Command Execution
+
+**Status:** Accepted
+
+**Decision:** Introduce a command executor abstraction, dispatcher and structured execution outcomes. Initially support NO_OP only.
+
+**Rationale:** New infrastructure operations can be introduced without coupling execution logic directly to the HTTP client or polling loop.
+
+**Consequence:** Each additional command type requires explicit payload validation and an executor implementation.
+
+## ADR-142 - Transactional and Idempotent Result Reporting
+
+**Status:** Accepted
+
+**Decision:** Validate authenticated command results and update command and attempt state within one database transaction. Accept matching authorized terminal result replays without repeating state transitions.
+
+**Rationale:** Prevent partial completion and preserve durable result consistency.
+
+**Consequence:** Result acknowledgement is idempotent, but external command side effects are not automatically exactly-once.
+
+## ADR-143 - Independent Runtime Workers
+
+**Status:** Accepted
+
+**Decision:** Run heartbeat processing and sequential command polling as independent workers under AgentRuntimeSupervisor.
+
+**Rationale:** Command processing should not prevent ongoing node health communication.
+
+**Consequence:** Worker failures require coordinated shutdown and explicit recovery handling.
+
+## ADR-144 - Heartbeat-Based Command Readiness
+
+**Status:** Accepted
+
+**Decision:** Release the command processing readiness gate only after an authenticated heartbeat confirms READY status.
+
+**Rationale:** Prevent command processing before the Agent establishes operational communication with the Control Plane.
+
+**Consequence:** The initial readiness gate is not a continuous health authorization mechanism. The Control Plane continues to enforce command claiming eligibility.
+
+## ADR-145 - Conservative Handling of Uncertain Outcomes
+
+**Status:** Accepted
+
+**Decision:** Do not automatically retry uncertain command claim or result submission outcomes in D2.09.
+
+**Rationale:** A lost response does not prove that the server transaction failed. Blind retries can introduce incorrect execution behavior.
+
+**Consequence:** Bounded retries, lease expiration and recovery require dedicated handling in subsequent milestones.
+
+## ADR-146 - Two-Stage Automated Integration Verification
+
+**Status:** Accepted
+
+**Decision:** Execute the standard Maven regression and package the Agent before running the explicitly enabled real end-to-end suite.
+
+**Rationale:** The Control Plane Maven module is built before the Node Agent. Integration orchestration must not introduce an artificial production dependency between the modules.
+
+**Consequence:** The CI workflow requires a second verification stage using the freshly packaged Agent executable. The end-to-end test count is explicitly enforced.

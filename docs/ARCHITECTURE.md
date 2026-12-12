@@ -1629,3 +1629,89 @@ The Control Plane supports atomic command claiming.
 
 The next milestone introduces Agent-side command polling,
 execution and authenticated result reporting.
+
+## D2.09 - Distributed Command Execution Architecture
+
+### Runtime components
+
+The Node Agent maintains two independent workers supervised by AgentRuntimeSupervisor.
+
+```mermaid
+flowchart TD
+    A[NodeAgentApplication] --> B[AgentRuntimeSupervisor]
+    B --> C[HeartbeatLoop]
+    B --> D[CommandPollingLoop]
+    D --> E[CommandProcessor]
+    E --> F[CommandExecutionEligibility]
+    E --> G[CommandDispatcher]
+    G --> H[NoOpCommandExecutor]
+    C --> I[ControlPlaneClient]
+    E --> I
+    I --> J[Control Plane HTTP API]
+    J --> K[PostgreSQL]
+```
+
+### Agent startup and readiness
+
+1. Load or establish the persistent Agent identity.
+2. Initialize the durable heartbeat sequence.
+3. Start the heartbeat worker.
+4. Wait for an accepted heartbeat confirming READY status.
+5. Release the command worker readiness gate.
+6. Poll for eligible command assignments.
+
+The readiness gate prevents command processing from starting before the Agent has established authenticated heartbeat communication.
+
+### Command processing sequence
+
+```mermaid
+sequenceDiagram
+    participant A as Node Agent
+    participant C as Control Plane
+    participant D as PostgreSQL
+
+    A->>C: Authenticated command claim
+    C->>D: Lock and allocate eligible command
+    D-->>C: Committed execution attempt
+    C-->>A: Assignment and lease token
+    A->>A: Validate eligibility
+    A->>A: Execute command
+    A->>C: Authenticated result submission
+    C->>D: Validate ownership and lease
+    C->>D: Commit command and attempt result
+    D-->>C: Transaction committed
+    C-->>A: Result acknowledgement
+```
+
+### Result processing
+
+The Control Plane validates:
+
+- Node authentication.
+- Registration epoch.
+- Command ownership.
+- Execution attempt identity.
+- Lease token.
+- Command and attempt lifecycle state.
+- Command validity and execution lease timestamps.
+- Structured result payload.
+
+New results are persisted transactionally. Matching previously committed results may receive an idempotent acknowledgement without repeating the state transition.
+
+### Failure handling
+
+Terminal worker failures propagate to AgentRuntimeSupervisor. The supervisor interrupts the sibling worker and coordinates termination.
+
+The current implementation does not automatically retry uncertain command allocation or result submission outcomes.
+
+### Concurrency model
+
+Heartbeat processing and command execution operate independently. Command processing is sequential within each Agent runtime.
+
+Database synchronization protects allocation and result persistence, while Agent-side execution eligibility prevents execution of assignments that are already invalid or have insufficient remaining lease time.
+
+### Verification
+
+The architecture is verified using real HTTP requests, PostgreSQL transactions and an independently launched packaged Node Agent.
+
+The end-to-end test suite contains 16 tests covering enrollment, command execution, durability, sequential processing, heartbeat continuity, authentication failures and cooperative shutdown.
