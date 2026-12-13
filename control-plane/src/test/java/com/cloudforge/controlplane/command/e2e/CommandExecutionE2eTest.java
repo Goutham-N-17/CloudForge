@@ -1526,9 +1526,18 @@ class CommandExecutionE2eTest
         private void awaitRecoveredCommand(
                         UUID commandId) throws InterruptedException {
 
+                awaitRecoveredCommand(
+                                commandId,
+                                Duration.ofSeconds(30));
+        }
+
+        private void awaitRecoveredCommand(
+                        UUID commandId,
+                        Duration timeout) throws InterruptedException {
+
                 long startedAt = System.nanoTime();
 
-                long timeoutNanos = Duration.ofSeconds(30).toNanos();
+                long timeoutNanos = timeout.toNanos();
 
                 while (System.nanoTime() - startedAt < timeoutNanos) {
 
@@ -1610,5 +1619,1104 @@ class CommandExecutionE2eTest
                 // Do not issue or supply an enrollment token.
 
                 agent.start(null);
+        }
+
+        // ========================================================
+        // Abrupt Agent termination and same-directory recovery
+        // ========================================================
+
+        @Test
+        void shouldRecoverPendingCommandsAfterForcedAgentRestart()
+                        throws Exception {
+
+                // 1. Enroll and initialize the original Agent.
+
+                startEnrolledAgent();
+
+                UUID originalNodeId = nodeId;
+
+                long originalEpoch = loadNode().getRegistrationEpoch();
+
+                long originalTokenCount = countEnrollmentTokens();
+
+                Path originalHome = agent.agentHome();
+
+                Path originalOutput = agent.outputFile();
+
+                byte[] originalIdentity = Files.readAllBytes(
+                                originalHome.resolve("identity.json"));
+
+                // 2. Complete a command before the crash.
+
+                UUID completedCommandId = createNoOpCommand(
+                                "completed-before-agent-crash");
+
+                awaitSucceededCommand(completedCommandId);
+
+                awaitAgentAcknowledgement(completedCommandId);
+
+                assertEquals(
+                                1L,
+                                countAttempts(completedCommandId));
+
+                var completedBeforeCrash = loadCommand(completedCommandId);
+
+                // 3. Unexpectedly terminate the real Agent.
+
+                AgentProcessHarness originalAgent = agent;
+
+                int exitCode = originalAgent.terminateForcibly();
+
+                assertFalse(originalAgent.isAlive());
+
+                assertTrue(
+                                exitCode != 0,
+                                "Forced termination must not report normal exit");
+
+                long sequenceBeforeRestart = readHeartbeatSequence();
+
+                // 4. Create a durable command while the Agent is offline.
+
+                String message = "created-while-agent-offline";
+
+                UUID offlineCommandId = creationService.create(
+
+                                CommandCreationRequest.withDefaults(
+
+                                                originalNodeId,
+
+                                                CommandType.NO_OP,
+
+                                                objectMapper.createObjectNode()
+                                                                .put("message", message),
+
+                                                UUID.randomUUID()
+
+                                )
+
+                ).commandId();
+
+                var pendingCommand = loadCommand(offlineCommandId);
+
+                assertEquals(
+                                CommandStatus.PENDING,
+                                pendingCommand.getStatus());
+
+                assertEquals(
+                                0,
+                                pendingCommand.getAttemptCount());
+
+                assertEquals(
+                                0L,
+                                countAttempts(offlineCommandId));
+
+                assertNull(pendingCommand.getCompletedAt());
+
+                // 5. Observe persistence while no Agent is running.
+
+                long observationStarted = System.nanoTime();
+
+                while (System.nanoTime() - observationStarted < Duration.ofSeconds(3).toNanos()) {
+
+                        assertFalse(originalAgent.isAlive());
+
+                        assertEquals(
+                                        CommandStatus.PENDING,
+                                        loadCommand(offlineCommandId).getStatus());
+
+                        assertEquals(
+                                        0L,
+                                        countAttempts(offlineCommandId));
+
+                        Thread.sleep(100);
+                }
+
+                // 6. Create a replacement using the same Agent home.
+
+                agent = originalAgent.forRestart();
+
+                assertEquals(
+                                originalHome,
+                                agent.agentHome());
+
+                assertNotEquals(
+                                originalOutput,
+                                agent.outputFile());
+
+                // No new enrollment token.
+
+                agent.start(null);
+
+                // 7. Verify heartbeat continuity.
+
+                awaitHeartbeatProgress(sequenceBeforeRestart);
+
+                assertTrue(
+                                readHeartbeatSequence() > sequenceBeforeRestart);
+
+                agent.await(
+                                () -> loadNode().getStatus() == NodeStatus.READY,
+                                Duration.ofSeconds(45));
+
+                // 8. Verify identity preservation.
+
+                assertEquals(
+                                originalNodeId,
+                                loadNode().getId());
+
+                assertEquals(
+                                originalEpoch,
+                                loadNode().getRegistrationEpoch());
+
+                assertEquals(
+                                originalTokenCount,
+                                countEnrollmentTokens());
+
+                assertTrue(
+                                java.util.Arrays.equals(
+
+                                                originalIdentity,
+
+                                                Files.readAllBytes(
+                                                                agent.agentHome()
+                                                                                .resolve("identity.json"))),
+                                "Agent identity changed after restart");
+
+                // 9. Execute the command created during downtime.
+
+                var recoveredCommand = awaitSucceededCommand(offlineCommandId);
+
+                awaitAgentAcknowledgement(offlineCommandId);
+
+                assertEquals(
+                                CommandStatus.SUCCEEDED,
+                                recoveredCommand.getStatus());
+
+                assertEquals(
+                                1,
+                                recoveredCommand.getAttemptCount());
+
+                assertEquals(
+                                1L,
+                                countAttempts(offlineCommandId));
+
+                assertNotNull(
+                                recoveredCommand.getCompletedAt());
+
+                var recoveredAttempt = loadAttempts(offlineCommandId).getFirst();
+
+                assertEquals(
+                                CommandAttemptStatus.SUCCEEDED,
+                                recoveredAttempt.getStatus());
+
+                assertEquals(
+                                originalEpoch,
+                                recoveredAttempt.getRegistrationEpoch());
+
+                assertNotNull(
+                                recoveredAttempt.getResult(),
+                                "Recovered command attempt must contain a result");
+
+                assertEquals(
+                                objectMapper.createObjectNode()
+                                                .put("acknowledged", true),
+                                recoveredAttempt.getResult(),
+                                "Recovered NO_OP result must match the result contract");
+
+                assertEquals(
+                                message,
+                                recoveredCommand.getPayload()
+                                                .path("message").asText());
+
+                // 10. Verify that committed work was not repeated.
+
+                var previouslyCompleted = loadCommand(completedCommandId);
+
+                assertEquals(
+                                CommandStatus.SUCCEEDED,
+                                previouslyCompleted.getStatus());
+
+                assertEquals(
+                                1L,
+                                countAttempts(completedCommandId));
+
+                assertEquals(
+                                completedBeforeCrash.getCompletedAt(),
+                                previouslyCompleted.getCompletedAt());
+
+                assertEquals(
+                                completedBeforeCrash.getVersion(),
+                                previouslyCompleted.getVersion());
+
+                // 11. Confirm continued heartbeat processing.
+
+                long sequenceAfterRecovery = readHeartbeatSequence();
+
+                awaitHeartbeatProgress(sequenceAfterRecovery);
+
+                agent.requireRunning();
+
+                // 12. Stop and verify durable completion.
+
+                agent.stopGracefully();
+
+                assertFalse(agent.isAlive());
+
+                assertEquals(
+                                CommandStatus.SUCCEEDED,
+                                loadCommand(offlineCommandId).getStatus());
+
+                assertEquals(
+                                1L,
+                                countAttempts(offlineCommandId));
+
+                assertEquals(
+                                1L,
+                                countAttempts(completedCommandId));
+        }
+
+
+        // ========================================================
+        // Outstanding command recovery after forced Agent termination
+        // ========================================================
+
+        @Test
+        void shouldRecoverOutstandingCommandAfterForcedAgentTermination()
+                        throws Exception {
+
+                try (AgentFaultInjectionProxy proxy =
+                                new AgentFaultInjectionProxy(
+                                                controlPlaneUrl())) {
+
+                        try {
+
+                                // ----------------------------------------
+                                // 1. Enroll through the fault proxy.
+                                // ----------------------------------------
+
+                                startEnrolledAgent(proxy.endpoint());
+
+                                UUID originalNodeId = nodeId;
+
+                                long originalEpoch =
+                                                loadNode().getRegistrationEpoch();
+
+                                long originalTokenCount =
+                                                countEnrollmentTokens();
+
+                                AgentProcessHarness originalAgent = agent;
+
+                                Path originalHome = agent.agentHome();
+
+                                Path originalOutput = agent.outputFile();
+
+                                byte[] originalIdentity =
+                                                Files.readAllBytes(
+                                                                originalHome.resolve(
+                                                                                "identity.json"));
+
+                                // ----------------------------------------
+                                // 2. Create a real executable command.
+                                // ----------------------------------------
+
+                                String message =
+                                                "recover-outstanding-command-after-crash";
+
+                                UUID commandId =
+                                                createNoOpCommand(message);
+
+                                // ----------------------------------------
+                                // 3. Wait until the actual Agent submits
+                                //    its result through the proxy.
+                                //
+                                // The proxy receives the complete request
+                                // but does not forward it upstream.
+                                // ----------------------------------------
+
+                                proxy.awaitResultHeld(
+                                                Duration.ofSeconds(30));
+
+                                // ----------------------------------------
+                                // 4. Immediately terminate the Agent.
+                                //
+                                // Do not perform database operations
+                                // before forced termination.
+                                // ----------------------------------------
+
+                                int exitCode =
+                                                originalAgent.terminateForcibly();
+
+                                proxy.dropHeldResult();
+
+                                assertFalse(
+                                                originalAgent.isAlive());
+
+                                assertNotEquals(
+                                                0,
+                                                exitCode,
+                                                "Forced termination must not report normal exit");
+
+                                long sequenceBeforeRestart =
+                                                readHeartbeatSequence();
+
+                                // ----------------------------------------
+                                // 5. Verify the outstanding command.
+                                // ----------------------------------------
+
+                                var outstandingCommand =
+                                                loadCommand(commandId);
+
+                                var outstandingAttempts =
+                                                loadAttempts(commandId);
+
+                                assertEquals(
+                                                1,
+                                                outstandingAttempts.size());
+
+                                assertEquals(
+                                                1,
+                                                outstandingCommand.getAttemptCount());
+
+                                assertFalse(
+                                                outstandingCommand.getStatus().isTerminal(),
+                                                "Command must not be terminal before lease recovery");
+
+                                assertNull(
+                                                outstandingCommand.getCompletedAt());
+
+                                var abandonedAttempt =
+                                                outstandingAttempts.getFirst();
+
+                                UUID abandonedAttemptId =
+                                                abandonedAttempt.getId();
+
+                                assertEquals(
+                                                1,
+                                                abandonedAttempt.getAttemptNumber());
+
+                                assertEquals(
+                                                originalEpoch,
+                                                abandonedAttempt.getRegistrationEpoch());
+
+                                assertNull(
+                                                abandonedAttempt.getFinishedAt(),
+                                                "Abandoned attempt must remain outstanding");
+
+                                assertNull(
+                                                abandonedAttempt.getResult(),
+                                                "Intercepted result must not be committed");
+
+                                assertEquals(
+                                                Duration.ofSeconds(30),
+
+                                                Duration.between(
+                                                                abandonedAttempt.getClaimedAt(),
+                                                                abandonedAttempt.getLeaseExpiresAt()),
+
+                                                "Real Agent claim must use the production lease");
+
+                                assertTrue(
+                                                clock.instant().isBefore(
+                                                                abandonedAttempt.getLeaseExpiresAt()),
+
+                                                "Agent must terminate before lease expiration");
+
+                                // ----------------------------------------
+                                // 6. Wait for autonomous lease recovery.
+                                //
+                                // No manual recovery invocation.
+                                // No database state manipulation.
+                                // ----------------------------------------
+
+                                awaitRecoveredCommand(
+                                                commandId,
+                                                Duration.ofSeconds(45));
+
+                                assertFalse(
+                                                originalAgent.isAlive());
+
+                                var recoveredCommand =
+                                                loadCommand(commandId);
+
+                                var recoveredAttempts =
+                                                loadAttempts(commandId);
+
+                                assertEquals(
+                                                CommandStatus.PENDING,
+                                                recoveredCommand.getStatus());
+
+                                assertEquals(
+                                                1,
+                                                recoveredCommand.getAttemptCount());
+
+                                assertNull(
+                                                recoveredCommand.getCompletedAt());
+
+                                assertEquals(
+                                                1,
+                                                recoveredAttempts.size());
+
+                                var expiredAttempt =
+                                                recoveredAttempts.getFirst();
+
+                                assertEquals(
+                                                abandonedAttemptId,
+                                                expiredAttempt.getId());
+
+                                assertEquals(
+                                                CommandAttemptStatus.LEASE_EXPIRED,
+                                                expiredAttempt.getStatus());
+
+                                assertNotNull(
+                                                expiredAttempt.getFinishedAt());
+
+                                assertFalse(
+                                                expiredAttempt.getFinishedAt()
+                                                                .isBefore(
+                                                                                expiredAttempt.getLeaseExpiresAt()));
+
+                                assertEquals(
+                                                expiredAttempt.getFinishedAt()
+                                                                .plusSeconds(2),
+
+                                                recoveredCommand.getAvailableAt(),
+
+                                                "First retry must respect the configured backoff");
+
+                                long expiredAttemptVersion =
+                                                expiredAttempt.getVersion();
+
+                                // ----------------------------------------
+                                // 7. Restart using the original Agent home.
+                                //
+                                // The proxy remains active, but its one-time
+                                // result interception has been consumed.
+                                // ----------------------------------------
+
+                                agent = originalAgent.forRestart();
+
+                                assertEquals(
+                                                originalHome,
+                                                agent.agentHome());
+
+                                assertNotEquals(
+                                                originalOutput,
+                                                agent.outputFile());
+
+                                // No enrollment token.
+
+                                agent.start(null);
+
+                                awaitHeartbeatProgress(
+                                                sequenceBeforeRestart);
+
+                                agent.requireRunning();
+
+                                // ----------------------------------------
+                                // 8. Verify successful execution of retry.
+                                // ----------------------------------------
+
+                                var completedCommand =
+                                                awaitSucceededCommand(commandId);
+
+                                awaitAgentAcknowledgement(commandId);
+
+                                assertEquals(
+                                                CommandStatus.SUCCEEDED,
+                                                completedCommand.getStatus());
+
+                                assertEquals(
+                                                2,
+                                                completedCommand.getAttemptCount());
+
+                                assertNotNull(
+                                                completedCommand.getCompletedAt());
+
+                                assertEquals(
+                                                message,
+                                                completedCommand.getPayload()
+                                                                .path("message")
+                                                                .asText());
+
+                                var finalAttempts =
+                                                loadAttempts(commandId);
+
+                                assertEquals(
+                                                2,
+                                                finalAttempts.size());
+
+                                var firstAttempt =
+                                                finalAttempts.getFirst();
+
+                                var secondAttempt =
+                                                finalAttempts.get(1);
+
+                                // ----------------------------------------
+                                // 9. Verify preserved attempt history.
+                                // ----------------------------------------
+
+                                assertEquals(
+                                                abandonedAttemptId,
+                                                firstAttempt.getId());
+
+                                assertEquals(
+                                                CommandAttemptStatus.LEASE_EXPIRED,
+                                                firstAttempt.getStatus());
+
+                                assertEquals(
+                                                expiredAttemptVersion,
+                                                firstAttempt.getVersion());
+
+                                assertEquals(
+                                                expiredAttempt.getFinishedAt(),
+                                                firstAttempt.getFinishedAt());
+
+                                assertNotEquals(
+                                                firstAttempt.getId(),
+                                                secondAttempt.getId());
+
+                                assertEquals(
+                                                2,
+                                                secondAttempt.getAttemptNumber());
+
+                                assertEquals(
+                                                CommandAttemptStatus.SUCCEEDED,
+                                                secondAttempt.getStatus());
+
+                                assertEquals(
+                                                originalEpoch,
+                                                secondAttempt.getRegistrationEpoch());
+
+                                assertFalse(
+                                                secondAttempt.getClaimedAt()
+                                                                .isBefore(
+                                                                                recoveredCommand.getAvailableAt()));
+
+                                assertEquals(
+                                                objectMapper.createObjectNode()
+                                                                .put("acknowledged", true),
+
+                                                secondAttempt.getResult());
+
+                                assertNull(
+                                                secondAttempt.getErrorCode());
+
+                                assertNull(
+                                                secondAttempt.getErrorMessage());
+
+                                assertNotNull(
+                                                secondAttempt.getFinishedAt());
+
+                                assertEquals(
+                                                completedCommand.getCompletedAt(),
+                                                secondAttempt.getFinishedAt());
+
+                                // ----------------------------------------
+                                // 10. Verify persistent Agent identity.
+                                // ----------------------------------------
+
+                                assertEquals(
+                                                originalNodeId,
+                                                findRegisteredNodeId()
+                                                                .orElseThrow());
+
+                                assertEquals(
+                                                originalEpoch,
+                                                loadNode().getRegistrationEpoch());
+
+                                assertEquals(
+                                                originalTokenCount,
+                                                countEnrollmentTokens());
+
+                                byte[] restartedIdentity =
+                                                Files.readAllBytes(
+                                                                agent.agentHome()
+                                                                                .resolve("identity.json"));
+
+                                assertTrue(
+                                                java.util.Arrays.equals(
+                                                                originalIdentity,
+                                                                restartedIdentity),
+
+                                                "Persisted Agent identity unexpectedly changed");
+
+                                // ----------------------------------------
+                                // 11. Verify continued heartbeat activity.
+                                // ----------------------------------------
+
+                                long sequenceAfterRecovery =
+                                                readHeartbeatSequence();
+
+                                awaitHeartbeatProgress(
+                                                sequenceAfterRecovery);
+
+                                agent.requireRunning();
+
+                                // ----------------------------------------
+                                // 12. Verify durable completion.
+                                // ----------------------------------------
+
+                                stopAgentGracefully();
+
+                                assertFalse(
+                                                agent.isAlive());
+
+                                assertEquals(
+                                                CommandStatus.SUCCEEDED,
+                                                loadCommand(commandId).getStatus());
+
+                                assertEquals(
+                                                2L,
+                                                countAttempts(commandId));
+
+                        } finally {
+
+                                // Stop the Agent before closing its
+                                // communication proxy.
+
+                                closeAgent();
+                        }
+                }
+        }
+
+
+        // ========================================================
+        // Committed result recovery after acknowledgement loss
+        // ========================================================
+
+        @Test
+        void shouldPreserveCommittedResultAfterAcknowledgementLoss()
+                        throws Exception {
+
+                try (AgentFaultInjectionProxy proxy =
+                                new AgentFaultInjectionProxy(
+                                                controlPlaneUrl(),
+
+                                                AgentFaultInjectionProxy.FaultMode
+                                                                .HOLD_AFTER_UPSTREAM_SUCCESS)) {
+
+                        try {
+
+                                // ----------------------------------------
+                                // 1. Enroll through the fault proxy.
+                                // ----------------------------------------
+
+                                startEnrolledAgent(proxy.endpoint());
+
+                                UUID originalNodeId = nodeId;
+
+                                long originalEpoch =
+                                                loadNode().getRegistrationEpoch();
+
+                                long originalTokenCount =
+                                                countEnrollmentTokens();
+
+                                AgentProcessHarness originalAgent = agent;
+
+                                Path originalHome = agent.agentHome();
+
+                                Path originalOutput = agent.outputFile();
+
+                                byte[] originalIdentity =
+                                                Files.readAllBytes(
+                                                                originalHome.resolve(
+                                                                                "identity.json"));
+
+                                // ----------------------------------------
+                                // 2. Create a real executable command.
+                                // ----------------------------------------
+
+                                String originalMessage =
+                                                "committed-result-acknowledgement-lost";
+
+                                UUID commandId =
+                                                createNoOpCommand(originalMessage);
+
+                                // ----------------------------------------
+                                // 3. Wait until the Control Plane returns
+                                //    a successful result response.
+                                //
+                                // The proxy holds the response before
+                                // delivering it to the Agent.
+                                // ----------------------------------------
+
+                                proxy.awaitResultHeld(
+                                                Duration.ofSeconds(30));
+
+                                originalAgent.requireRunning();
+
+                                // ----------------------------------------
+                                // 4. Drop the successful response.
+                                //
+                                // Do not forcibly terminate the Agent.
+                                // Its own runtime must handle the failure.
+                                // ----------------------------------------
+
+                                proxy.dropHeldResult();
+
+                                // ----------------------------------------
+                                // 5. Wait for natural Agent termination.
+                                //
+                                // Do not use agent.await() here because
+                                // that helper requires a running process.
+                                // ----------------------------------------
+
+                                long terminationStarted =
+                                                System.nanoTime();
+
+                                long terminationTimeout =
+                                                Duration.ofSeconds(30)
+                                                                .toNanos();
+
+                                while (originalAgent.isAlive()
+                                                && System.nanoTime()
+                                                                - terminationStarted
+                                                                < terminationTimeout) {
+
+                                        Thread.sleep(100);
+                                }
+
+                                assertFalse(
+                                                originalAgent.isAlive(),
+
+                                                "Agent must terminate after uncertain result submission");
+
+                                // ----------------------------------------
+                                // 6. Verify the Agent failure diagnostics.
+                                // ----------------------------------------
+
+                                assertTrue(
+                                                originalAgent.outputContains(
+                                                                "Result submission outcome uncertain: true"),
+
+                                                "Agent must classify the lost acknowledgement as uncertain");
+
+                                assertFalse(
+                                                originalAgent.outputContains(
+                                                                "Command result acknowledged"),
+
+                                                "Agent must not report receiving the dropped acknowledgement");
+
+                                long sequenceBeforeRestart =
+                                                readHeartbeatSequence();
+
+                                // ----------------------------------------
+                                // 7. Independently verify the database.
+                                //
+                                // HTTP success alone is insufficient
+                                // evidence of durable persistence.
+                                // ----------------------------------------
+
+                                var committedCommand =
+                                                loadCommand(commandId);
+
+                                var committedAttempts =
+                                                loadAttempts(commandId);
+
+                                assertEquals(
+                                                CommandStatus.SUCCEEDED,
+                                                committedCommand.getStatus());
+
+                                assertEquals(
+                                                1,
+                                                committedCommand.getAttemptCount());
+
+                                assertNotNull(
+                                                committedCommand.getCompletedAt());
+
+                                assertEquals(
+                                                originalMessage,
+                                                committedCommand.getPayload()
+                                                                .path("message")
+                                                                .asText());
+
+                                assertEquals(
+                                                1,
+                                                committedAttempts.size());
+
+                                var committedAttempt =
+                                                committedAttempts.getFirst();
+
+                                assertEquals(
+                                                CommandAttemptStatus.SUCCEEDED,
+                                                committedAttempt.getStatus());
+
+                                assertEquals(
+                                                1,
+                                                committedAttempt.getAttemptNumber());
+
+                                assertEquals(
+                                                originalEpoch,
+                                                committedAttempt.getRegistrationEpoch());
+
+                                assertEquals(
+                                                objectMapper.createObjectNode()
+                                                                .put("acknowledged", true),
+
+                                                committedAttempt.getResult());
+
+                                assertNull(
+                                                committedAttempt.getErrorCode());
+
+                                assertNull(
+                                                committedAttempt.getErrorMessage());
+
+                                assertNotNull(
+                                                committedAttempt.getFinishedAt());
+
+                                assertEquals(
+                                                committedCommand.getCompletedAt(),
+                                                committedAttempt.getFinishedAt());
+
+                                assertTrue(
+                                                committedAttempt.getFinishedAt()
+                                                                .isBefore(
+                                                                                committedAttempt.getLeaseExpiresAt()));
+
+                                UUID committedAttemptId =
+                                                committedAttempt.getId();
+
+                                long committedCommandVersion =
+                                                committedCommand.getVersion();
+
+                                long committedAttemptVersion =
+                                                committedAttempt.getVersion();
+
+                                Instant originalLeaseDeadline =
+                                                committedAttempt.getLeaseExpiresAt();
+
+                                // ----------------------------------------
+                                // 8. Restart the Agent using the same
+                                //    persistent state and proxy endpoint.
+                                // ----------------------------------------
+
+                                agent = originalAgent.forRestart();
+
+                                assertEquals(
+                                                originalHome,
+                                                agent.agentHome());
+
+                                assertNotEquals(
+                                                originalOutput,
+                                                agent.outputFile());
+
+                                // No new enrollment token.
+
+                                agent.start(null);
+
+                                awaitHeartbeatProgress(
+                                                sequenceBeforeRestart);
+
+                                agent.await(
+                                                () -> loadNode().getStatus()
+                                                                == NodeStatus.READY,
+
+                                                Duration.ofSeconds(45));
+
+                                agent.requireRunning();
+
+                                // ----------------------------------------
+                                // 9. Verify persistent Agent identity.
+                                // ----------------------------------------
+
+                                assertEquals(
+                                                originalNodeId,
+                                                findRegisteredNodeId()
+                                                                .orElseThrow());
+
+                                assertEquals(
+                                                originalEpoch,
+                                                loadNode().getRegistrationEpoch());
+
+                                assertEquals(
+                                                originalTokenCount,
+                                                countEnrollmentTokens());
+
+                                byte[] restartedIdentity =
+                                                Files.readAllBytes(
+                                                                agent.agentHome()
+                                                                                .resolve("identity.json"));
+
+                                assertTrue(
+                                                java.util.Arrays.equals(
+                                                                originalIdentity,
+                                                                restartedIdentity),
+
+                                                "Persisted Agent identity unexpectedly changed");
+
+                                // ----------------------------------------
+                                // 10. Verify that normal command execution
+                                //     resumes after communication recovery.
+                                // ----------------------------------------
+
+                                UUID subsequentCommandId =
+                                                createNoOpCommand(
+                                                                "command-after-acknowledgement-loss");
+
+                                assertSuccessfulCommand(
+                                                subsequentCommandId);
+
+                                awaitAgentAcknowledgement(
+                                                subsequentCommandId);
+
+                                // ----------------------------------------
+                                // 11. Observe the original command beyond
+                                //     its execution lease deadline.
+                                //
+                                // The recovery scheduler must not retry
+                                // an already completed command.
+                                // ----------------------------------------
+
+                                Instant observationDeadline =
+                                                originalLeaseDeadline
+                                                                .plusSeconds(3);
+
+                                long observationStarted =
+                                                System.nanoTime();
+
+                                long observationTimeout =
+                                                Duration.ofSeconds(45)
+                                                                .toNanos();
+
+                                while (clock.instant()
+                                                .isBefore(observationDeadline)) {
+
+                                        assertTrue(
+                                                        System.nanoTime()
+                                                                        - observationStarted
+                                                                        < observationTimeout,
+
+                                                        "Lease observation exceeded its deadline");
+
+                                        agent.requireRunning();
+
+                                        var observedCommand =
+                                                        loadCommand(commandId);
+
+                                        assertEquals(
+                                                        CommandStatus.SUCCEEDED,
+                                                        observedCommand.getStatus());
+
+                                        assertEquals(
+                                                        committedCommandVersion,
+                                                        observedCommand.getVersion());
+
+                                        assertEquals(
+                                                        1L,
+                                                        countAttempts(commandId));
+
+                                        Thread.sleep(250);
+                                }
+
+                                // ----------------------------------------
+                                // 12. Verify that the original command
+                                //     and attempt remain unchanged.
+                                // ----------------------------------------
+
+                                var preservedCommand =
+                                                loadCommand(commandId);
+
+                                var preservedAttempts =
+                                                loadAttempts(commandId);
+
+                                assertEquals(
+                                                CommandStatus.SUCCEEDED,
+                                                preservedCommand.getStatus());
+
+                                assertEquals(
+                                                1,
+                                                preservedCommand.getAttemptCount());
+
+                                assertEquals(
+                                                committedCommandVersion,
+                                                preservedCommand.getVersion());
+
+                                assertEquals(
+                                                committedCommand.getCompletedAt(),
+                                                preservedCommand.getCompletedAt());
+
+                                assertEquals(
+                                                1,
+                                                preservedAttempts.size());
+
+                                var preservedAttempt =
+                                                preservedAttempts.getFirst();
+
+                                assertEquals(
+                                                committedAttemptId,
+                                                preservedAttempt.getId());
+
+                                assertEquals(
+                                                CommandAttemptStatus.SUCCEEDED,
+                                                preservedAttempt.getStatus());
+
+                                assertEquals(
+                                                committedAttemptVersion,
+                                                preservedAttempt.getVersion());
+
+                                assertEquals(
+                                                committedAttempt.getFinishedAt(),
+                                                preservedAttempt.getFinishedAt());
+
+                                assertEquals(
+                                                committedAttempt.getResult(),
+                                                preservedAttempt.getResult());
+
+                                assertFalse(
+                                                clock.instant()
+                                                                .isBefore(observationDeadline),
+
+                                                "Original lease observation was not completed");
+
+                                // ----------------------------------------
+                                // 13. Verify continued heartbeat activity.
+                                // ----------------------------------------
+
+                                long sequenceAfterRecovery =
+                                                readHeartbeatSequence();
+
+                                awaitHeartbeatProgress(
+                                                sequenceAfterRecovery);
+
+                                agent.requireRunning();
+
+                                // ----------------------------------------
+                                // 14. Verify durable completion after
+                                //     graceful Agent shutdown.
+                                // ----------------------------------------
+
+                                stopAgentGracefully();
+
+                                assertFalse(agent.isAlive());
+
+                                assertEquals(
+                                                CommandStatus.SUCCEEDED,
+                                                loadCommand(commandId).getStatus());
+
+                                assertEquals(
+                                                1L,
+                                                countAttempts(commandId));
+
+                                assertEquals(
+                                                committedCommandVersion,
+                                                loadCommand(commandId).getVersion());
+
+                                assertEquals(
+                                                CommandStatus.SUCCEEDED,
+                                                loadCommand(subsequentCommandId)
+                                                                .getStatus());
+
+                                assertEquals(
+                                                1L,
+                                                countAttempts(subsequentCommandId));
+
+                        } finally {
+
+                                // Stop the Agent before closing its
+                                // communication proxy.
+
+                                closeAgent();
+                        }
+                }
         }
 }

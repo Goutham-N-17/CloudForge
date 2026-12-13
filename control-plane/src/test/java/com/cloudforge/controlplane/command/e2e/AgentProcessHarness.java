@@ -29,550 +29,683 @@ import java.util.function.BooleanSupplier;
  * to prevent subprocess output-pipe deadlocks.
  */
 final class AgentProcessHarness
-        implements AutoCloseable {
+                implements AutoCloseable {
 
-    // ========================================================
-    // A. Runtime configuration
-    // ========================================================
+        // ========================================================
+        // A. Runtime configuration
+        // ========================================================
 
-    private static final Duration STARTUP_TIMEOUT = Duration.ofSeconds(45);
+        private static final Duration STARTUP_TIMEOUT = Duration.ofSeconds(45);
 
-    private static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(25);
+        private static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(25);
 
-    private static final Duration FORCE_STOP_TIMEOUT = Duration.ofSeconds(10);
+        private static final Duration FORCE_STOP_TIMEOUT = Duration.ofSeconds(10);
 
-    private static final Duration POLL_INTERVAL = Duration.ofMillis(100);
+        private static final Duration POLL_INTERVAL = Duration.ofMillis(100);
 
-    // ========================================================
-    // B. Isolated process state
-    // ========================================================
+        // ========================================================
+        // B. Isolated process state
+        // ========================================================
 
-    private final Path agentJar;
+        private final Path agentJar;
 
-    private final Path workspace;
+        private final Path workspace;
 
-    private final Path agentHome;
+        private final Path agentHome;
 
-    private final Path outputFile;
+        private final Path outputFile;
 
-    private final URI controlPlaneUrl;
+        private final URI controlPlaneUrl;
 
-    private final String nodeName;
+        private final String nodeName;
 
-    private Process process;
+        private Process process;
 
-    private boolean started;
+        private boolean started;
 
-    // ========================================================
-    // C. Constructor
-    // ========================================================
+        private boolean restartCreated;
+        // ========================================================
+        // C. Constructor
+        // ========================================================
 
-    AgentProcessHarness(
+        AgentProcessHarness(
 
-            Path agentJar,
+                        Path agentJar,
 
-            Path temporaryDirectory,
+                        Path temporaryDirectory,
 
-            URI controlPlaneUrl,
+                        URI controlPlaneUrl,
 
-            String nodeName
+                        String nodeName
 
-    ) throws IOException {
+        ) throws IOException {
 
-        this.agentJar = Objects.requireNonNull(agentJar)
-                .toAbsolutePath()
-                .normalize();
+                this.agentJar = Objects.requireNonNull(agentJar)
+                                .toAbsolutePath()
+                                .normalize();
 
-        if (!Files.isRegularFile(this.agentJar)
-                || !Files.isReadable(this.agentJar)) {
+                if (!Files.isRegularFile(this.agentJar)
+                                || !Files.isReadable(this.agentJar)) {
 
-            throw new IOException(
-                    "Node Agent executable JAR is unavailable");
+                        throw new IOException(
+                                        "Node Agent executable JAR is unavailable");
+                }
+
+                this.controlPlaneUrl = Objects.requireNonNull(controlPlaneUrl);
+
+                this.nodeName = Objects.requireNonNull(nodeName);
+
+                if (nodeName.isBlank()) {
+
+                        throw new IllegalArgumentException(
+                                        "Test node name is required");
+                }
+
+                Path testRoot = Objects.requireNonNull(temporaryDirectory)
+                                .toAbsolutePath()
+                                .normalize();
+
+                // Create a unique private child directory.
+                //
+                // Never accept an existing Agent home as the
+                // directory that the subprocess directly uses.
+
+                this.workspace = Files.createTempDirectory(
+
+                                testRoot,
+
+                                "cloudforge-e2e-",
+
+                                PosixFilePermissions.asFileAttribute(
+                                                PosixFilePermissions.fromString(
+                                                                "rwx------")));
+
+                this.agentHome = workspace.resolve("agent");
+
+                this.outputFile = workspace.resolve("agent-output.log");
+
+                Files.createFile(
+
+                                outputFile,
+
+                                PosixFilePermissions.asFileAttribute(
+                                                PosixFilePermissions.fromString(
+                                                                "rw-------")));
         }
 
-        this.controlPlaneUrl = Objects.requireNonNull(controlPlaneUrl);
+        /**
+         * Creates a new process harness using the persisted
+         * state of a previously terminated test Agent.
+         */
+        private AgentProcessHarness(
+                        AgentProcessHarness previous) throws IOException {
 
-        this.nodeName = Objects.requireNonNull(nodeName);
+                this.agentJar = previous.agentJar;
 
-        if (nodeName.isBlank()) {
+                this.controlPlaneUrl = previous.controlPlaneUrl;
 
-            throw new IllegalArgumentException(
-                    "Test node name is required");
+                this.nodeName = previous.nodeName;
+
+                this.agentHome = previous.agentHome;
+
+                this.workspace = Files.createTempDirectory(
+
+                                previous.workspace.getParent(),
+
+                                "cloudforge-e2e-restart-",
+
+                                PosixFilePermissions.asFileAttribute(
+                                                PosixFilePermissions.fromString(
+                                                                "rwx------")));
+
+                this.outputFile = workspace.resolve(
+                                "agent-output.log");
+
+                Files.createFile(
+
+                                outputFile,
+
+                                PosixFilePermissions.asFileAttribute(
+                                                PosixFilePermissions.fromString(
+                                                                "rw-------")));
         }
 
-        Path testRoot = Objects.requireNonNull(temporaryDirectory)
-                .toAbsolutePath()
-                .normalize();
+        /**
+         * Creates one replacement harness after the current
+         * Agent process has terminated.
+         *
+         * The replacement uses the same persistent Agent home
+         * without copying or resetting its state.
+         */
+        synchronized AgentProcessHarness forRestart()
+                        throws IOException {
 
-        // Create a unique private child directory.
-        //
-        // Never accept an existing Agent home as the
-        // directory that the subprocess directly uses.
+                if (!started || process == null) {
 
-        this.workspace = Files.createTempDirectory(
+                        throw new IllegalStateException(
+                                        "Original Agent has not been started");
+                }
 
-                testRoot,
+                if (process.isAlive()) {
 
-                "cloudforge-e2e-",
+                        throw new IllegalStateException(
+                                        "Original Agent must terminate before restart");
+                }
 
-                PosixFilePermissions.asFileAttribute(
-                        PosixFilePermissions.fromString(
-                                "rwx------")));
+                if (restartCreated) {
 
-        this.agentHome = workspace.resolve("agent");
+                        throw new IllegalStateException(
+                                        "Replacement harness has already been created");
+                }
 
-        this.outputFile = workspace.resolve("agent-output.log");
+                if (!Files.isDirectory(
+                                agentHome,
+                                java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
 
-        Files.createFile(
+                        throw new IOException(
+                                        "Persisted Agent home is unavailable");
+                }
 
-                outputFile,
+                for (String filename : List.of(
+                                "identity.json",
+                                "heartbeat-sequence.json")) {
 
-                PosixFilePermissions.asFileAttribute(
-                        PosixFilePermissions.fromString(
-                                "rw-------")));
-    }
+                        if (!Files.isRegularFile(
+                                        agentHome.resolve(filename),
+                                        java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
 
-    // ========================================================
-    // D. Executable JAR resolution
-    // ========================================================
+                                throw new IOException(
+                                                "Required persisted Agent state is unavailable");
+                        }
+                }
 
-    static Path resolveAgentJar() {
+                AgentProcessHarness replacement = new AgentProcessHarness(this);
 
-        String configuredJar = System.getProperty(
-                "cloudforge.e2e.agent.jar");
+                restartCreated = true;
 
-        if (configuredJar == null
-                || configuredJar.isBlank()) {
+                return replacement;
+        }
+        // ========================================================
+        // D. Executable JAR resolution
+        // ========================================================
 
-            throw new IllegalStateException(
+        static Path resolveAgentJar() {
 
-                    "Set cloudforge.e2e.agent.jar "
+                String configuredJar = System.getProperty(
+                                "cloudforge.e2e.agent.jar");
 
-                            + "to the freshly built Node Agent JAR");
+                if (configuredJar == null
+                                || configuredJar.isBlank()) {
+
+                        throw new IllegalStateException(
+
+                                        "Set cloudforge.e2e.agent.jar "
+
+                                                        + "to the freshly built Node Agent JAR");
+                }
+
+                return Path.of(configuredJar)
+                                .toAbsolutePath()
+                                .normalize();
         }
 
-        return Path.of(configuredJar)
-                .toAbsolutePath()
-                .normalize();
-    }
+        // ========================================================
+        // E. Start isolated Agent
+        // ========================================================
 
-    // ========================================================
-    // E. Start isolated Agent
-    // ========================================================
+        synchronized void start(
+                        String enrollmentToken) throws IOException {
 
-    synchronized void start(
-            String enrollmentToken) throws IOException {
+                if (started) {
 
-        if (started) {
+                        throw new IllegalStateException(
+                                        "Agent process harness is single-use");
+                }
 
-            throw new IllegalStateException(
-                    "Agent process harness is single-use");
+                Path javaExecutable = Path.of(
+
+                                System.getProperty("java.home"),
+
+                                "bin",
+
+                                "java");
+
+                List<String> command = new ArrayList<>();
+
+                command.add(
+                                javaExecutable.toString());
+
+                command.add("-jar");
+
+                command.add(
+                                agentJar.toString());
+
+                ProcessBuilder builder = new ProcessBuilder(command);
+
+                builder.directory(
+                                workspace.toFile());
+
+                var environment = builder.environment();
+
+                // Remove inherited CloudForge settings.
+                //
+                // Prevent accidental reuse of development
+                // credentials, enrollment tokens or Agent home.
+
+                environment.keySet().removeIf(
+
+                                key -> key.startsWith("CLOUDFORGE_"));
+
+                environment.remove("JAVA_TOOL_OPTIONS");
+
+                environment.remove("JDK_JAVA_OPTIONS");
+
+                environment.remove("_JAVA_OPTIONS");
+
+                environment.put(
+
+                                "CLOUDFORGE_CONTROL_PLANE_URL",
+
+                                controlPlaneUrl.toString());
+
+                environment.put(
+
+                                "CLOUDFORGE_AGENT_HOME",
+
+                                agentHome.toString());
+
+                environment.put(
+
+                                "CLOUDFORGE_NODE_NAME",
+
+                                nodeName);
+
+                if (enrollmentToken != null) {
+
+                        if (enrollmentToken.isBlank()) {
+
+                                throw new IllegalArgumentException(
+                                                "Enrollment token must not be blank");
+                        }
+
+                        environment.put(
+
+                                        "CLOUDFORGE_ENROLLMENT_TOKEN",
+
+                                        enrollmentToken);
+                }
+
+                builder.redirectErrorStream(true);
+
+                builder.redirectOutput(
+                                outputFile.toFile());
+
+                process = builder.start();
+
+                started = true;
+
+                // The test Agent does not require interactive
+                // standard input.
+
+                process.getOutputStream().close();
         }
 
-        Path javaExecutable = Path.of(
+        // ========================================================
+        // F. Await runtime events
+        // ========================================================
 
-                System.getProperty("java.home"),
+        void await(
+                        BooleanSupplier condition) throws InterruptedException {
 
-                "bin",
-
-                "java");
-
-        List<String> command = new ArrayList<>();
-
-        command.add(
-                javaExecutable.toString());
-
-        command.add("-jar");
-
-        command.add(
-                agentJar.toString());
-
-        ProcessBuilder builder = new ProcessBuilder(command);
-
-        builder.directory(
-                workspace.toFile());
-
-        var environment = builder.environment();
-
-        // Remove inherited CloudForge settings.
-        //
-        // Prevent accidental reuse of development
-        // credentials, enrollment tokens or Agent home.
-
-        environment.keySet().removeIf(
-
-                key -> key.startsWith("CLOUDFORGE_"));
-
-        environment.remove("JAVA_TOOL_OPTIONS");
-
-        environment.remove("JDK_JAVA_OPTIONS");
-
-        environment.remove("_JAVA_OPTIONS");
-
-        environment.put(
-
-                "CLOUDFORGE_CONTROL_PLANE_URL",
-
-                controlPlaneUrl.toString());
-
-        environment.put(
-
-                "CLOUDFORGE_AGENT_HOME",
-
-                agentHome.toString());
-
-        environment.put(
-
-                "CLOUDFORGE_NODE_NAME",
-
-                nodeName);
-
-        if (enrollmentToken != null) {
-
-            if (enrollmentToken.isBlank()) {
-
-                throw new IllegalArgumentException(
-                        "Enrollment token must not be blank");
-            }
-
-            environment.put(
-
-                    "CLOUDFORGE_ENROLLMENT_TOKEN",
-
-                    enrollmentToken);
+                await(
+                                condition,
+                                STARTUP_TIMEOUT);
         }
 
-        builder.redirectErrorStream(true);
+        void await(
 
-        builder.redirectOutput(
-                outputFile.toFile());
+                        BooleanSupplier condition,
 
-        process = builder.start();
+                        Duration timeout
 
-        started = true;
+        ) throws InterruptedException {
 
-        // The test Agent does not require interactive
-        // standard input.
+                Objects.requireNonNull(condition);
 
-        process.getOutputStream().close();
-    }
+                Objects.requireNonNull(timeout);
 
-    // ========================================================
-    // F. Await runtime events
-    // ========================================================
+                if (timeout.isNegative()
+                                || timeout.isZero()) {
 
-    void await(
-            BooleanSupplier condition) throws InterruptedException {
+                        throw new IllegalArgumentException(
+                                        "Test timeout must be positive");
+                }
 
-        await(
-                condition,
-                STARTUP_TIMEOUT);
-    }
+                long startedAt = System.nanoTime();
 
-    void await(
+                long timeoutNanos = timeout.toNanos();
 
-            BooleanSupplier condition,
+                while (true) {
 
-            Duration timeout
+                        requireRunning();
 
-    ) throws InterruptedException {
+                        if (condition.getAsBoolean()) {
 
-        Objects.requireNonNull(condition);
+                                return;
+                        }
 
-        Objects.requireNonNull(timeout);
+                        long elapsed = System.nanoTime() - startedAt;
 
-        if (timeout.isNegative()
-                || timeout.isZero()) {
+                        if (elapsed >= timeoutNanos) {
 
-            throw new IllegalArgumentException(
-                    "Test timeout must be positive");
+                                throw new AssertionError(
+
+                                                "Timed out waiting for Agent runtime event");
+                        }
+
+                        Thread.sleep(POLL_INTERVAL);
+                }
         }
 
-        long startedAt = System.nanoTime();
+        // ========================================================
+        // G. Process state inspection
+        // ========================================================
 
-        long timeoutNanos = timeout.toNanos();
+        synchronized boolean isAlive() {
 
-        while (true) {
-
-            requireRunning();
-
-            if (condition.getAsBoolean()) {
-
-                return;
-            }
-
-            long elapsed = System.nanoTime() - startedAt;
-
-            if (elapsed >= timeoutNanos) {
-
-                throw new AssertionError(
-
-                        "Timed out waiting for Agent runtime event");
-            }
-
-            Thread.sleep(POLL_INTERVAL);
-        }
-    }
-
-    // ========================================================
-    // G. Process state inspection
-    // ========================================================
-
-    synchronized boolean isAlive() {
-
-        return process != null
-                && process.isAlive();
-    }
-
-    synchronized long pid() {
-
-        if (process == null) {
-
-            throw new IllegalStateException(
-                    "Agent process has not been started");
+                return process != null
+                                && process.isAlive();
         }
 
-        return process.pid();
-    }
+        synchronized long pid() {
 
-    synchronized void requireRunning() {
+                if (process == null) {
 
-        if (process == null) {
+                        throw new IllegalStateException(
+                                        "Agent process has not been started");
+                }
 
-            throw new IllegalStateException(
-                    "Agent process has not been started");
+                return process.pid();
         }
 
-        if (!process.isAlive()) {
+        synchronized void requireRunning() {
 
-            throw new AssertionError(
+                if (process == null) {
 
-                    "Agent terminated unexpectedly"
+                        throw new IllegalStateException(
+                                        "Agent process has not been started");
+                }
 
-                            + "; exitCode="
+                if (!process.isAlive()) {
 
-                            + process.exitValue());
-        }
-    }
+                        throw new AssertionError(
 
-    // ========================================================
-    // H. Output and fixture locations
-    // ========================================================
+                                        "Agent terminated unexpectedly"
 
-    Path agentHome() {
+                                                        + "; exitCode="
 
-        return agentHome;
-    }
-
-    Path workspace() {
-
-        return workspace;
-    }
-
-    Path outputFile() {
-
-        return outputFile;
-    }
-
-    String readOutput()
-            throws IOException {
-
-        return Files.readString(
-
-                outputFile,
-
-                StandardCharsets.UTF_8);
-    }
-
-    boolean outputContains(
-            String expectedMessage) throws IOException {
-
-        Objects.requireNonNull(expectedMessage);
-
-        return readOutput()
-                .contains(expectedMessage);
-    }
-
-    // ========================================================
-    // I. Cooperative shutdown
-    // ========================================================
-
-    synchronized void stopGracefully()
-            throws InterruptedException {
-
-        if (process == null
-                || !process.isAlive()) {
-
-            return;
+                                                        + process.exitValue());
+                }
         }
 
-        // Linux Process.destroy() requests normal
-        // process termination through SIGTERM.
+        // ========================================================
+        // H. Output and fixture locations
+        // ========================================================
 
-        process.destroy();
+        Path agentHome() {
 
-        if (!process.waitFor(
-
-                SHUTDOWN_TIMEOUT.toMillis(),
-
-                TimeUnit.MILLISECONDS
-
-        )) {
-
-            throw new AssertionError(
-
-                    "Agent did not terminate within "
-
-                            + "the graceful shutdown deadline");
-        }
-    }
-
-    // ========================================================
-    // J. Guaranteed cleanup attempt
-    // ========================================================
-
-    @Override
-    public synchronized void close()
-            throws InterruptedException {
-
-        if (process == null
-                || !process.isAlive()) {
-
-            return;
+                return agentHome;
         }
 
-        boolean interrupted = false;
+        Path workspace() {
 
-        try {
+                return workspace;
+        }
 
-            process.destroy();
+        Path outputFile() {
 
-            try {
+                return outputFile;
+        }
 
-                process.waitFor(
+        String readOutput()
+                        throws IOException {
 
-                        SHUTDOWN_TIMEOUT.toMillis(),
+                return Files.readString(
 
-                        TimeUnit.MILLISECONDS);
+                                outputFile,
 
-            } catch (InterruptedException exception) {
+                                StandardCharsets.UTF_8);
+        }
 
-                interrupted = true;
-            }
+        boolean outputContains(
+                        String expectedMessage) throws IOException {
 
-        } finally {
+                Objects.requireNonNull(expectedMessage);
 
-            if (process.isAlive()) {
+                return readOutput()
+                                .contains(expectedMessage);
+        }
+
+        // ========================================================
+        // I. Cooperative shutdown
+        // ========================================================
+
+        /**
+         * Simulates unexpected Agent process termination.
+         *
+         * Unlike graceful shutdown, this operation does not
+         * request cooperative JVM termination.
+         *
+         * This method is intended exclusively for isolated
+         * end-to-end recovery tests.
+         */
+        synchronized int terminateForcibly()
+                        throws InterruptedException {
+
+                if (process == null) {
+
+                        throw new IllegalStateException(
+                                        "Agent process has not been started");
+                }
+
+                if (!process.isAlive()) {
+
+                        throw new IllegalStateException(
+                                        "Agent process is not running");
+                }
 
                 process.destroyForcibly();
 
-                long cleanupStarted = System.nanoTime();
+                boolean terminated = process.waitFor(
+                                15,
+                                TimeUnit.SECONDS);
 
-                while (process.isAlive()) {
+                if (!terminated || process.isAlive()) {
 
-                    long elapsed =
-
-                            System.nanoTime()
-                                    - cleanupStarted;
-
-                    long remaining =
-
-                            FORCE_STOP_TIMEOUT.toNanos()
-                                    - elapsed;
-
-                    if (remaining <= 0) {
-
-                        break;
-                    }
-
-                    try {
-
-                        process.waitFor(
-
-                                remaining,
-
-                                TimeUnit.NANOSECONDS);
-
-                    } catch (InterruptedException exception) {
-
-                        interrupted = true;
-                    }
+                        throw new AssertionError(
+                                        "Agent did not terminate within "
+                                                        + "the forced termination deadline");
                 }
-            }
 
-            if (interrupted) {
-
-                Thread.currentThread().interrupt();
-            }
+                return process.exitValue();
         }
 
-        if (process.isAlive()) {
+        synchronized void stopGracefully()
+                        throws InterruptedException {
 
-            throw new AssertionError(
-                    "Failed to terminate isolated Agent process");
+                if (process == null
+                                || !process.isAlive()) {
+
+                        return;
+                }
+
+                // Linux Process.destroy() requests normal
+                // process termination through SIGTERM.
+
+                process.destroy();
+
+                if (!process.waitFor(
+
+                                SHUTDOWN_TIMEOUT.toMillis(),
+
+                                TimeUnit.MILLISECONDS
+
+                )) {
+
+                        throw new AssertionError(
+
+                                        "Agent did not terminate within "
+
+                                                        + "the graceful shutdown deadline");
+                }
         }
 
-        if (interrupted) {
+        // ========================================================
+        // J. Guaranteed cleanup attempt
+        // ========================================================
 
-            throw new InterruptedException(
-                    "Interrupted during Agent process cleanup");
+        @Override
+        public synchronized void close()
+                        throws InterruptedException {
+
+                if (process == null
+                                || !process.isAlive()) {
+
+                        return;
+                }
+
+                boolean interrupted = false;
+
+                try {
+
+                        process.destroy();
+
+                        try {
+
+                                process.waitFor(
+
+                                                SHUTDOWN_TIMEOUT.toMillis(),
+
+                                                TimeUnit.MILLISECONDS);
+
+                        } catch (InterruptedException exception) {
+
+                                interrupted = true;
+                        }
+
+                } finally {
+
+                        if (process.isAlive()) {
+
+                                process.destroyForcibly();
+
+                                long cleanupStarted = System.nanoTime();
+
+                                while (process.isAlive()) {
+
+                                        long elapsed =
+
+                                                        System.nanoTime()
+                                                                        - cleanupStarted;
+
+                                        long remaining =
+
+                                                        FORCE_STOP_TIMEOUT.toNanos()
+                                                                        - elapsed;
+
+                                        if (remaining <= 0) {
+
+                                                break;
+                                        }
+
+                                        try {
+
+                                                process.waitFor(
+
+                                                                remaining,
+
+                                                                TimeUnit.NANOSECONDS);
+
+                                        } catch (InterruptedException exception) {
+
+                                                interrupted = true;
+                                        }
+                                }
+                        }
+
+                        if (interrupted) {
+
+                                Thread.currentThread().interrupt();
+                        }
+                }
+
+                if (process.isAlive()) {
+
+                        throw new AssertionError(
+                                        "Failed to terminate isolated Agent process");
+                }
+
+                if (interrupted) {
+
+                        throw new InterruptedException(
+                                        "Interrupted during Agent process cleanup");
+                }
         }
-    }
 
-    // ========================================================
-    // K. Expected process termination
-    // ========================================================
+        // ========================================================
+        // K. Expected process termination
+        // ========================================================
 
-    int awaitExit(Duration timeout)
-            throws InterruptedException {
+        int awaitExit(Duration timeout)
+                        throws InterruptedException {
 
-        Objects.requireNonNull(timeout);
+                Objects.requireNonNull(timeout);
 
-        if (timeout.isNegative() || timeout.isZero()) {
+                if (timeout.isNegative() || timeout.isZero()) {
 
-            throw new IllegalArgumentException(
-                    "Exit timeout must be positive");
+                        throw new IllegalArgumentException(
+                                        "Exit timeout must be positive");
+                }
+
+                Process currentProcess;
+
+                synchronized (this) {
+
+                        if (process == null) {
+
+                                throw new IllegalStateException(
+                                                "Agent process has not been started");
+                        }
+
+                        currentProcess = process;
+                }
+
+                if (!currentProcess.waitFor(
+                                timeout.toNanos(),
+                                TimeUnit.NANOSECONDS)) {
+
+                        throw new AssertionError(
+                                        "Agent did not terminate within the expected deadline");
+                }
+
+                return currentProcess.exitValue();
         }
 
-        Process currentProcess;
+        synchronized int exitCode() {
 
-        synchronized (this) {
+                if (process == null) {
 
-            if (process == null) {
+                        throw new IllegalStateException(
+                                        "Agent process has not been started");
+                }
 
-                throw new IllegalStateException(
-                        "Agent process has not been started");
-            }
+                if (process.isAlive()) {
 
-            currentProcess = process;
+                        throw new IllegalStateException(
+                                        "Agent process is still running");
+                }
+
+                return process.exitValue();
         }
-
-        if (!currentProcess.waitFor(
-                timeout.toNanos(),
-                TimeUnit.NANOSECONDS)) {
-
-            throw new AssertionError(
-                    "Agent did not terminate within the expected deadline");
-        }
-
-        return currentProcess.exitValue();
-    }
-
-    synchronized int exitCode() {
-
-        if (process == null) {
-
-            throw new IllegalStateException(
-                    "Agent process has not been started");
-        }
-
-        if (process.isAlive()) {
-
-            throw new IllegalStateException(
-                    "Agent process is still running");
-        }
-
-        return process.exitValue();
-    }
 
 }

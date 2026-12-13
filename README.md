@@ -1229,7 +1229,10 @@ The consolidated local regression completed on 2026-12-12 with zero failures, er
 - Command execution is sequential within each agent.
 - Automatic retry scheduling and expired lease recovery are implemented for retry-safe NO_OP commands.
 - Unsafe execution outcomes require reconciliation.
-- Agent restart and crash reconciliation remain pending.
+- At the D2.09 checkpoint, Agent restart and crash recovery
+  verification remained pending. D2.11 subsequently verified
+  persisted-identity restart and command recovery for NO_OP.
+  External workload reconciliation remains future work.
 - Distributed exactly-once execution is not guaranteed.
 - End-to-end verification currently requires Linux or WSL.
 
@@ -1277,3 +1280,101 @@ subsequently passed without production changes.
 All 17 real distributed end-to-end acceptance tests passed.
 
 Complete GitHub-hosted CI verification is required before merging.
+
+
+## Agent Disconnection, Restart and Recovery (D2.11)
+
+D2.11 verifies the existing distributed command execution
+and autonomous lease recovery architecture under controlled
+Agent process failures and communication interruptions.
+
+### Verified recovery capabilities
+
+- Unexpected termination of an independent Node Agent process.
+- Durable command creation while the Agent is disconnected.
+- Restart using the original persisted Agent directory.
+- Preservation of node identity and registration epoch.
+- Restart without consuming another enrollment token.
+- Heartbeat sequence continuity across process restarts.
+- Recovery of an outstanding execution attempt after lease expiration.
+- Bounded retry scheduling for retry-safe commands.
+- Preservation of completed commands after acknowledgement loss.
+- Natural Agent termination following uncertain result submission.
+- Successful command processing after Agent restart.
+
+### Recovery behavior
+
+| Failure scenario | Recovery behavior |
+|---|---|
+| Agent terminates before claiming a pending command | Preserve the pending command until an eligible Agent claims it |
+| Agent terminates before result persistence | Recover the expired attempt and retry when permitted |
+| Control Plane commits a result but its acknowledgement is lost | Preserve the committed result without execution retry |
+| Agent restarts | Reuse persisted identity and continue heartbeat processing |
+
+Recovery remains subject to command expiration, scheduling
+eligibility, retry safety and the configured attempt budget.
+
+### End-to-end verification
+
+The Linux end-to-end suite launches the packaged Node Agent
+as an independent Java process and communicates with the
+actual Control Plane HTTP server backed by PostgreSQL.
+
+A test-only loopback HTTP proxy provides deterministic
+communication failure injection without modifying production
+execution code.
+
+Run the official acceptance script after packaging the
+current Node Agent executable and configuring the isolated
+test database:
+
+```bash
+export POSTGRES_DB=cloudforge_test
+
+bash scripts/verify-command-e2e.sh
+```
+
+The remaining PostgreSQL connection settings must match the
+local test environment.
+
+### D2.11 local verification
+
+| Complete Linux regression | 9038/9038 |
+| Test suites | 227 |
+| Regression failures | 0 |
+| Regression errors | 0 |
+| Regression skipped tests | 0 |
+| Stale test reports | 0 |
+
+| Verification | Result |
+|---|---:|
+| Real distributed E2E tests | 20/20 |
+| Independent fault proxy tests | 7/7 |
+| Outstanding-command recovery stability runs | 4/4 |
+| Acknowledgement-loss stability runs | 4/4 |
+| E2E failures | 0 |
+| E2E errors | 0 |
+| E2E skipped tests | 0 |
+
+The official E2E acceptance script passed all acceptance
+gates on 2026-12-13.
+
+The complete Linux regression passed all 9038 automated
+tests across 227 test suites with zero failures, errors
+or skipped tests.
+
+All 227 Surefire XML reports were verified as fresh.
+
+Remote GitHub Actions CI verification remains required
+before feature delivery.
+
+### Current recovery limitations
+
+- NO_OP is currently the only supported retry-safe command type.
+- Exactly-once external execution is not guaranteed.
+- Unsafe or unknown execution outcomes require reconciliation.
+- Automatic Agent process restart is not implemented.
+- Full Control Plane outage recovery has not been independently
+  verified through system-level fault injection.
+- Distributed scheduler leader election and production-scale
+  high availability remain future work.
