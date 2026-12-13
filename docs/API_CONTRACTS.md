@@ -1440,3 +1440,70 @@ Retry exhaustion does not establish that external execution
 never occurred.
 
 CloudForge does not guarantee exactly-once external side effects.
+
+
+## D2.11 - Communication Failure and Restart Semantics
+
+### HTTP contract compatibility
+
+D2.11 introduces no new production HTTP endpoints, request DTOs,
+response DTOs or error codes.
+
+The existing registration, heartbeat, command claim and command
+result contracts remain unchanged.
+
+### Uncertain allocation
+
+A command claim transport failure does not establish whether
+the allocation transaction committed.
+
+The Agent must not execute an assignment that it has not
+successfully received and validated.
+
+Uncertain allocation failures are not automatically retried by
+the Agent command processing loop.
+
+Any durable abandoned allocation remains subject to the existing
+Control Plane lease recovery policy.
+
+### Uncertain result submission
+
+A result submission transport failure does not establish whether
+the result transaction committed.
+
+Two distinct durable outcomes are possible:
+
+| Durable outcome | Recovery semantics |
+|---|---|
+| Result was not committed | Outstanding attempt remains subject to lease recovery |
+| Result was committed | Terminal command and attempt state remain authoritative |
+
+An uncertain result submission failure is propagated through
+the Agent runtime rather than triggering a blind execution or
+result submission retry.
+
+### Restart semantics
+
+An Agent with a valid persisted identity can restart without
+submitting another enrollment token.
+
+Authenticated heartbeat processing resumes using persisted
+heartbeat sequence state.
+
+Normal command claiming remains subject to current Control Plane
+authentication, lifecycle and scheduling eligibility checks.
+
+### Verification
+
+D2.11 verifies result-request loss and successful result
+acknowledgement loss using real distributed execution tests.
+
+A committed successful result remains unchanged after Agent
+restart and after the original execution lease deadline.
+
+The HTTP failure classification and command processing behavior
+for uncertain allocation are covered by existing client and
+runtime tests.
+
+A separately fault-injected full-system claim acknowledgement
+loss scenario remains future verification work.

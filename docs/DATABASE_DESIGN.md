@@ -786,3 +786,80 @@ Six existing command creation and claiming test fixtures were
 corrected to use explicit Java-generated JDBC timestamps.
 
 Production timestamp validation remains unchanged.
+
+
+## D2.11 - Durable Agent Recovery Verification
+
+### Schema compatibility
+
+D2.11 does not introduce a database migration.
+
+The existing logical command, execution attempt, node and
+credential persistence model remains unchanged.
+
+### Pending command preservation
+
+A command created while its Agent is disconnected remains
+durable in PostgreSQL.
+
+An unclaimed command does not consume an execution attempt.
+
+Pending commands remain subject to their configured validity
+deadline and normal allocation eligibility.
+
+### Abandoned execution attempt preservation
+
+An Agent process failure does not directly remove or overwrite
+an outstanding execution attempt.
+
+The existing recovery transaction determines the resulting
+command state after execution lease expiration.
+
+When retry is permitted:
+
+- The original attempt becomes LEASE_EXPIRED.
+- The logical command becomes PENDING.
+- The original attempt count remains preserved.
+- Retry availability respects the configured backoff.
+- A subsequent claim creates a distinct execution attempt.
+
+### Committed result preservation
+
+A lost HTTP acknowledgement does not reverse a successfully
+committed command result transaction.
+
+The completed command and its successful execution attempt
+remain durable.
+
+The acknowledgement-loss E2E test verifies preservation of:
+
+- Logical command identity.
+- Execution attempt identity.
+- Terminal command and attempt status.
+- Execution attempt count.
+- Completion timestamps.
+- Persisted result payload.
+- Command and attempt entity versions.
+
+These properties remain unchanged after Agent restart and
+observation beyond the original execution lease deadline.
+
+### Identity continuity
+
+Agent restart preserves the registered node identifier and
+registration epoch.
+
+The recovery tests verify that restart does not consume an
+additional enrollment token.
+
+### Verification boundaries
+
+All recovery observations are performed against the isolated
+cloudforge_test PostgreSQL database.
+
+The end-to-end fixtures use the existing production command
+creation, claiming, result reporting and recovery transactions.
+
+The recovery verification does not establish production-scale
+database throughput, disaster recovery or exactly-once external
+execution.

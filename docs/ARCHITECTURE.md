@@ -1854,3 +1854,150 @@ claiming after the retry becomes eligible.
 - Recovery pagination cursors are not durable.
 - Distributed scheduler leader election is not implemented.
 - Production-scale recovery throughput remains unverified.
+
+
+## D2.11 - Agent Disconnection and Recovery Architecture
+
+### Architectural scope
+
+D2.11 validates the interaction between existing Agent identity
+persistence, heartbeat processing, command execution, transactional
+result reporting and autonomous command recovery.
+
+No production runtime components or database schema changes are
+introduced by this verification milestone.
+
+### Recovery responsibilities
+
+| Component | Responsibility |
+|---|---|
+| Node Agent | Execute authorized commands and report results |
+| AgentRuntimeSupervisor | Coordinate runtime workers and terminate after unrecoverable worker failures |
+| Persistent Agent identity | Preserve node credentials across process restarts |
+| Heartbeat sequence store | Preserve heartbeat sequence continuity |
+| Control Plane | Own authoritative command and attempt lifecycle state |
+| Recovery scheduler | Discover and recover eligible expired execution leases |
+| PostgreSQL | Preserve durable command, attempt and node state |
+
+### Offline command recovery
+
+1. An enrolled Agent terminates unexpectedly.
+2. The Control Plane accepts an eligible command for the node.
+3. The command remains PENDING while no Agent claims it.
+4. No execution attempt is consumed during the unclaimed period.
+5. A replacement Agent process starts using the same persisted
+   Agent directory.
+6. Authenticated heartbeat processing resumes.
+7. Normal claim eligibility permits the pending command to be
+   allocated and executed.
+
+Previously committed commands remain unchanged.
+
+### Outstanding execution recovery
+
+An Agent may terminate after executing a command but before its
+result reaches the Control Plane.
+
+The durable execution attempt remains outstanding until its
+execution lease expires.
+
+The autonomous recovery scheduler:
+
+1. Discovers the expired execution lease.
+2. Acquires the required transactional locks.
+3. Revalidates execution ownership and lifecycle state.
+4. Marks the abandoned attempt as LEASE_EXPIRED.
+5. Evaluates command retry safety, attempt budget and expiration.
+6. Schedules a bounded retry when permitted.
+
+A restarted Agent may subsequently claim the logical command
+under a new execution attempt.
+
+The abandoned execution attempt remains part of the durable
+execution history.
+
+### Committed result acknowledgement loss
+
+A successful result transaction may commit before its HTTP
+response reaches the Agent.
+
+The Agent cannot infer the transaction outcome from a transport
+failure alone.
+
+The Agent does not blindly retry an uncertain result submission.
+The command polling worker propagates the failure and the runtime
+supervisor coordinates termination.
+
+The committed SUCCEEDED command and its successful attempt remain
+authoritative.
+
+The recovery scheduler must not reopen the completed command
+after the original execution lease deadline.
+
+A replacement Agent process can resume authenticated heartbeat
+processing and execute subsequent eligible commands.
+
+### Communication interruption policy
+
+Transient heartbeat communication failures use the existing
+bounded heartbeat retry policy.
+
+Uncertain command allocation and result submission failures are
+handled conservatively rather than automatically retried by the
+Agent command processing loop.
+
+The Control Plane remains responsible for authorized command
+recovery based on durable lifecycle state.
+
+### Deterministic end-to-end fault injection
+
+The verification infrastructure includes:
+
+- AgentProcessHarness.
+- CommandE2eTestSupport.
+- AgentFaultInjectionProxy.
+- AgentFaultInjectionProxyTest.
+- CommandExecutionE2eTest.
+
+AgentProcessHarness launches the packaged Node Agent executable,
+supports forced process termination and creates replacement
+process fixtures using the original persisted Agent directory.
+
+AgentFaultInjectionProxy operates exclusively within test
+infrastructure using an isolated loopback HTTP server.
+
+Two explicit fault modes are supported:
+
+- HOLD_BEFORE_FORWARDING.
+- HOLD_AFTER_UPSTREAM_SUCCESS.
+
+The first mode prevents the selected result request from reaching
+the Control Plane.
+
+The second mode forwards the result request and intercepts its
+successful upstream response before delivery to the Agent.
+
+The interception opportunity applies to the first matching result
+request. Subsequent requests are forwarded normally.
+
+CountDownLatch synchronization establishes deterministic fault
+injection boundaries without introducing production testing hooks.
+
+Database observations independently verify durable result state.
+
+### Verification boundaries
+
+The complete distributed E2E suite contains twenty scenarios.
+
+Seven independent proxy tests verify HTTP forwarding,
+interception, concurrent heartbeat traffic and cleanup.
+
+The real outstanding-command recovery and acknowledgement-loss
+scenarios each passed four consecutive targeted executions.
+
+The implemented tests demonstrate recovery for NO_OP under the
+specified failure conditions.
+
+They do not establish exactly-once execution, automatic process
+restart, arbitrary workload reconciliation or complete
+Control Plane outage recovery.

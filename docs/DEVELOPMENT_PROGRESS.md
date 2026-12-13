@@ -2798,3 +2798,222 @@ scheduler and test fixture architecture.
 - Merge D2.10 and synchronize the main branch.
 - D2.11: Agent disconnection, restart and recovery.
 - D2.12: Final Day 02 verification, documentation and handoff.
+
+
+## D2.11 - Agent Disconnection, Restart and Recovery
+
+**Implementation status:** Complete within the defined recovery
+verification scope.
+
+**Local verification status:** Targeted recovery scenarios,
+independent proxy tests and complete distributed E2E acceptance
+passed.
+
+**Complete regression status:** Passed.
+
+**Complete regression date:** 2026-12-13 UTC(2026-12-14 IST).
+
+**Remote CI and merge status:** Pending.
+
+**Verification date:** 2026-12-13.
+
+### Completed implementation
+
+- Existing command and heartbeat interruption coverage audit.
+- Independent Agent process forced termination support.
+- Same-directory persisted Agent restart support.
+- Separate output files for replacement Agent processes.
+- Durable pending command recovery after unexpected termination.
+- Test-only deterministic HTTP fault injection proxy.
+- Result interception before upstream forwarding.
+- Successful upstream result acknowledgement interception.
+- Independent fault proxy verification.
+- Real outstanding command recovery after forced Agent termination.
+- Autonomous recovery using the production execution lease.
+- Committed result preservation after acknowledgement loss.
+- Natural Agent termination following uncertain result submission.
+- Persisted identity and heartbeat continuity verification.
+- Configurable E2E recovery observation timeout.
+- Explicit E2E fixture endpoint selection.
+- Updated automated E2E acceptance test count.
+
+### Production implementation scope
+
+No production Java source modifications are introduced.
+
+No database schema changes or production HTTP contract changes
+are introduced.
+
+The milestone verifies recovery behavior implemented during
+the earlier Day 02 development stages.
+
+### New distributed end-to-end scenarios
+
+1. shouldRecoverPendingCommandsAfterForcedAgentRestart.
+2. shouldRecoverOutstandingCommandAfterForcedAgentTermination.
+3. shouldPreserveCommittedResultAfterAcknowledgementLoss.
+
+### Verified recovery behavior
+
+The forced restart scenario verifies durable command creation
+during Agent downtime and successful execution after restart
+using the original persisted Agent directory.
+
+The outstanding command recovery scenario uses an actual
+Agent command claim and result request.
+
+The result request is intercepted before forwarding to the
+Control Plane.
+
+The Agent is forcibly terminated, the production thirty-second
+execution lease expires and the autonomous recovery scheduler
+schedules an eligible retry.
+
+The first execution attempt remains LEASE_EXPIRED and the
+second execution attempt succeeds.
+
+The acknowledgement-loss scenario forwards a successful
+result transaction but drops its upstream HTTP response.
+
+The Agent classifies the result submission outcome as uncertain
+and terminates without forced process intervention.
+
+The committed command and attempt remain SUCCEEDED.
+
+The restarted Agent executes subsequent commands normally.
+
+The original completed command remains unchanged beyond its
+original execution lease deadline.
+
+### Targeted stability verification
+
+| Scenario | Successful executions |
+|---|---:|
+| Forced restart and pending command recovery | 4/4 |
+| Outstanding command recovery | 4/4 |
+| Committed result acknowledgement loss | 4/4 |
+
+Repeated executions provide stability evidence and do not
+increase the distinct test case count.
+
+### Independent proxy verification
+
+| Metric | Result |
+|---|---:|
+| Tests executed | 7 |
+| Tests passed | 7 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+
+Both supported fault modes were independently verified.
+
+### Complete distributed E2E acceptance
+
+The official scripts/verify-command-e2e.sh acceptance script
+was updated from seventeen to twenty expected E2E tests.
+
+The complete acceptance execution succeeded on 2026-12-13
+at 17:56:16 UTC (23:26:16 IST).
+
+| Metric | Result |
+|---|---:|
+| Expected tests | 20 |
+| Executed tests | 20 |
+| Passed | 20 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Total Maven build duration | 6 minutes 6 seconds |
+
+All end-to-end acceptance gates passed.
+
+The verification script continues to enforce executable
+packaging integrity, fresh test report generation, exact test
+counts and unique test case names.
+
+### Verified automated test inventory
+
+| Component | Tests | Suites |
+|---|---:|---:|
+| Common | 189 | 3 |
+| Control Plane, excluding real E2E | 3773 | 154 |
+| Node Agent | 5056 | 69 |
+| Real distributed E2E | 20 | 1 |
+| Total | 9038 | 227 |
+
+Compared with the D2.10 baseline:
+
+- Additional test cases: 10.
+- Additional test suites: 1.
+- Additional distributed E2E scenarios: 3.
+- Additional independent proxy tests: 7.
+
+
+The complete Linux Maven regression verified all 9038 tests
+across 227 test suites in a single successful reactor execution.
+
+All Surefire XML reports were generated after the regression
+start marker.
+
+The verification completed on 2026-12-13 at 18:34:34 UTC
+(2026-12-14 at 00:04:34 IST).
+
+### Complete Linux regression acceptance
+
+| Metric | Result |
+|---|---:|
+| Common tests | 189 |
+| Control Plane tests | 3793 |
+| Node Agent tests | 5056 |
+| Total tests executed | 9038 |
+| Total tests passed | 9038 |
+| Test suites | 227 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Stale test reports | 0 |
+| Fresh test reports | 227 |
+| Total Maven duration | 17 minutes 55 seconds |
+
+All complete regression acceptance gates passed.
+
+The complete regression included the twenty explicitly enabled
+distributed end-to-end tests and seven independent fault proxy
+tests.
+
+The previously packaged Node Agent executable was retained
+for the end-to-end verification.
+
+No production source modifications were required.
+
+
+A fresh complete regression must confirm the combined totals.
+
+### Architecture decisions
+
+- ADR-154: Same-Directory Agent Restart Verification.
+- ADR-155: Deterministic Distributed Communication Fault Injection.
+
+### Remaining limitations
+
+- Automatic execution retry currently supports NO_OP only.
+- Exactly-once external execution is not guaranteed.
+- Unsafe execution outcomes require reconciliation.
+- Automatic Agent process restart is not implemented.
+- Complete Control Plane outage recovery has not been
+  independently verified through full-system fault injection.
+- Full-system claim acknowledgement loss remains future
+  verification work.
+- Production-scale recovery throughput remains unverified.
+- Previously recorded intermittent test failure risks remain open.
+- Mockito dynamic Java agent warnings require review.
+- Maven Shade resource overlap warnings require review.
+
+### Remaining milestone work
+
+- Complete final source, formatting and security review.
+- Commit and push D2.11.
+- Validate GitHub-hosted CI.
+- Merge D2.11 and synchronize the main branch.
+- D2.12: Final Day 02 verification, documentation and handoff.

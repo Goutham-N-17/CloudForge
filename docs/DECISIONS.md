@@ -3069,3 +3069,65 @@ timestamp validation remains unchanged.
 Direct SQL constraint fixtures that do not depend on these
 application-clock lifecycle operations may retain database-generated
 timestamps.
+
+
+## ADR-154 - Same-Directory Agent Restart Verification
+
+**Status:** Accepted
+
+**Date:** 2026-12-13
+
+**Decision:** Verify Agent recovery by terminating an independent
+packaged Node Agent process and starting a replacement process
+using its original persisted Agent directory.
+
+Preserve the existing identity and heartbeat sequence files.
+Use a separate runtime output file for each process execution.
+
+**Rationale:** Copying persisted state into a new directory
+does not fully represent the normal process restart lifecycle.
+
+Same-directory restart exercises the original persisted state,
+process ownership boundary and heartbeat continuity behavior.
+
+**Consequence:** Recovery tests verify node identity, registration
+epoch, enrollment token usage and continued command processing.
+
+Automatic operating-system process restart and recovery from
+arbitrary persisted-state corruption remain outside this decision.
+
+## ADR-155 - Deterministic Distributed Communication Fault Injection
+
+**Status:** Accepted
+
+**Date:** 2026-12-13
+
+**Decision:** Introduce a test-only loopback HTTP proxy that can
+intercept the first command result request before upstream
+forwarding or intercept its successful upstream response.
+
+Use bounded synchronization and isolated test resources.
+Execute the real packaged Node Agent against the actual
+Control Plane HTTP API and PostgreSQL database.
+
+**Rationale:** A communication interruption can occur before
+a server transaction commits or after it commits but before
+the acknowledgement reaches the client.
+
+These cases require different durable recovery outcomes and
+must be verified independently.
+
+Deterministic interception avoids relying exclusively on
+arbitrary timing delays or production testing hooks.
+
+**Consequence:** Distributed recovery tests can distinguish
+abandoned execution attempts from successfully committed
+results with lost acknowledgements.
+
+The proxy is excluded from production runtime components.
+
+Independent proxy tests and real distributed E2E tests remain
+separate verification layers.
+
+Exactly-once external execution and complete network partition
+recovery are not established by this verification strategy.

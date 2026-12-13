@@ -1364,3 +1364,106 @@ No tracked sensitive-file candidates were reported.
 The local .env and generated executable JAR were confirmed as ignored by Git.
 
 These checks do not constitute comprehensive secret detection, dependency vulnerability scanning or a security audit.
+
+
+## D2.11 - Agent Recovery Verification Measurements
+
+### Environment
+
+- Java 21.
+- Windows development environment.
+- WSL Ubuntu Linux E2E environment.
+- PostgreSQL 17.
+- Isolated cloudforge_test database.
+- Packaged Node Agent executable.
+- Local embedded Control Plane HTTP server.
+
+### Independent proxy verification
+
+| Metric | Result |
+|---|---:|
+| Tests executed | 7 |
+| Tests passed | 7 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Surefire test duration | 1.451 seconds |
+| Total Maven build duration | 9.807 seconds |
+
+### Targeted distributed recovery measurements
+
+| Scenario | Surefire suite duration | Maven build duration |
+|---|---:|---:|
+| Outstanding command recovery | 166.2 seconds | 4 minutes 25 seconds |
+| Committed result acknowledgement loss | 170.9 seconds | 4 minutes 53 seconds |
+
+These measurements correspond to the initial successful
+targeted execution of each scenario.
+
+### Recovery stability verification
+
+| Scenario | Successful executions |
+|---|---:|
+| Forced restart and pending command recovery | 4/4 |
+| Outstanding command recovery | 4/4 |
+| Committed result acknowledgement loss | 4/4 |
+
+### Complete distributed acceptance
+
+Verification date: 2026-12-13.
+
+| Metric | Result |
+|---|---:|
+| Expected E2E tests | 20 |
+| Executed E2E tests | 20 |
+| Successful E2E tests | 20 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Total Maven build duration | 6 minutes 6 seconds |
+
+
+### Complete Linux regression measurements
+
+Verification completed on 2026-12-13 at 18:34:34 UTC.
+
+| Module | Tests | Suites | Maven reactor duration |
+|---|---:|---:|---:|
+| Common | 189 | 3 | 7.559 seconds |
+| Control Plane | 3793 | 155 | 12 minutes 29 seconds |
+| Node Agent | 5056 | 69 | 5 minutes 17 seconds |
+| Total | 9038 | 227 | 17 minutes 55 seconds |
+
+Failures: 0.
+
+Errors: 0.
+
+Skipped: 0.
+
+Fresh Surefire reports: 227.
+
+Stale Surefire reports: 0.
+
+The complete regression used the previously packaged Agent
+executable with explicitly enabled distributed E2E verification.
+
+All regression acceptance gates passed.
+
+These measurements represent local automated verification
+and are not production performance benchmarks.
+
+
+### Interpretation and limitations
+
+The recorded durations represent local automated verification
+and development build measurements.
+
+They include test environment initialization, application
+startup, process creation, database operations, intentional
+failure injection and time-dependent recovery observation.
+
+They do not represent isolated command execution latency,
+production recovery latency, throughput or scalability
+benchmarks.
+
+No production performance guarantees are established.
