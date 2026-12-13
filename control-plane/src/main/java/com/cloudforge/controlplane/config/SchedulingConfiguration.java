@@ -45,6 +45,23 @@ public class SchedulingConfiguration {
         );
     }
 
+        /**
+     * Dedicated scheduler for command lease recovery
+     * and pending command expiration.
+     */
+    @Bean(name = "commandRecoveryTaskScheduler")
+    @ConditionalOnProperty(
+            prefix = "cloudforge.command.recovery",
+            name = "enabled",
+            havingValue = "true",
+            matchIfMissing = true
+    )
+    public ThreadPoolTaskScheduler commandRecoveryTaskScheduler() {
+
+        return createScheduler(
+                "cloudforge-command-recovery-"
+        );
+    }
 
     private ThreadPoolTaskScheduler createScheduler(
             String threadNamePrefix

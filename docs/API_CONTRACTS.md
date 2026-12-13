@@ -1366,3 +1366,77 @@ Credentials and raw lease tokens must not appear in application logs, exception 
 The Agent validates the response against its original assignment and submitted outcome before accepting the acknowledgement.
 
 Uncertain submission outcomes are not automatically retried in D2.09.
+
+## D2.10 - Lease Recovery and Retry Semantics
+
+### HTTP contract compatibility
+
+D2.10 preserves the existing command creation, command claiming
+and command result submission contracts.
+
+No new public recovery HTTP endpoint is introduced.
+
+Recovery is performed internally by the Control Plane.
+
+### Lease expiration boundary
+
+Execution lease validity is exclusive at the expiration timestamp.
+
+An attempt is eligible for new result acceptance only while its
+execution lease remains valid.
+
+At the exact lease expiration timestamp, the attempt becomes
+eligible for recovery.
+
+### Replacement execution attempts
+
+When automatic retry is permitted, the command returns to PENDING
+with a future availableAt timestamp.
+
+The original command identifier, payload and idempotency key
+remain unchanged.
+
+The expired attempt remains available in durable attempt history.
+
+A subsequent successful claim allocates:
+
+- A new attempt identifier.
+- A new execution lease token.
+- An incremented attempt number.
+- A new execution lease.
+
+The previous execution lease does not become valid again.
+
+### Stale result handling
+
+A result from an expired or superseded execution attempt must not
+complete a newer execution attempt.
+
+Result authorization continues to validate:
+
+- Authenticated node identity.
+- Command ownership.
+- Registration epoch.
+- Attempt identity.
+- Execution lease token.
+- Current attempt eligibility.
+- Command and lease deadlines.
+
+The existing sanitized rejection responses remain unchanged.
+
+Previously committed and authorized matching result replays retain
+their existing idempotent acknowledgement behavior.
+
+An expired lease is not equivalent to an accepted terminal result.
+
+### Failure semantics
+
+An explicitly accepted FAILED execution result remains terminal.
+
+Automatic retries address expired execution leases for commands
+classified as safe to retry.
+
+Retry exhaustion does not establish that external execution
+never occurred.
+
+CloudForge does not guarantee exactly-once external side effects.

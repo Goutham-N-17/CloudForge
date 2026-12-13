@@ -20,5 +20,9 @@ cloudforge:
     health-monitor:
       enabled: false
 
-  metric-retention:
-    enabled: false
+    metric-retention:
+      enabled: false
+
+  command:
+    recovery:
+      enabled: false

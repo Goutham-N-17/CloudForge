@@ -1227,7 +1227,53 @@ The consolidated local regression completed on 2026-12-12 with zero failures, er
 
 - NO_OP is the only supported command type.
 - Command execution is sequential within each agent.
-- Automatic retry scheduling and expired lease recovery are not yet complete.
+- Automatic retry scheduling and expired lease recovery are implemented for retry-safe NO_OP commands.
+- Unsafe execution outcomes require reconciliation.
 - Agent restart and crash reconciliation remain pending.
 - Distributed exactly-once execution is not guaranteed.
 - End-to-end verification currently requires Linux or WSL.
+
+## Command Lease Recovery and Bounded Retries
+
+CloudForge supports autonomous recovery of expired command execution
+leases through a Control Plane recovery engine.
+
+Implemented capabilities:
+
+- Automatic detection of expired execution leases.
+- Explicit command retry safety classification.
+- Bounded exponential retry backoff.
+- Retry attempt and command deadline enforcement.
+- Automatic expiration of pending commands.
+- Durable command attempt history.
+- Transactional lease recovery.
+- Stale execution result rejection.
+- Deterministic candidate pagination.
+- Bounded background recovery processing.
+- Recovery after Node Agent restart.
+
+Automatic execution retries currently support NO_OP commands.
+Future command types require an explicit retry safety assessment.
+
+CloudForge does not guarantee exactly-once remote execution.
+
+### D2.10 Local Verification
+
+| Component | Verified tests |
+|---|---:|
+| Common | 189 |
+| Control Plane, excluding real E2E | 3766 |
+| Node Agent | 5056 |
+| Real distributed E2E | 17 |
+| Total | 9028 |
+
+The verification totals represent distinct test cases covered across
+Windows and Linux verification runs, including focused reruns.
+
+The initial Linux regression encountered one intermittent HTTP timeout.
+The affected 12-test method and complete 62-test security suite
+subsequently passed without production changes.
+
+All 17 real distributed end-to-end acceptance tests passed.
+
+Complete GitHub-hosted CI verification is required before merging.

@@ -63,888 +63,771 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class CommandClaimApiIntegrationTest {
 
-    // ========================================================
-    // A. Production dependencies
-    // ========================================================
+        // ========================================================
+        // A. Production dependencies
+        // ========================================================
 
-    @Autowired
-    private MockMvc mockMvc;
+        @Autowired
+        private MockMvc mockMvc;
 
-    @Autowired
-    private CommandCreationService creationService;
+        @Autowired
+        private CommandCreationService creationService;
 
-    @Autowired
-    private CommandRepository commands;
+        @Autowired
+        private CommandRepository commands;
 
-    @Autowired
-    private CommandAttemptRepository attempts;
+        @Autowired
+        private CommandAttemptRepository attempts;
 
-    @Autowired
-    private NodeRepository nodes;
+        @Autowired
+        private NodeRepository nodes;
 
-    @Autowired
-    private NodeCredentialService credentialService;
+        @Autowired
+        private NodeCredentialService credentialService;
 
-    @Autowired
-    private CommandLeaseTokenService leaseTokenService;
+        @Autowired
+        private CommandLeaseTokenService leaseTokenService;
 
-    @Autowired
-    private SecretGenerator secretGenerator;
+        @Autowired
+        private SecretGenerator secretGenerator;
 
-    @Autowired
-    private JdbcTemplate jdbc;
+        @Autowired
+        private JdbcTemplate jdbc;
 
-    @Autowired
-    private ObjectMapper objectMapper;
+        @Autowired
+        private ObjectMapper objectMapper;
 
-    @Autowired
-    private PlatformTransactionManager transactionManager;
+        @Autowired
+        private PlatformTransactionManager transactionManager;
 
-    @Autowired
-    private Clock clock;
+        @Autowired
+        private Clock clock;
 
-    // ========================================================
-    // B. Test fixture state
-    // ========================================================
+        // ========================================================
+        // B. Test fixture state
+        // ========================================================
 
-    private TransactionTemplate transaction;
+        private TransactionTemplate transaction;
 
-    private NodeFixture primaryNode;
+        private NodeFixture primaryNode;
 
-    private boolean testDatabaseVerified;
+        private boolean testDatabaseVerified;
 
-    private final List<UUID> fixtureNodeIds =
-            new ArrayList<>();
+        private final List<UUID> fixtureNodeIds = new ArrayList<>();
 
-    private record NodeFixture(
-            UUID nodeId,
-            long registrationEpoch,
-            String rawCredential
-    ) {
+        private record NodeFixture(
+                        UUID nodeId,
+                        long registrationEpoch,
+                        String rawCredential) {
 
-        @Override
-        public String toString() {
+                @Override
+                public String toString() {
 
-            return "NodeFixture[nodeId=" + nodeId
-                    + ", registrationEpoch=" + registrationEpoch
-                    + ", rawCredential=[REDACTED]]";
-        }
-    }
-
-    // ========================================================
-    // C. Test infrastructure
-    // ========================================================
-
-    @BeforeEach
-    void setUp() {
-
-        assertEquals(
-                "cloudforge_test",
-                jdbc.queryForObject(
-                        "SELECT current_database()",
-                        String.class
-                )
-        );
-
-        testDatabaseVerified = true;
-
-        assertFalse(
-                TransactionSynchronizationManager
-                        .isActualTransactionActive()
-        );
-
-        transaction =
-                new TransactionTemplate(transactionManager);
-
-        transaction.setPropagationBehavior(
-                TransactionDefinition.PROPAGATION_REQUIRES_NEW
-        );
-
-        transaction.setIsolationLevel(
-                TransactionDefinition.ISOLATION_READ_COMMITTED
-        );
-
-        transaction.setTimeout(20);
-
-        primaryNode = createNode(true);
-    }
-
-    private <T> T inTransaction(
-            Supplier<T> operation
-    ) {
-
-        return transaction.execute(status -> {
-
-            jdbc.execute(
-                    "SET LOCAL lock_timeout = '10s'"
-            );
-
-            jdbc.execute(
-                    "SET LOCAL statement_timeout = '15s'"
-            );
-
-            return operation.get();
-        });
-    }
-
-    private Instant now() {
-
-        return clock.instant()
-                .truncatedTo(ChronoUnit.MICROS);
-    }
-
-    // ========================================================
-    // D. Node fixture creation
-    // ========================================================
-
-    private NodeFixture createNode(
-            boolean ready
-    ) {
-
-        UUID nodeId = UUID.randomUUID();
-
-        fixtureNodeIds.add(nodeId);
-
-        return inTransaction(() -> {
-
-            jdbc.update(
-                    """
-                    INSERT INTO nodes (
-                        id,
-                        node_name,
-                        hostname,
-                        platform,
-                        architecture,
-                        agent_version,
-                        cpu_capacity_millicores,
-                        memory_capacity_mib,
-                        status,
-                        status_changed_at,
-                        created_at,
-                        updated_at
-                    )
-                    VALUES (
-                        ?, ?, 'test-host',
-                        'Linux', 'x86_64',
-                        '0.1.0-SNAPSHOT',
-                        4000, 8192,
-                        'REGISTERING',
-                        NOW(), NOW(), NOW()
-                    )
-                    """,
-                    nodeId,
-                    "command-claim-api-" + nodeId
-            );
-
-            Node node =
-                    nodes.findByIdForUpdate(nodeId)
-                            .orElseThrow();
-
-            var issued =
-                    credentialService.issueInitialCredential(
-                            node
-                    );
-
-            long epoch =
-                    node.getRegistrationEpoch();
-
-            if (ready) {
-
-                Instant heartbeatAt = now();
-
-                node.acceptHeartbeat(
-                        epoch,
-                        1L,
-                        10.0,
-                        1024L,
-                        null,
-                        0,
-                        heartbeatAt
-                );
-
-                node.markReady(heartbeatAt);
-
-                nodes.flush();
-            }
-
-            return new NodeFixture(
-                    nodeId,
-                    epoch,
-                    issued.rawCredential()
-            );
-        });
-    }
-
-    // ========================================================
-    // E. Fixture cleanup
-    // ========================================================
-
-    @AfterEach
-    void cleanUp() {
-
-        if (!testDatabaseVerified
-                || transaction == null) {
-
-            return;
+                        return "NodeFixture[nodeId=" + nodeId
+                                        + ", registrationEpoch=" + registrationEpoch
+                                        + ", rawCredential=[REDACTED]]";
+                }
         }
 
-        inTransaction(() -> {
+        // ========================================================
+        // C. Test infrastructure
+        // ========================================================
 
-            for (UUID nodeId : fixtureNodeIds) {
+        @BeforeEach
+        void setUp() {
 
-                jdbc.update(
-                        """
-                        DELETE FROM command_attempts
-                        WHERE command_id IN (
-                            SELECT id
-                            FROM commands
-                            WHERE node_id = ?
-                        )
-                        """,
-                        nodeId
-                );
+                assertEquals(
+                                "cloudforge_test",
+                                jdbc.queryForObject(
+                                                "SELECT current_database()",
+                                                String.class));
 
-                jdbc.update(
-                        "DELETE FROM commands WHERE node_id = ?",
-                        nodeId
-                );
+                testDatabaseVerified = true;
 
-                jdbc.update(
-                        "DELETE FROM node_credentials WHERE node_id = ?",
-                        nodeId
-                );
+                assertFalse(
+                                TransactionSynchronizationManager
+                                                .isActualTransactionActive());
 
-                jdbc.update(
-                        "DELETE FROM nodes WHERE id = ?",
-                        nodeId
-                );
-            }
+                transaction = new TransactionTemplate(transactionManager);
 
-            return null;
-        });
+                transaction.setPropagationBehavior(
+                                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
-        fixtureNodeIds.clear();
+                transaction.setIsolationLevel(
+                                TransactionDefinition.ISOLATION_READ_COMMITTED);
 
-        primaryNode = null;
-    }
+                transaction.setTimeout(20);
 
-    // ========================================================
-    // F. Request helpers
-    // ========================================================
-
-    private String endpoint(UUID nodeId) {
-
-        return "/api/v1/agents/"
-                + nodeId
-                + "/commands/claim";
-    }
-
-    private String body(long epoch) {
-
-        return "{\"registrationEpoch\":"
-                + epoch
-                + "}";
-    }
-
-    private MockHttpServletRequestBuilder request(
-            UUID nodeId,
-            String credential,
-            String requestBody
-    ) {
-
-        MockHttpServletRequestBuilder builder =
-                post(endpoint(nodeId))
-
-                        .contentType(
-                                MediaType.APPLICATION_JSON
-                        )
-
-                        .accept(
-                                MediaType.APPLICATION_JSON
-                        )
-
-                        .content(requestBody);
-
-        if (credential != null) {
-
-            builder.header(
-                    HttpHeaders.AUTHORIZATION,
-                    "Bearer " + credential
-            );
+                primaryNode = createNode(true);
         }
 
-        return builder;
-    }
+        private <T> T inTransaction(
+                        Supplier<T> operation) {
 
-    private MockHttpServletRequestBuilder authenticatedRequest() {
+                return transaction.execute(status -> {
 
-        return request(
-                primaryNode.nodeId(),
-                primaryNode.rawCredential(),
-                body(primaryNode.registrationEpoch())
-        );
-    }
+                        jdbc.execute(
+                                        "SET LOCAL lock_timeout = '10s'");
 
-    // ========================================================
-    // G. Command and persistence helpers
-    // ========================================================
+                        jdbc.execute(
+                                        "SET LOCAL statement_timeout = '15s'");
 
-    private UUID createCommand() {
+                        return operation.get();
+                });
+        }
 
-        return creationService.create(
+        private Instant now() {
 
-                CommandCreationRequest.withDefaults(
-                        primaryNode.nodeId(),
-                        CommandType.NO_OP,
-                        objectMapper.createObjectNode()
-                                .put(
-                                        "message",
-                                        "HTTP integration test"
-                                ),
-                        UUID.randomUUID()
-                )
+                return clock.instant()
+                                .truncatedTo(ChronoUnit.MICROS);
+        }
 
-        ).commandId();
-    }
+        // ========================================================
+        // D. Node fixture creation
+        // ========================================================
 
-    private Command loadCommand(
-            UUID commandId
-    ) {
+        private NodeFixture createNode(
+                        boolean ready) {
 
-        return inTransaction(
-                () -> commands.findById(commandId)
-                        .orElseThrow()
-        );
-    }
+                UUID nodeId = UUID.randomUUID();
 
-    private CommandAttempt loadAttempt(
-            UUID attemptId
-    ) {
+                fixtureNodeIds.add(nodeId);
 
-        return inTransaction(
-                () -> attempts.findById(attemptId)
-                        .orElseThrow()
-        );
-    }
+                return inTransaction(() -> {
+                        java.sql.Timestamp fixtureTimestamp = java.sql.Timestamp.from(
+                                        clock.instant()
+                                                        .truncatedTo(
+                                                                        java.time.temporal.ChronoUnit.MICROS));
+                        jdbc.update(
+                                        """
+                                                        INSERT INTO nodes (
+                                                            id,
+                                                            node_name,
+                                                            hostname,
+                                                            platform,
+                                                            architecture,
+                                                            agent_version,
+                                                            cpu_capacity_millicores,
+                                                            memory_capacity_mib,
+                                                            status,
+                                                            status_changed_at,
+                                                            created_at,
+                                                            updated_at
+                                                        )
+                                                        VALUES (
+                                                            ?, ?, 'test-host',
+                                                            'Linux', 'x86_64',
+                                                            '0.1.0-SNAPSHOT',
+                                                            4000, 8192,
+                                                            'REGISTERING',
+                                                            ?, ?, ?
+                                                        )
+                                                        """,
+                                        nodeId,
+                                        "command-claim-api-" + nodeId,
+                                        fixtureTimestamp,
+                                        fixtureTimestamp,
+                                        fixtureTimestamp);
 
-    private long countAttempts(
-            UUID commandId
-    ) {
+                        Node node = nodes.findByIdForUpdate(nodeId)
+                                        .orElseThrow();
 
-        return jdbc.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM command_attempts
-                WHERE command_id = ?
-                """,
-                Long.class,
-                commandId
-        );
-    }
+                        var issued = credentialService.issueInitialCredential(
+                                        node);
 
-    private void assertPendingWithoutAttempts(
-            UUID commandId
-    ) {
+                        long epoch = node.getRegistrationEpoch();
 
-        Command command =
-                loadCommand(commandId);
+                        if (ready) {
 
-        assertEquals(
-                CommandStatus.PENDING,
-                command.getStatus()
-        );
+                                Instant heartbeatAt = now();
 
-        assertEquals(
-                0,
-                command.getAttemptCount()
-        );
+                                node.acceptHeartbeat(
+                                                epoch,
+                                                1L,
+                                                10.0,
+                                                1024L,
+                                                null,
+                                                0,
+                                                heartbeatAt);
 
-        assertEquals(
-                0L,
-                countAttempts(commandId)
-        );
-    }
+                                node.markReady(heartbeatAt);
 
-    private JsonNode claimThroughHttp()
-            throws Exception {
+                                nodes.flush();
+                        }
 
-        String responseBody =
+                        return new NodeFixture(
+                                        nodeId,
+                                        epoch,
+                                        issued.rawCredential());
+                });
+        }
+
+        // ========================================================
+        // E. Fixture cleanup
+        // ========================================================
+
+        @AfterEach
+        void cleanUp() {
+
+                if (!testDatabaseVerified
+                                || transaction == null) {
+
+                        return;
+                }
+
+                inTransaction(() -> {
+
+                        for (UUID nodeId : fixtureNodeIds) {
+
+                                jdbc.update(
+                                                """
+                                                                DELETE FROM command_attempts
+                                                                WHERE command_id IN (
+                                                                    SELECT id
+                                                                    FROM commands
+                                                                    WHERE node_id = ?
+                                                                )
+                                                                """,
+                                                nodeId);
+
+                                jdbc.update(
+                                                "DELETE FROM commands WHERE node_id = ?",
+                                                nodeId);
+
+                                jdbc.update(
+                                                "DELETE FROM node_credentials WHERE node_id = ?",
+                                                nodeId);
+
+                                jdbc.update(
+                                                "DELETE FROM nodes WHERE id = ?",
+                                                nodeId);
+                        }
+
+                        return null;
+                });
+
+                fixtureNodeIds.clear();
+
+                primaryNode = null;
+        }
+
+        // ========================================================
+        // F. Request helpers
+        // ========================================================
+
+        private String endpoint(UUID nodeId) {
+
+                return "/api/v1/agents/"
+                                + nodeId
+                                + "/commands/claim";
+        }
+
+        private String body(long epoch) {
+
+                return "{\"registrationEpoch\":"
+                                + epoch
+                                + "}";
+        }
+
+        private MockHttpServletRequestBuilder request(
+                        UUID nodeId,
+                        String credential,
+                        String requestBody) {
+
+                MockHttpServletRequestBuilder builder = post(endpoint(nodeId))
+
+                                .contentType(
+                                                MediaType.APPLICATION_JSON)
+
+                                .accept(
+                                                MediaType.APPLICATION_JSON)
+
+                                .content(requestBody);
+
+                if (credential != null) {
+
+                        builder.header(
+                                        HttpHeaders.AUTHORIZATION,
+                                        "Bearer " + credential);
+                }
+
+                return builder;
+        }
+
+        private MockHttpServletRequestBuilder authenticatedRequest() {
+
+                return request(
+                                primaryNode.nodeId(),
+                                primaryNode.rawCredential(),
+                                body(primaryNode.registrationEpoch()));
+        }
+
+        // ========================================================
+        // G. Command and persistence helpers
+        // ========================================================
+
+        private UUID createCommand() {
+
+                return creationService.create(
+
+                                CommandCreationRequest.withDefaults(
+                                                primaryNode.nodeId(),
+                                                CommandType.NO_OP,
+                                                objectMapper.createObjectNode()
+                                                                .put(
+                                                                                "message",
+                                                                                "HTTP integration test"),
+                                                UUID.randomUUID())
+
+                ).commandId();
+        }
+
+        private Command loadCommand(
+                        UUID commandId) {
+
+                return inTransaction(
+                                () -> commands.findById(commandId)
+                                                .orElseThrow());
+        }
+
+        private CommandAttempt loadAttempt(
+                        UUID attemptId) {
+
+                return inTransaction(
+                                () -> attempts.findById(attemptId)
+                                                .orElseThrow());
+        }
+
+        private long countAttempts(
+                        UUID commandId) {
+
+                return jdbc.queryForObject(
+                                """
+                                                SELECT COUNT(*)
+                                                FROM command_attempts
+                                                WHERE command_id = ?
+                                                """,
+                                Long.class,
+                                commandId);
+        }
+
+        private void assertPendingWithoutAttempts(
+                        UUID commandId) {
+
+                Command command = loadCommand(commandId);
+
+                assertEquals(
+                                CommandStatus.PENDING,
+                                command.getStatus());
+
+                assertEquals(
+                                0,
+                                command.getAttemptCount());
+
+                assertEquals(
+                                0L,
+                                countAttempts(commandId));
+        }
+
+        private JsonNode claimThroughHttp()
+                        throws Exception {
+
+                String responseBody = mockMvc.perform(
+                                authenticatedRequest())
+
+                                .andExpect(status().isOk())
+
+                                .andExpect(
+                                                header().string(
+                                                                HttpHeaders.CACHE_CONTROL,
+                                                                "no-store"))
+
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString();
+
+                return objectMapper.readTree(
+                                responseBody);
+        }
+
+        // ========================================================
+        // H. Successful HTTP allocation
+        // ========================================================
+
+        @Test
+        void shouldAllocateCommandThroughHttp()
+                        throws Exception {
+
+                UUID commandId = createCommand();
+
                 mockMvc.perform(
-                                authenticatedRequest()
-                        )
+                                authenticatedRequest())
 
-                        .andExpect(status().isOk())
+                                .andExpect(status().isOk())
 
-                        .andExpect(
-                                header().string(
-                                        HttpHeaders.CACHE_CONTROL,
-                                        "no-store"
-                                )
-                        )
+                                .andExpect(
+                                                content().contentTypeCompatibleWith(
+                                                                MediaType.APPLICATION_JSON))
 
-                        .andReturn()
-                        .getResponse()
-                        .getContentAsString();
+                                .andExpect(
+                                                header().string(
+                                                                HttpHeaders.CACHE_CONTROL,
+                                                                "no-store"))
 
-        return objectMapper.readTree(
-                responseBody
-        );
-    }
+                                .andExpect(
+                                                jsonPath("$.commandId")
+                                                                .value(commandId.toString()))
 
-    // ========================================================
-    // H. Successful HTTP allocation
-    // ========================================================
+                                .andExpect(
+                                                jsonPath("$.nodeId")
+                                                                .value(
+                                                                                primaryNode.nodeId()
+                                                                                                .toString()))
 
-    @Test
-    void shouldAllocateCommandThroughHttp()
-            throws Exception {
+                                .andExpect(
+                                                jsonPath("$.registrationEpoch")
+                                                                .value(
+                                                                                primaryNode.registrationEpoch()))
 
-        UUID commandId = createCommand();
+                                .andExpect(
+                                                jsonPath("$.commandType")
+                                                                .value("NO_OP"))
 
-        mockMvc.perform(
-                        authenticatedRequest()
-                )
+                                .andExpect(
+                                                jsonPath("$.payload.message")
+                                                                .value("HTTP integration test"))
 
-                .andExpect(status().isOk())
+                                .andExpect(
+                                                jsonPath("$.attemptNumber")
+                                                                .value(1))
 
-                .andExpect(
-                        content().contentTypeCompatibleWith(
-                                MediaType.APPLICATION_JSON
-                        )
-                )
+                                .andExpect(
+                                                jsonPath("$.leaseToken").isString())
 
-                .andExpect(
-                        header().string(
-                                HttpHeaders.CACHE_CONTROL,
-                                "no-store"
-                        )
-                )
+                                .andExpect(
+                                                jsonPath("$.leaseTokenHash")
+                                                                .doesNotExist());
 
-                .andExpect(
-                        jsonPath("$.commandId")
-                                .value(commandId.toString())
-                )
+                Command command = loadCommand(commandId);
 
-                .andExpect(
-                        jsonPath("$.nodeId")
-                                .value(
-                                        primaryNode.nodeId()
-                                                .toString()
-                                )
-                )
+                assertEquals(
+                                CommandStatus.CLAIMED,
+                                command.getStatus());
 
-                .andExpect(
-                        jsonPath("$.registrationEpoch")
-                                .value(
-                                        primaryNode.registrationEpoch()
-                                )
-                )
+                assertEquals(
+                                1,
+                                command.getAttemptCount());
 
-                .andExpect(
-                        jsonPath("$.commandType")
-                                .value("NO_OP")
-                )
+                assertEquals(
+                                1L,
+                                countAttempts(commandId));
+        }
 
-                .andExpect(
-                        jsonPath("$.payload.message")
-                                .value("HTTP integration test")
-                )
+        @Test
+        void shouldReturnLeaseMatchingPersistedAttempt()
+                        throws Exception {
 
-                .andExpect(
-                        jsonPath("$.attemptNumber")
-                                .value(1)
-                )
+                UUID commandId = createCommand();
 
-                .andExpect(
-                        jsonPath("$.leaseToken").isString()
-                )
+                JsonNode response = claimThroughHttp();
 
-                .andExpect(
-                        jsonPath("$.leaseTokenHash")
-                                .doesNotExist()
-                );
+                UUID attemptId = UUID.fromString(
+                                response.get("attemptId")
+                                                .asText());
 
-        Command command =
-                loadCommand(commandId);
+                CommandAttempt attempt = loadAttempt(attemptId);
 
-        assertEquals(
-                CommandStatus.CLAIMED,
-                command.getStatus()
-        );
+                assertEquals(
+                                commandId,
+                                attempt.getCommandId());
 
-        assertEquals(
-                1,
-                command.getAttemptCount()
-        );
+                assertEquals(
+                                CommandAttemptStatus.CLAIMED,
+                                attempt.getStatus());
 
-        assertEquals(
-                1L,
-                countAttempts(commandId)
-        );
-    }
+                assertTrue(
+                                leaseTokenService.matches(
+                                                response.get("leaseToken")
+                                                                .asText(),
+                                                attempt.getLeaseTokenHash()));
 
-    @Test
-    void shouldReturnLeaseMatchingPersistedAttempt()
-            throws Exception {
+                assertEquals(
+                                attempt.getClaimedAt(),
+                                Instant.parse(
+                                                response.get("claimedAt")
+                                                                .asText()));
 
-        UUID commandId = createCommand();
+                assertEquals(
+                                attempt.getLeaseExpiresAt(),
+                                Instant.parse(
+                                                response.get("leaseExpiresAt")
+                                                                .asText()));
 
-        JsonNode response = claimThroughHttp();
+                assertFalse(
+                                response.has("leaseTokenHash"));
 
-        UUID attemptId =
-                UUID.fromString(
-                        response.get("attemptId")
-                                .asText()
-                );
+                assertFalse(
+                                response.has("credential"));
+        }
 
-        CommandAttempt attempt =
-                loadAttempt(attemptId);
+        // ========================================================
+        // I. Empty queue and repeated polling
+        // ========================================================
 
-        assertEquals(
-                commandId,
-                attempt.getCommandId()
-        );
+        @Test
+        void shouldReturnNoContentAfterCommandWasClaimed()
+                        throws Exception {
 
-        assertEquals(
-                CommandAttemptStatus.CLAIMED,
-                attempt.getStatus()
-        );
+                UUID commandId = createCommand();
 
-        assertTrue(
-                leaseTokenService.matches(
-                        response.get("leaseToken")
-                                .asText(),
-                        attempt.getLeaseTokenHash()
-                )
-        );
+                claimThroughHttp();
 
-        assertEquals(
-                attempt.getClaimedAt(),
-                Instant.parse(
-                        response.get("claimedAt")
-                                .asText()
-                )
-        );
+                mockMvc.perform(
+                                authenticatedRequest())
 
-        assertEquals(
-                attempt.getLeaseExpiresAt(),
-                Instant.parse(
-                        response.get("leaseExpiresAt")
-                                .asText()
-                )
-        );
+                                .andExpect(status().isNoContent())
 
-        assertFalse(
-                response.has("leaseTokenHash")
-        );
+                                .andExpect(content().string(""))
 
-        assertFalse(
-                response.has("credential")
-        );
-    }
+                                .andExpect(
+                                                header().string(
+                                                                HttpHeaders.CACHE_CONTROL,
+                                                                "no-store"));
 
-    // ========================================================
-    // I. Empty queue and repeated polling
-    // ========================================================
+                assertEquals(
+                                1L,
+                                countAttempts(commandId));
 
-    @Test
-    void shouldReturnNoContentAfterCommandWasClaimed()
-            throws Exception {
+                assertEquals(
+                                1,
+                                loadCommand(commandId)
+                                                .getAttemptCount());
+        }
 
-        UUID commandId = createCommand();
+        @Test
+        void shouldReturnNoContentForEmptyQueue()
+                        throws Exception {
 
-        claimThroughHttp();
+                mockMvc.perform(
+                                authenticatedRequest())
 
-        mockMvc.perform(
-                        authenticatedRequest()
-                )
+                                .andExpect(status().isNoContent())
 
-                .andExpect(status().isNoContent())
+                                .andExpect(content().string(""))
 
-                .andExpect(content().string(""))
+                                .andExpect(
+                                                header().string(
+                                                                HttpHeaders.CACHE_CONTROL,
+                                                                "no-store"));
+        }
 
-                .andExpect(
-                        header().string(
-                                HttpHeaders.CACHE_CONTROL,
-                                "no-store"
-                        )
-                );
+        // ========================================================
+        // J. Authentication and authorization
+        // ========================================================
 
-        assertEquals(
-                1L,
-                countAttempts(commandId)
-        );
+        @Test
+        void shouldRejectMissingCredential()
+                        throws Exception {
 
-        assertEquals(
-                1,
-                loadCommand(commandId)
-                        .getAttemptCount()
-        );
-    }
+                UUID commandId = createCommand();
 
-    @Test
-    void shouldReturnNoContentForEmptyQueue()
-            throws Exception {
+                mockMvc.perform(
+                                request(
+                                                primaryNode.nodeId(),
+                                                null,
+                                                body(
+                                                                primaryNode.registrationEpoch())))
 
-        mockMvc.perform(
-                        authenticatedRequest()
-                )
+                                .andExpect(status().isUnauthorized())
 
-                .andExpect(status().isNoContent())
+                                .andExpect(
+                                                jsonPath("$.code")
+                                                                .value("AUTHENTICATION_FAILED"))
 
-                .andExpect(content().string(""))
+                                .andExpect(
+                                                header().string(
+                                                                HttpHeaders.WWW_AUTHENTICATE,
+                                                                "Bearer"));
 
-                .andExpect(
-                        header().string(
-                                HttpHeaders.CACHE_CONTROL,
-                                "no-store"
-                        )
-                );
-    }
+                assertPendingWithoutAttempts(commandId);
+        }
 
-    // ========================================================
-    // J. Authentication and authorization
-    // ========================================================
+        @Test
+        void shouldRejectUnknownCredential()
+                        throws Exception {
 
-    @Test
-    void shouldRejectMissingCredential()
-            throws Exception {
+                UUID commandId = createCommand();
 
-        UUID commandId = createCommand();
+                mockMvc.perform(
+                                request(
+                                                primaryNode.nodeId(),
+                                                secretGenerator.generateSecret(),
+                                                body(
+                                                                primaryNode.registrationEpoch())))
 
-        mockMvc.perform(
-                        request(
+                                .andExpect(status().isUnauthorized())
+
+                                .andExpect(
+                                                jsonPath("$.code")
+                                                                .value("AUTHENTICATION_FAILED"));
+
+                assertPendingWithoutAttempts(commandId);
+        }
+
+        @Test
+        void shouldRejectRevokedCredential()
+                        throws Exception {
+
+                UUID commandId = createCommand();
+
+                credentialService.revokeCredential(
                                 primaryNode.nodeId(),
-                                null,
-                                body(
-                                        primaryNode.registrationEpoch()
-                                )
-                        )
-                )
+                                "HTTP integration test");
 
-                .andExpect(status().isUnauthorized())
+                mockMvc.perform(
+                                authenticatedRequest())
 
-                .andExpect(
-                        jsonPath("$.code")
-                                .value("AUTHENTICATION_FAILED")
-                )
+                                .andExpect(status().isUnauthorized())
 
-                .andExpect(
-                        header().string(
-                                HttpHeaders.WWW_AUTHENTICATE,
-                                "Bearer"
-                        )
-                );
+                                .andExpect(
+                                                jsonPath("$.code")
+                                                                .value("AUTHENTICATION_FAILED"));
 
-        assertPendingWithoutAttempts(commandId);
-    }
+                assertPendingWithoutAttempts(commandId);
+        }
 
-    @Test
-    void shouldRejectUnknownCredential()
-            throws Exception {
+        @Test
+        void shouldRejectCredentialBelongingToAnotherNode()
+                        throws Exception {
 
-        UUID commandId = createCommand();
+                UUID commandId = createCommand();
 
-        mockMvc.perform(
-                        request(
-                                primaryNode.nodeId(),
-                                secretGenerator.generateSecret(),
-                                body(
-                                        primaryNode.registrationEpoch()
-                                )
-                        )
-                )
+                NodeFixture otherNode = createNode(true);
 
-                .andExpect(status().isUnauthorized())
+                mockMvc.perform(
+                                request(
+                                                primaryNode.nodeId(),
+                                                otherNode.rawCredential(),
+                                                body(
+                                                                primaryNode.registrationEpoch())))
 
-                .andExpect(
-                        jsonPath("$.code")
-                                .value("AUTHENTICATION_FAILED")
-                );
+                                .andExpect(status().isForbidden())
 
-        assertPendingWithoutAttempts(commandId);
-    }
+                                .andExpect(
+                                                jsonPath("$.code")
+                                                                .value("ACCESS_DENIED"));
 
-    @Test
-    void shouldRejectRevokedCredential()
-            throws Exception {
+                assertPendingWithoutAttempts(commandId);
+        }
 
-        UUID commandId = createCommand();
+        // ========================================================
+        // K. Registration epoch and node eligibility
+        // ========================================================
 
-        credentialService.revokeCredential(
-                primaryNode.nodeId(),
-                "HTTP integration test"
-        );
+        @Test
+        void shouldRejectIncorrectRegistrationEpoch()
+                        throws Exception {
 
-        mockMvc.perform(
-                        authenticatedRequest()
-                )
+                UUID commandId = createCommand();
 
-                .andExpect(status().isUnauthorized())
+                mockMvc.perform(
+                                request(
+                                                primaryNode.nodeId(),
+                                                primaryNode.rawCredential(),
+                                                body(
+                                                                primaryNode.registrationEpoch()
+                                                                                + 1L)))
 
-                .andExpect(
-                        jsonPath("$.code")
-                                .value("AUTHENTICATION_FAILED")
-                );
+                                .andExpect(status().isConflict())
 
-        assertPendingWithoutAttempts(commandId);
-    }
+                                .andExpect(
+                                                jsonPath("$.code")
+                                                                .value(
+                                                                                "REGISTRATION_EPOCH_MISMATCH"));
 
-    @Test
-    void shouldRejectCredentialBelongingToAnotherNode()
-            throws Exception {
+                assertPendingWithoutAttempts(commandId);
+        }
 
-        UUID commandId = createCommand();
+        @Test
+        void shouldRejectNodeWithStaleHeartbeat()
+                        throws Exception {
 
-        NodeFixture otherNode =
-                createNode(true);
+                UUID commandId = createCommand();
 
-        mockMvc.perform(
-                        request(
-                                primaryNode.nodeId(),
-                                otherNode.rawCredential(),
-                                body(
-                                        primaryNode.registrationEpoch()
-                                )
-                        )
-                )
+                inTransaction(() -> {
 
-                .andExpect(status().isForbidden())
+                        jdbc.update(
+                                        """
+                                                        UPDATE nodes
+                                                        SET last_heartbeat_at =
+                                                            last_heartbeat_at - INTERVAL '5 minutes',
+                                                            version = version + 1
+                                                        WHERE id = ?
+                                                        """,
+                                        primaryNode.nodeId());
 
-                .andExpect(
-                        jsonPath("$.code")
-                                .value("ACCESS_DENIED")
-                );
+                        return null;
+                });
 
-        assertPendingWithoutAttempts(commandId);
-    }
+                mockMvc.perform(
+                                authenticatedRequest())
 
-    // ========================================================
-    // K. Registration epoch and node eligibility
-    // ========================================================
+                                .andExpect(status().isConflict())
 
-    @Test
-    void shouldRejectIncorrectRegistrationEpoch()
-            throws Exception {
+                                .andExpect(
+                                                jsonPath("$.code")
+                                                                .value("NODE_HEARTBEAT_STALE"));
 
-        UUID commandId = createCommand();
+                assertPendingWithoutAttempts(commandId);
+        }
 
-        mockMvc.perform(
-                        request(
-                                primaryNode.nodeId(),
-                                primaryNode.rawCredential(),
-                                body(
-                                        primaryNode.registrationEpoch()
-                                                + 1L
-                                )
-                        )
-                )
+        @Test
+        void shouldRejectRegisteringNodeWithoutHeartbeat()
+                        throws Exception {
 
-                .andExpect(status().isConflict())
+                NodeFixture registeringNode = createNode(false);
 
-                .andExpect(
-                        jsonPath("$.code")
-                                .value(
-                                        "REGISTRATION_EPOCH_MISMATCH"
-                                )
-                );
+                mockMvc.perform(
+                                request(
+                                                registeringNode.nodeId(),
+                                                registeringNode.rawCredential(),
+                                                body(
+                                                                registeringNode.registrationEpoch())))
 
-        assertPendingWithoutAttempts(commandId);
-    }
+                                .andExpect(status().isConflict())
 
-    @Test
-    void shouldRejectNodeWithStaleHeartbeat()
-            throws Exception {
+                                .andExpect(
+                                                jsonPath("$.code")
+                                                                .value("NODE_NOT_ELIGIBLE"));
+        }
 
-        UUID commandId = createCommand();
+        // ========================================================
+        // L. Invalid request protection
+        // ========================================================
 
-        inTransaction(() -> {
+        @Test
+        void shouldRejectMalformedJsonWithoutAllocation()
+                        throws Exception {
 
-            jdbc.update(
-                    """
-                    UPDATE nodes
-                    SET last_heartbeat_at =
-                        last_heartbeat_at - INTERVAL '5 minutes',
-                        version = version + 1
-                    WHERE id = ?
-                    """,
-                    primaryNode.nodeId()
-            );
+                UUID commandId = createCommand();
 
-            return null;
-        });
+                mockMvc.perform(
+                                request(
+                                                primaryNode.nodeId(),
+                                                primaryNode.rawCredential(),
+                                                "{\"registrationEpoch\":\"1\"}"))
 
-        mockMvc.perform(
-                        authenticatedRequest()
-                )
+                                .andExpect(status().isBadRequest())
 
-                .andExpect(status().isConflict())
+                                .andExpect(
+                                                jsonPath("$.code")
+                                                                .value("INVALID_REQUEST"))
 
-                .andExpect(
-                        jsonPath("$.code")
-                                .value("NODE_HEARTBEAT_STALE")
-                );
+                                .andExpect(
+                                                header().string(
+                                                                HttpHeaders.CACHE_CONTROL,
+                                                                "no-store"));
 
-        assertPendingWithoutAttempts(commandId);
-    }
-
-    @Test
-    void shouldRejectRegisteringNodeWithoutHeartbeat()
-            throws Exception {
-
-        NodeFixture registeringNode =
-                createNode(false);
-
-        mockMvc.perform(
-                        request(
-                                registeringNode.nodeId(),
-                                registeringNode.rawCredential(),
-                                body(
-                                        registeringNode.registrationEpoch()
-                                )
-                        )
-                )
-
-                .andExpect(status().isConflict())
-
-                .andExpect(
-                        jsonPath("$.code")
-                                .value("NODE_NOT_ELIGIBLE")
-                );
-    }
-
-    // ========================================================
-    // L. Invalid request protection
-    // ========================================================
-
-    @Test
-    void shouldRejectMalformedJsonWithoutAllocation()
-            throws Exception {
-
-        UUID commandId = createCommand();
-
-        mockMvc.perform(
-                        request(
-                                primaryNode.nodeId(),
-                                primaryNode.rawCredential(),
-                                "{\"registrationEpoch\":\"1\"}"
-                        )
-                )
-
-                .andExpect(status().isBadRequest())
-
-                .andExpect(
-                        jsonPath("$.code")
-                                .value("INVALID_REQUEST")
-                )
-
-                .andExpect(
-                        header().string(
-                                HttpHeaders.CACHE_CONTROL,
-                                "no-store"
-                        )
-                );
-
-        assertPendingWithoutAttempts(commandId);
-    }
+                assertPendingWithoutAttempts(commandId);
+        }
 }

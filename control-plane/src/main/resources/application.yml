@@ -97,3 +97,11 @@ cloudforge:
 
     credential:
       usage-update-interval-seconds: ${CLOUDFORGE_CREDENTIAL_USAGE_UPDATE_INTERVAL_SECONDS:60}
+
+  command:
+    recovery:
+      enabled: true
+      interval-ms: 5000
+      initial-delay-ms: 5000
+      batch-size: 100
+      max-batches-per-cycle: 10

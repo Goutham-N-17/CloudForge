@@ -46,923 +46,926 @@ import static org.junit.jupiter.api.Assertions.*;
 @ActiveProfiles("test")
 class CommandCreationPersistenceTest {
 
-    @Autowired
-    private CommandCreationService creationService;
+        @Autowired
+        private CommandCreationService creationService;
 
-    @Autowired
-    private CommandCreationTransaction creationTransaction;
+        @Autowired
+        private CommandCreationTransaction creationTransaction;
 
-    @Autowired
-    private CommandRepository commands;
+        @Autowired
+        private CommandRepository commands;
 
-    @Autowired
-    private NodeRepository nodes;
+        @Autowired
+        private NodeRepository nodes;
 
-    @Autowired
-    private JdbcTemplate jdbc;
+        @Autowired
+        private JdbcTemplate jdbc;
 
-    @Autowired
-    private PlatformTransactionManager transactionManager;
+        @Autowired
+        private PlatformTransactionManager transactionManager;
 
-    @Autowired
-    private ObjectMapper objectMapper;
+        @Autowired
+        private ObjectMapper objectMapper;
 
-    @Autowired
-    private Clock clock;
+        @Autowired
+        private Clock clock;
 
-    private TransactionTemplate transaction;
+        private TransactionTemplate transaction;
 
-    private UUID nodeId;
+        private UUID nodeId;
 
-    private boolean testDatabaseVerified;
+        private boolean testDatabaseVerified;
 
-    // ========================================================
-    // A. Test infrastructure
-    // ========================================================
+        // ========================================================
+        // A. Test infrastructure
+        // ========================================================
 
-    @BeforeEach
-    void setUp() {
-
-        assertEquals(
-                "cloudforge_test",
-                jdbc.queryForObject(
-                        "SELECT current_database()",
-                        String.class));
-
-        testDatabaseVerified = true;
-
-        transaction = new TransactionTemplate(transactionManager);
-
-        transaction.setPropagationBehavior(
-                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-
-        transaction.setIsolationLevel(
-                TransactionDefinition.ISOLATION_READ_COMMITTED);
-
-        transaction.setTimeout(20);
-
-        nodeId = UUID.randomUUID();
-
-        createNode(nodeId, true);
-    }
-
-    private <T> T inTransaction(
-            Supplier<T> operation) {
-
-        return transaction.execute(status -> {
-
-            jdbc.execute(
-                    "SET LOCAL lock_timeout = '10s'");
-
-            jdbc.execute(
-                    "SET LOCAL statement_timeout = '15s'");
-
-            return operation.get();
-        });
-    }
-
-    private Instant now() {
-
-        return clock.instant()
-                .truncatedTo(ChronoUnit.MICROS);
-    }
-
-    // ========================================================
-    // B. Node fixture creation
-    // ========================================================
-
-    private void createNode(
-            UUID id,
-            boolean ready) {
-
-        inTransaction(() -> {
-
-            jdbc.update(
-                    """
-                            INSERT INTO nodes (
-                                id,
-                                node_name,
-                                hostname,
-                                platform,
-                                architecture,
-                                agent_version,
-                                cpu_capacity_millicores,
-                                memory_capacity_mib,
-                                status,
-                                status_changed_at,
-                                created_at,
-                                updated_at
-                            )
-                            VALUES (
-                                ?, ?, 'test-host',
-                                'Linux', 'x86_64',
-                                '0.1.0-SNAPSHOT',
-                                4000, 8192,
-                                'REGISTERING',
-                                NOW(), NOW(), NOW()
-                            )
-                            """,
-                    id,
-                    "command-create-persistence-" + id);
-
-            if (ready) {
-
-                Node node = nodes.findByIdForUpdate(id)
-                        .orElseThrow();
-
-                Instant heartbeatAt = now();
-
-                node.acceptHeartbeat(
-                        node.getRegistrationEpoch(),
-                        1L,
-                        10.0,
-                        1024L,
-                        null,
-                        0,
-                        heartbeatAt);
-
-                node.markReady(heartbeatAt);
-
-                nodes.flush();
+        @BeforeEach
+        void setUp() {
 
                 assertEquals(
-                        NodeStatus.READY,
-                        node.getStatus());
-            }
+                                "cloudforge_test",
+                                jdbc.queryForObject(
+                                                "SELECT current_database()",
+                                                String.class));
 
-            return null;
-        });
-    }
+                testDatabaseVerified = true;
 
-    // ========================================================
-    // C. Fixture cleanup
-    // ========================================================
+                transaction = new TransactionTemplate(transactionManager);
 
-    @AfterEach
-    void cleanUp() {
+                transaction.setPropagationBehavior(
+                                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
-        if (!testDatabaseVerified
-                || transaction == null
-                || nodeId == null) {
+                transaction.setIsolationLevel(
+                                TransactionDefinition.ISOLATION_READ_COMMITTED);
 
-            return;
+                transaction.setTimeout(20);
+
+                nodeId = UUID.randomUUID();
+
+                createNode(nodeId, true);
         }
 
-        inTransaction(() -> {
+        private <T> T inTransaction(
+                        Supplier<T> operation) {
 
-            jdbc.update(
-                    """
-                            DELETE FROM command_attempts
-                            WHERE command_id IN (
-                                SELECT id
-                                FROM commands
-                                WHERE node_id = ?
-                            )
-                            """,
-                    nodeId);
+                return transaction.execute(status -> {
 
-            jdbc.update(
-                    "DELETE FROM commands WHERE node_id = ?",
-                    nodeId);
+                        jdbc.execute(
+                                        "SET LOCAL lock_timeout = '10s'");
 
-            jdbc.update(
-                    "DELETE FROM nodes WHERE id = ?",
-                    nodeId);
+                        jdbc.execute(
+                                        "SET LOCAL statement_timeout = '15s'");
 
-            return null;
-        });
-    }
-
-    // ========================================================
-    // D. Request and assertion helpers
-    // ========================================================
-
-    private CommandCreationRequest defaultRequest() {
-
-        return CommandCreationRequest.withDefaults(
-                nodeId,
-                CommandType.NO_OP,
-                objectMapper.createObjectNode()
-                        .put("message", "Persistence test"),
-                UUID.randomUUID());
-    }
-
-    private CommandCreationRequest customRequest(
-
-            UUID key,
-
-            JsonNode payload,
-
-            int priority,
-
-            int maxAttempts,
-
-            Duration delay,
-
-            Duration validity
-
-    ) {
-
-        return new CommandCreationRequest(
-                nodeId,
-                CommandType.NO_OP,
-                payload,
-                1,
-                key,
-                priority,
-                maxAttempts,
-                delay,
-                validity);
-    }
-
-    private Command load(UUID key) {
-
-        return inTransaction(
-                () -> commands.findByIdempotencyKey(key)
-                        .orElseThrow());
-    }
-
-    private long count(UUID key) {
-
-        return jdbc.queryForObject(
-                """
-                        SELECT COUNT(*)
-                        FROM commands
-                        WHERE idempotency_key = ?
-                        """,
-                Long.class,
-                key);
-    }
-
-    private void assertRejected(
-
-            CommandCreationRequest request,
-
-            CommandCreationException.Reason reason
-
-    ) {
-
-        CommandCreationException exception = assertThrows(
-                CommandCreationException.class,
-                () -> creationService.create(request));
-
-        assertEquals(
-                reason,
-                exception.getReason());
-
-        assertFalse(
-                TransactionSynchronizationManager
-                        .isActualTransactionActive());
-    }
-
-    // ========================================================
-    // E. Successful creation and persistence
-    // ========================================================
-
-    @Test
-    void shouldCreateAndPersistPendingCommand() {
-
-        CommandCreationRequest request = defaultRequest();
-
-        CommandCreationResult result = creationService.create(request);
-
-        Command persisted = load(request.idempotencyKey());
-
-        assertAll(
-
-                () -> assertTrue(result.newlyCreated()),
-
-                () -> assertEquals(
-                        result.commandId(),
-                        persisted.getId()),
-
-                () -> assertEquals(
-                        nodeId,
-                        persisted.getNodeId()),
-
-                () -> assertEquals(
-                        CommandType.NO_OP,
-                        persisted.getCommandType()),
-
-                () -> assertEquals(
-                        CommandStatus.PENDING,
-                        persisted.getStatus()),
-
-                () -> assertEquals(
-                        0,
-                        persisted.getAttemptCount()),
-
-                () -> assertNull(
-                        persisted.getCompletedAt()),
-
-                () -> assertEquals(
-                        1L,
-                        count(request.idempotencyKey())));
-    }
-
-    @Test
-    void shouldPersistDefaultCreationParameters() {
-
-        CommandCreationRequest request = defaultRequest();
-
-        creationService.create(request);
-
-        Command command = load(request.idempotencyKey());
-
-        assertAll(
-
-                () -> assertEquals(
-                        0,
-                        command.getPriority()),
-
-                () -> assertEquals(
-                        3,
-                        command.getMaxAttempts()),
-
-                () -> assertEquals(
-                        1,
-                        command.getPayloadVersion()),
-
-                () -> assertEquals(
-                        command.getCreatedAt(),
-                        command.getInitialAvailableAt()),
-
-                () -> assertEquals(
-                        command.getInitialAvailableAt(),
-                        command.getAvailableAt()),
-
-                () -> assertEquals(
-                        Duration.ofMinutes(5),
-                        Duration.between(
-                                command.getCreatedAt(),
-                                command.getExpiresAt())),
-
-                () -> assertEquals(
-                        command.getCreatedAt(),
-                        command.getUpdatedAt()),
-
-                () -> assertEquals(
-                        0L,
-                        command.getVersion()));
-    }
-
-    @Test
-    void shouldPersistCustomCreationParameters() {
-
-        CommandCreationRequest request = customRequest(
-                UUID.randomUUID(),
-                objectMapper.createObjectNode()
-                        .put("message", "Custom"),
-                75,
-                7,
-                Duration.ofSeconds(25),
-                Duration.ofMinutes(15));
-
-        CommandCreationResult result = creationService.create(request);
-
-        Command persisted = load(request.idempotencyKey());
-
-        assertAll(
-
-                () -> assertEquals(
-                        75,
-                        persisted.getPriority()),
-
-                () -> assertEquals(
-                        7,
-                        persisted.getMaxAttempts()),
-
-                () -> assertEquals(
-                        request.payload(),
-                        persisted.getPayload()),
-
-                () -> assertEquals(
-                        Duration.ofSeconds(25),
-                        Duration.between(
-                                persisted.getCreatedAt(),
-                                persisted.getInitialAvailableAt())),
-
-                () -> assertEquals(
-                        Duration.ofMinutes(15),
-                        Duration.between(
-                                persisted.getCreatedAt(),
-                                persisted.getExpiresAt())),
-
-                () -> assertEquals(
-                        result.availableAt(),
-                        persisted.getAvailableAt()),
-
-                () -> assertEquals(
-                        result.expiresAt(),
-                        persisted.getExpiresAt()));
-    }
-
-    @Test
-    void shouldPreserveMicrosecondSchedulingPrecision() {
-
-        Duration delay = Duration.ofSeconds(2)
-                .plusNanos(123000);
-
-        Duration validity = Duration.ofSeconds(60)
-                .plusNanos(456000);
-
-        CommandCreationRequest request = customRequest(
-                UUID.randomUUID(),
-                objectMapper.createObjectNode(),
-                10,
-                3,
-                delay,
-                validity);
-
-        creationService.create(request);
-
-        Command command = load(request.idempotencyKey());
-
-        assertEquals(
-                delay,
-                Duration.between(
-                        command.getCreatedAt(),
-                        command.getInitialAvailableAt()));
-
-        assertEquals(
-                validity,
-                Duration.between(
-                        command.getCreatedAt(),
-                        command.getExpiresAt()));
-
-        assertEquals(
-                0,
-                command.getCreatedAt().getNano() % 1000);
-
-        assertEquals(
-                0,
-                command.getAvailableAt().getNano() % 1000);
-
-        assertEquals(
-                0,
-                command.getExpiresAt().getNano() % 1000);
-    }
-
-    @Test
-    void shouldPersistEmptyJsonObject() {
-
-        CommandCreationRequest request = CommandCreationRequest.withDefaults(
-                nodeId,
-                CommandType.NO_OP,
-                objectMapper.createObjectNode(),
-                UUID.randomUUID());
-
-        creationService.create(request);
-
-        assertEquals(
-                objectMapper.createObjectNode(),
-                load(request.idempotencyKey())
-                        .getPayload());
-    }
-
-    @Test
-    void shouldPreserveUnicodePayload() {
-
-        String message = "CloudForge \u0915\u092E\u093E\u0902\u0921 "
-                + "\uD83D\uDE80";
-
-        CommandCreationRequest request = CommandCreationRequest.withDefaults(
-                nodeId,
-                CommandType.NO_OP,
-                objectMapper.createObjectNode()
-                        .put("message", message),
-                UUID.randomUUID());
-
-        creationService.create(request);
-
-        Command command = load(request.idempotencyKey());
-
-        assertEquals(
-                message,
-                command.getPayload()
-                        .get("message")
-                        .asText());
-    }
-
-    @Test
-    void shouldExposeCommittedCommandToIndependentTransaction() {
-
-        CommandCreationRequest request = defaultRequest();
-
-        CommandCreationResult result = creationService.create(request);
-
-        assertFalse(
-                TransactionSynchronizationManager
-                        .isActualTransactionActive());
-
-        UUID persistedId = inTransaction(
-                () -> commands
-                        .findByIdempotencyKey(
-                                request.idempotencyKey())
-                        .orElseThrow()
-                        .getId());
-
-        assertEquals(
-                result.commandId(),
-                persistedId);
-    }
-
-    // ========================================================
-    // F. Idempotency persistence
-    // ========================================================
-
-    @Test
-    void shouldReplayIdenticalRequestWithoutDuplicateInsertion() {
-
-        CommandCreationRequest request = defaultRequest();
-
-        CommandCreationResult first = creationService.create(request);
-
-        CommandCreationResult second = creationService.create(request);
-
-        assertTrue(first.newlyCreated());
-
-        assertTrue(second.isIdempotentReplay());
-
-        assertEquals(
-                first.commandId(),
-                second.commandId());
-
-        assertEquals(
-                first.createdAt(),
-                second.createdAt());
-
-        assertEquals(
-                1L,
-                count(request.idempotencyKey()));
-    }
-
-    @Test
-    void shouldNotModifyPersistedCommandDuringReplay() {
-
-        CommandCreationRequest request = defaultRequest();
-
-        creationService.create(request);
-
-        Command before = load(request.idempotencyKey());
-
-        creationService.create(request);
-
-        Command after = load(request.idempotencyKey());
-
-        assertEquals(
-                before.getVersion(),
-                after.getVersion());
-
-        assertEquals(
-                before.getUpdatedAt(),
-                after.getUpdatedAt());
-
-        assertEquals(
-                before.getAvailableAt(),
-                after.getAvailableAt());
-
-        assertEquals(
-                before.getPayload(),
-                after.getPayload());
-    }
-
-    @Test
-    void shouldRejectIncompatiblePayloadWithoutChangingCommand() {
-
-        CommandCreationRequest original = defaultRequest();
-
-        creationService.create(original);
-
-        CommandCreationRequest incompatible = CommandCreationRequest.withDefaults(
-                nodeId,
-                CommandType.NO_OP,
-                objectMapper.createObjectNode()
-                        .put("message", "Different"),
-                original.idempotencyKey());
-
-        assertRejected(
-                incompatible,
-                CommandCreationException.Reason.IDEMPOTENCY_CONFLICT);
-
-        assertEquals(
-                original.payload(),
-                load(original.idempotencyKey())
-                        .getPayload());
-
-        assertEquals(
-                1L,
-                count(original.idempotencyKey()));
-    }
-
-    @Test
-    void shouldRejectIncompatibleSchedulingParameters() {
-
-        CommandCreationRequest original = defaultRequest();
-
-        creationService.create(original);
-
-        CommandCreationRequest incompatible = customRequest(
-                original.idempotencyKey(),
-                original.payload(),
-                original.priority(),
-                original.maxAttempts(),
-                Duration.ofSeconds(10),
-                original.validityDuration());
-
-        assertRejected(
-                incompatible,
-                CommandCreationException.Reason.IDEMPOTENCY_CONFLICT);
-
-        assertEquals(
-                1L,
-                count(original.idempotencyKey()));
-    }
-
-    // ========================================================
-    // G. Node eligibility and replay
-    // ========================================================
-
-    @Test
-    void shouldRejectRegisteringNodeWithoutPersistingCommand() {
-
-        UUID registeringNode = UUID.randomUUID();
-
-        createNode(registeringNode, false);
-
-        try {
-
-            CommandCreationRequest request = CommandCreationRequest.withDefaults(
-                    registeringNode,
-                    CommandType.NO_OP,
-                    objectMapper.createObjectNode(),
-                    UUID.randomUUID());
-
-            assertRejected(
-                    request,
-                    CommandCreationException.Reason.NODE_NOT_ELIGIBLE);
-
-            assertEquals(
-                    0L,
-                    count(request.idempotencyKey()));
-
-        } finally {
-
-            inTransaction(() -> {
-
-                jdbc.update(
-                        "DELETE FROM nodes WHERE id = ?",
-                        registeringNode);
-
-                return null;
-            });
+                        return operation.get();
+                });
         }
-    }
 
-    @Test
-    void shouldRejectReadyNodeWithStaleHeartbeat() {
+        private Instant now() {
+
+                return clock.instant()
+                                .truncatedTo(ChronoUnit.MICROS);
+        }
+
+        // ========================================================
+        // B. Node fixture creation
+        // ========================================================
+
+        private void createNode(
+                        UUID id,
+                        boolean ready) {
+
+                inTransaction(() -> {
+                        java.sql.Timestamp fixtureTimestamp = java.sql.Timestamp.from(now());
+
+                        jdbc.update(
+                                        """
+                                                        INSERT INTO nodes (
+                                                            id,
+                                                            node_name,
+                                                            hostname,
+                                                            platform,
+                                                            architecture,
+                                                            agent_version,
+                                                            cpu_capacity_millicores,
+                                                            memory_capacity_mib,
+                                                            status,
+                                                            status_changed_at,
+                                                            created_at,
+                                                            updated_at
+                                                        )
+                                                        VALUES (
+                                                            ?, ?, 'test-host',
+                                                            'Linux', 'x86_64',
+                                                            '0.1.0-SNAPSHOT',
+                                                            4000, 8192,
+                                                            'REGISTERING',
+                                                            ?, ?, ?
+                                                        )
+                                                        """,
+                                        id,
+                                        "command-create-persistence-" + id, fixtureTimestamp,
+                                        fixtureTimestamp,
+                                        fixtureTimestamp);
+
+                        if (ready) {
+
+                                Node node = nodes.findByIdForUpdate(id)
+                                                .orElseThrow();
+
+                                Instant heartbeatAt = now();
+
+                                node.acceptHeartbeat(
+                                                node.getRegistrationEpoch(),
+                                                1L,
+                                                10.0,
+                                                1024L,
+                                                null,
+                                                0,
+                                                heartbeatAt);
+
+                                node.markReady(heartbeatAt);
+
+                                nodes.flush();
+
+                                assertEquals(
+                                                NodeStatus.READY,
+                                                node.getStatus());
+                        }
+
+                        return null;
+                });
+        }
+
+        // ========================================================
+        // C. Fixture cleanup
+        // ========================================================
+
+        @AfterEach
+        void cleanUp() {
+
+                if (!testDatabaseVerified
+                                || transaction == null
+                                || nodeId == null) {
+
+                        return;
+                }
+
+                inTransaction(() -> {
+
+                        jdbc.update(
+                                        """
+                                                        DELETE FROM command_attempts
+                                                        WHERE command_id IN (
+                                                            SELECT id
+                                                            FROM commands
+                                                            WHERE node_id = ?
+                                                        )
+                                                        """,
+                                        nodeId);
 
-        // Intentionally construct a stale READY fixture
-        // without waiting for the real heartbeat timeout.
+                        jdbc.update(
+                                        "DELETE FROM commands WHERE node_id = ?",
+                                        nodeId);
 
-        inTransaction(() -> {
+                        jdbc.update(
+                                        "DELETE FROM nodes WHERE id = ?",
+                                        nodeId);
 
-            jdbc.update(
-                    """
-                            UPDATE nodes
-                            SET created_at =
-                                    NOW() - INTERVAL '120 seconds',
-                                updated_at =
-                                    NOW() - INTERVAL '90 seconds',
-                                status_changed_at =
-                                    NOW() - INTERVAL '100 seconds',
-                                last_heartbeat_at =
-                                    NOW() - INTERVAL '90 seconds'
-                            WHERE id = ?
-                            """,
-                    nodeId);
+                        return null;
+                });
+        }
 
-            return null;
-        });
+        // ========================================================
+        // D. Request and assertion helpers
+        // ========================================================
 
-        CommandCreationRequest request = defaultRequest();
+        private CommandCreationRequest defaultRequest() {
 
-        CommandCreationException exception = assertThrows(
-                CommandCreationException.class,
-                () -> creationService.create(request));
+                return CommandCreationRequest.withDefaults(
+                                nodeId,
+                                CommandType.NO_OP,
+                                objectMapper.createObjectNode()
+                                                .put("message", "Persistence test"),
+                                UUID.randomUUID());
+        }
 
-        // The background health monitor may have already
-        // transitioned the stale node to a non-READY state.
+        private CommandCreationRequest customRequest(
 
-        assertTrue(
-                exception.getReason() == CommandCreationException.Reason.NODE_HEARTBEAT_STALE
+                        UUID key,
 
-                        || exception.getReason() == CommandCreationException.Reason.NODE_NOT_ELIGIBLE);
+                        JsonNode payload,
 
-        assertEquals(
-                0L,
-                count(request.idempotencyKey()));
-    }
+                        int priority,
 
-    @Test
-    void shouldReplayExistingCommandAfterNodeBecomesUnreachable() {
+                        int maxAttempts,
 
-        CommandCreationRequest request = defaultRequest();
+                        Duration delay,
 
-        CommandCreationResult original = creationService.create(request);
+                        Duration validity
 
-        inTransaction(() -> {
+        ) {
 
-            Node node = nodes.findByIdForUpdate(nodeId)
-                    .orElseThrow();
+                return new CommandCreationRequest(
+                                nodeId,
+                                CommandType.NO_OP,
+                                payload,
+                                1,
+                                key,
+                                priority,
+                                maxAttempts,
+                                delay,
+                                validity);
+        }
 
-            Instant changedAt = now();
+        private Command load(UUID key) {
 
-            node.markSuspect(changedAt);
+                return inTransaction(
+                                () -> commands.findByIdempotencyKey(key)
+                                                .orElseThrow());
+        }
 
-            node.markUnreachable(changedAt);
+        private long count(UUID key) {
 
-            nodes.flush();
+                return jdbc.queryForObject(
+                                """
+                                                SELECT COUNT(*)
+                                                FROM commands
+                                                WHERE idempotency_key = ?
+                                                """,
+                                Long.class,
+                                key);
+        }
 
-            return null;
-        });
+        private void assertRejected(
 
-        CommandCreationResult replay = creationService.create(request);
+                        CommandCreationRequest request,
 
-        assertTrue(replay.isIdempotentReplay());
+                        CommandCreationException.Reason reason
 
-        assertEquals(
-                original.commandId(),
-                replay.commandId());
+        ) {
 
-        CommandCreationRequest newRequest = defaultRequest();
+                CommandCreationException exception = assertThrows(
+                                CommandCreationException.class,
+                                () -> creationService.create(request));
 
-        assertRejected(
-                newRequest,
-                CommandCreationException.Reason.NODE_NOT_ELIGIBLE);
+                assertEquals(
+                                reason,
+                                exception.getReason());
 
-        assertEquals(
-                0L,
-                count(newRequest.idempotencyKey()));
-    }
+                assertFalse(
+                                TransactionSynchronizationManager
+                                                .isActualTransactionActive());
+        }
 
-    @Test
-    void shouldReplayCancelledCommandWithoutResettingState() {
+        // ========================================================
+        // E. Successful creation and persistence
+        // ========================================================
 
-        CommandCreationRequest request = defaultRequest();
+        @Test
+        void shouldCreateAndPersistPendingCommand() {
 
-        CommandCreationResult original = creationService.create(request);
+                CommandCreationRequest request = defaultRequest();
 
-        inTransaction(() -> {
+                CommandCreationResult result = creationService.create(request);
 
-            Command command = commands.findByIdForUpdate(
-                    original.commandId()).orElseThrow();
+                Command persisted = load(request.idempotencyKey());
 
-            command.cancel(now());
+                assertAll(
 
-            commands.flush();
+                                () -> assertTrue(result.newlyCreated()),
 
-            return null;
-        });
+                                () -> assertEquals(
+                                                result.commandId(),
+                                                persisted.getId()),
 
-        CommandCreationResult replay = creationService.create(request);
+                                () -> assertEquals(
+                                                nodeId,
+                                                persisted.getNodeId()),
 
-        assertTrue(replay.isIdempotentReplay());
+                                () -> assertEquals(
+                                                CommandType.NO_OP,
+                                                persisted.getCommandType()),
 
-        assertEquals(
-                CommandStatus.CANCELLED,
-                replay.status());
+                                () -> assertEquals(
+                                                CommandStatus.PENDING,
+                                                persisted.getStatus()),
 
-        assertNotNull(replay.completedAt());
+                                () -> assertEquals(
+                                                0,
+                                                persisted.getAttemptCount()),
 
-        assertEquals(
-                original.commandId(),
-                replay.commandId());
+                                () -> assertNull(
+                                                persisted.getCompletedAt()),
 
-        assertEquals(
-                1L,
-                count(request.idempotencyKey()));
-    }
+                                () -> assertEquals(
+                                                1L,
+                                                count(request.idempotencyKey())));
+        }
 
-    // ========================================================
-    // H. Transaction rollback verification
-    // ========================================================
+        @Test
+        void shouldPersistDefaultCreationParameters() {
 
-    @Test
-    void shouldRollbackFlushedCommandWhenTransactionFails() {
+                CommandCreationRequest request = defaultRequest();
 
-        UUID key = UUID.randomUUID();
+                creationService.create(request);
 
-        RuntimeException deliberateFailure = new IllegalStateException(
-                "Deliberate rollback test");
+                Command command = load(request.idempotencyKey());
 
-        RuntimeException actual = assertThrows(
-                RuntimeException.class,
-                () -> inTransaction(() -> {
+                assertAll(
 
-                    Command command = createPendingFixture(key);
+                                () -> assertEquals(
+                                                0,
+                                                command.getPriority()),
 
-                    jakarta.persistence.EntityManager em = entityManager;
+                                () -> assertEquals(
+                                                3,
+                                                command.getMaxAttempts()),
 
-                    em.persist(command);
+                                () -> assertEquals(
+                                                1,
+                                                command.getPayloadVersion()),
 
-                    em.flush();
+                                () -> assertEquals(
+                                                command.getCreatedAt(),
+                                                command.getInitialAvailableAt()),
 
-                    assertEquals(
-                            1L,
-                            count(key));
+                                () -> assertEquals(
+                                                command.getInitialAvailableAt(),
+                                                command.getAvailableAt()),
 
-                    throw deliberateFailure;
-                }));
+                                () -> assertEquals(
+                                                Duration.ofMinutes(5),
+                                                Duration.between(
+                                                                command.getCreatedAt(),
+                                                                command.getExpiresAt())),
 
-        assertSame(deliberateFailure, actual);
+                                () -> assertEquals(
+                                                command.getCreatedAt(),
+                                                command.getUpdatedAt()),
 
-        assertEquals(0L, count(key));
+                                () -> assertEquals(
+                                                0L,
+                                                command.getVersion()));
+        }
 
-        assertFalse(
-                commands.existsByIdempotencyKey(key));
+        @Test
+        void shouldPersistCustomCreationParameters() {
 
-        assertFalse(
-                TransactionSynchronizationManager
-                        .isActualTransactionActive());
-    }
+                CommandCreationRequest request = customRequest(
+                                UUID.randomUUID(),
+                                objectMapper.createObjectNode()
+                                                .put("message", "Custom"),
+                                75,
+                                7,
+                                Duration.ofSeconds(25),
+                                Duration.ofMinutes(15));
 
-    @Test
-    void shouldCreateCommandAfterPreviousInsertionRolledBack() {
+                CommandCreationResult result = creationService.create(request);
 
-        UUID key = UUID.randomUUID();
+                Command persisted = load(request.idempotencyKey());
 
-        transaction.executeWithoutResult(status -> {
+                assertAll(
 
-            jdbc.execute(
-                    "SET LOCAL lock_timeout = '10s'");
+                                () -> assertEquals(
+                                                75,
+                                                persisted.getPriority()),
 
-            jdbc.execute(
-                    "SET LOCAL statement_timeout = '15s'");
+                                () -> assertEquals(
+                                                7,
+                                                persisted.getMaxAttempts()),
 
-            Command command = createPendingFixture(key);
+                                () -> assertEquals(
+                                                request.payload(),
+                                                persisted.getPayload()),
 
-            entityManager.persist(command);
+                                () -> assertEquals(
+                                                Duration.ofSeconds(25),
+                                                Duration.between(
+                                                                persisted.getCreatedAt(),
+                                                                persisted.getInitialAvailableAt())),
 
-            entityManager.flush();
+                                () -> assertEquals(
+                                                Duration.ofMinutes(15),
+                                                Duration.between(
+                                                                persisted.getCreatedAt(),
+                                                                persisted.getExpiresAt())),
 
-            assertEquals(1L, count(key));
+                                () -> assertEquals(
+                                                result.availableAt(),
+                                                persisted.getAvailableAt()),
 
-            status.setRollbackOnly();
-        });
+                                () -> assertEquals(
+                                                result.expiresAt(),
+                                                persisted.getExpiresAt()));
+        }
 
-        assertEquals(0L, count(key));
+        @Test
+        void shouldPreserveMicrosecondSchedulingPrecision() {
 
-        CommandCreationRequest request = CommandCreationRequest.withDefaults(
-                nodeId,
-                CommandType.NO_OP,
-                objectMapper.createObjectNode(),
-                key);
+                Duration delay = Duration.ofSeconds(2)
+                                .plusNanos(123000);
 
-        CommandCreationResult result = creationService.create(request);
+                Duration validity = Duration.ofSeconds(60)
+                                .plusNanos(456000);
 
-        assertTrue(result.newlyCreated());
+                CommandCreationRequest request = customRequest(
+                                UUID.randomUUID(),
+                                objectMapper.createObjectNode(),
+                                10,
+                                3,
+                                delay,
+                                validity);
 
-        assertEquals(1L, count(key));
+                creationService.create(request);
 
-        assertEquals(
-                result.commandId(),
-                load(key).getId());
-    }
+                Command command = load(request.idempotencyKey());
 
-    @Test
-    void shouldReturnEmptyRecoveryForNonexistentKey() {
+                assertEquals(
+                                delay,
+                                Duration.between(
+                                                command.getCreatedAt(),
+                                                command.getInitialAvailableAt()));
 
-        CommandCreationRequest request = defaultRequest();
+                assertEquals(
+                                validity,
+                                Duration.between(
+                                                command.getCreatedAt(),
+                                                command.getExpiresAt()));
 
-        assertTrue(
-                creationTransaction
-                        .recoverIdempotencyCollision(request)
-                        .isEmpty());
+                assertEquals(
+                                0,
+                                command.getCreatedAt().getNano() % 1000);
 
-        assertEquals(
-                0L,
-                count(request.idempotencyKey()));
-    }
+                assertEquals(
+                                0,
+                                command.getAvailableAt().getNano() % 1000);
 
-    @Autowired
-    private jakarta.persistence.EntityManager entityManager;
+                assertEquals(
+                                0,
+                                command.getExpiresAt().getNano() % 1000);
+        }
 
-    private Command createPendingFixture(UUID key) {
+        @Test
+        void shouldPersistEmptyJsonObject() {
 
-        Instant createdAt = now();
+                CommandCreationRequest request = CommandCreationRequest.withDefaults(
+                                nodeId,
+                                CommandType.NO_OP,
+                                objectMapper.createObjectNode(),
+                                UUID.randomUUID());
 
-        return Command.createPending(
-                UUID.randomUUID(),
-                nodeId,
-                CommandType.NO_OP,
-                objectMapper.createObjectNode(),
-                1,
-                key,
-                0,
-                3,
-                createdAt,
-                createdAt.plusSeconds(300),
-                createdAt);
-    }
+                creationService.create(request);
+
+                assertEquals(
+                                objectMapper.createObjectNode(),
+                                load(request.idempotencyKey())
+                                                .getPayload());
+        }
+
+        @Test
+        void shouldPreserveUnicodePayload() {
+
+                String message = "CloudForge \u0915\u092E\u093E\u0902\u0921 "
+                                + "\uD83D\uDE80";
+
+                CommandCreationRequest request = CommandCreationRequest.withDefaults(
+                                nodeId,
+                                CommandType.NO_OP,
+                                objectMapper.createObjectNode()
+                                                .put("message", message),
+                                UUID.randomUUID());
+
+                creationService.create(request);
+
+                Command command = load(request.idempotencyKey());
+
+                assertEquals(
+                                message,
+                                command.getPayload()
+                                                .get("message")
+                                                .asText());
+        }
+
+        @Test
+        void shouldExposeCommittedCommandToIndependentTransaction() {
+
+                CommandCreationRequest request = defaultRequest();
+
+                CommandCreationResult result = creationService.create(request);
+
+                assertFalse(
+                                TransactionSynchronizationManager
+                                                .isActualTransactionActive());
+
+                UUID persistedId = inTransaction(
+                                () -> commands
+                                                .findByIdempotencyKey(
+                                                                request.idempotencyKey())
+                                                .orElseThrow()
+                                                .getId());
+
+                assertEquals(
+                                result.commandId(),
+                                persistedId);
+        }
+
+        // ========================================================
+        // F. Idempotency persistence
+        // ========================================================
+
+        @Test
+        void shouldReplayIdenticalRequestWithoutDuplicateInsertion() {
+
+                CommandCreationRequest request = defaultRequest();
+
+                CommandCreationResult first = creationService.create(request);
+
+                CommandCreationResult second = creationService.create(request);
+
+                assertTrue(first.newlyCreated());
+
+                assertTrue(second.isIdempotentReplay());
+
+                assertEquals(
+                                first.commandId(),
+                                second.commandId());
+
+                assertEquals(
+                                first.createdAt(),
+                                second.createdAt());
+
+                assertEquals(
+                                1L,
+                                count(request.idempotencyKey()));
+        }
+
+        @Test
+        void shouldNotModifyPersistedCommandDuringReplay() {
+
+                CommandCreationRequest request = defaultRequest();
+
+                creationService.create(request);
+
+                Command before = load(request.idempotencyKey());
+
+                creationService.create(request);
+
+                Command after = load(request.idempotencyKey());
+
+                assertEquals(
+                                before.getVersion(),
+                                after.getVersion());
+
+                assertEquals(
+                                before.getUpdatedAt(),
+                                after.getUpdatedAt());
+
+                assertEquals(
+                                before.getAvailableAt(),
+                                after.getAvailableAt());
+
+                assertEquals(
+                                before.getPayload(),
+                                after.getPayload());
+        }
+
+        @Test
+        void shouldRejectIncompatiblePayloadWithoutChangingCommand() {
+
+                CommandCreationRequest original = defaultRequest();
+
+                creationService.create(original);
+
+                CommandCreationRequest incompatible = CommandCreationRequest.withDefaults(
+                                nodeId,
+                                CommandType.NO_OP,
+                                objectMapper.createObjectNode()
+                                                .put("message", "Different"),
+                                original.idempotencyKey());
+
+                assertRejected(
+                                incompatible,
+                                CommandCreationException.Reason.IDEMPOTENCY_CONFLICT);
+
+                assertEquals(
+                                original.payload(),
+                                load(original.idempotencyKey())
+                                                .getPayload());
+
+                assertEquals(
+                                1L,
+                                count(original.idempotencyKey()));
+        }
+
+        @Test
+        void shouldRejectIncompatibleSchedulingParameters() {
+
+                CommandCreationRequest original = defaultRequest();
+
+                creationService.create(original);
+
+                CommandCreationRequest incompatible = customRequest(
+                                original.idempotencyKey(),
+                                original.payload(),
+                                original.priority(),
+                                original.maxAttempts(),
+                                Duration.ofSeconds(10),
+                                original.validityDuration());
+
+                assertRejected(
+                                incompatible,
+                                CommandCreationException.Reason.IDEMPOTENCY_CONFLICT);
+
+                assertEquals(
+                                1L,
+                                count(original.idempotencyKey()));
+        }
+
+        // ========================================================
+        // G. Node eligibility and replay
+        // ========================================================
+
+        @Test
+        void shouldRejectRegisteringNodeWithoutPersistingCommand() {
+
+                UUID registeringNode = UUID.randomUUID();
+
+                createNode(registeringNode, false);
+
+                try {
+
+                        CommandCreationRequest request = CommandCreationRequest.withDefaults(
+                                        registeringNode,
+                                        CommandType.NO_OP,
+                                        objectMapper.createObjectNode(),
+                                        UUID.randomUUID());
+
+                        assertRejected(
+                                        request,
+                                        CommandCreationException.Reason.NODE_NOT_ELIGIBLE);
+
+                        assertEquals(
+                                        0L,
+                                        count(request.idempotencyKey()));
+
+                } finally {
+
+                        inTransaction(() -> {
+
+                                jdbc.update(
+                                                "DELETE FROM nodes WHERE id = ?",
+                                                registeringNode);
+
+                                return null;
+                        });
+                }
+        }
+
+        @Test
+        void shouldRejectReadyNodeWithStaleHeartbeat() {
+
+                // Intentionally construct a stale READY fixture
+                // without waiting for the real heartbeat timeout.
+
+                inTransaction(() -> {
+
+                        jdbc.update(
+                                        """
+                                                        UPDATE nodes
+                                                        SET created_at =
+                                                                NOW() - INTERVAL '120 seconds',
+                                                            updated_at =
+                                                                NOW() - INTERVAL '90 seconds',
+                                                            status_changed_at =
+                                                                NOW() - INTERVAL '100 seconds',
+                                                            last_heartbeat_at =
+                                                                NOW() - INTERVAL '90 seconds'
+                                                        WHERE id = ?
+                                                        """,
+                                        nodeId);
+
+                        return null;
+                });
+
+                CommandCreationRequest request = defaultRequest();
+
+                CommandCreationException exception = assertThrows(
+                                CommandCreationException.class,
+                                () -> creationService.create(request));
+
+                // The background health monitor may have already
+                // transitioned the stale node to a non-READY state.
+
+                assertTrue(
+                                exception.getReason() == CommandCreationException.Reason.NODE_HEARTBEAT_STALE
+
+                                                || exception.getReason() == CommandCreationException.Reason.NODE_NOT_ELIGIBLE);
+
+                assertEquals(
+                                0L,
+                                count(request.idempotencyKey()));
+        }
+
+        @Test
+        void shouldReplayExistingCommandAfterNodeBecomesUnreachable() {
+
+                CommandCreationRequest request = defaultRequest();
+
+                CommandCreationResult original = creationService.create(request);
+
+                inTransaction(() -> {
+
+                        Node node = nodes.findByIdForUpdate(nodeId)
+                                        .orElseThrow();
+
+                        Instant changedAt = now();
+
+                        node.markSuspect(changedAt);
+
+                        node.markUnreachable(changedAt);
+
+                        nodes.flush();
+
+                        return null;
+                });
+
+                CommandCreationResult replay = creationService.create(request);
+
+                assertTrue(replay.isIdempotentReplay());
+
+                assertEquals(
+                                original.commandId(),
+                                replay.commandId());
+
+                CommandCreationRequest newRequest = defaultRequest();
+
+                assertRejected(
+                                newRequest,
+                                CommandCreationException.Reason.NODE_NOT_ELIGIBLE);
+
+                assertEquals(
+                                0L,
+                                count(newRequest.idempotencyKey()));
+        }
+
+        @Test
+        void shouldReplayCancelledCommandWithoutResettingState() {
+
+                CommandCreationRequest request = defaultRequest();
+
+                CommandCreationResult original = creationService.create(request);
+
+                inTransaction(() -> {
+
+                        Command command = commands.findByIdForUpdate(
+                                        original.commandId()).orElseThrow();
+
+                        command.cancel(now());
+
+                        commands.flush();
+
+                        return null;
+                });
+
+                CommandCreationResult replay = creationService.create(request);
+
+                assertTrue(replay.isIdempotentReplay());
+
+                assertEquals(
+                                CommandStatus.CANCELLED,
+                                replay.status());
+
+                assertNotNull(replay.completedAt());
+
+                assertEquals(
+                                original.commandId(),
+                                replay.commandId());
+
+                assertEquals(
+                                1L,
+                                count(request.idempotencyKey()));
+        }
+
+        // ========================================================
+        // H. Transaction rollback verification
+        // ========================================================
+
+        @Test
+        void shouldRollbackFlushedCommandWhenTransactionFails() {
+
+                UUID key = UUID.randomUUID();
+
+                RuntimeException deliberateFailure = new IllegalStateException(
+                                "Deliberate rollback test");
+
+                RuntimeException actual = assertThrows(
+                                RuntimeException.class,
+                                () -> inTransaction(() -> {
+
+                                        Command command = createPendingFixture(key);
+
+                                        jakarta.persistence.EntityManager em = entityManager;
+
+                                        em.persist(command);
+
+                                        em.flush();
+
+                                        assertEquals(
+                                                        1L,
+                                                        count(key));
+
+                                        throw deliberateFailure;
+                                }));
+
+                assertSame(deliberateFailure, actual);
+
+                assertEquals(0L, count(key));
+
+                assertFalse(
+                                commands.existsByIdempotencyKey(key));
+
+                assertFalse(
+                                TransactionSynchronizationManager
+                                                .isActualTransactionActive());
+        }
+
+        @Test
+        void shouldCreateCommandAfterPreviousInsertionRolledBack() {
+
+                UUID key = UUID.randomUUID();
+
+                transaction.executeWithoutResult(status -> {
+
+                        jdbc.execute(
+                                        "SET LOCAL lock_timeout = '10s'");
+
+                        jdbc.execute(
+                                        "SET LOCAL statement_timeout = '15s'");
+
+                        Command command = createPendingFixture(key);
+
+                        entityManager.persist(command);
+
+                        entityManager.flush();
+
+                        assertEquals(1L, count(key));
+
+                        status.setRollbackOnly();
+                });
+
+                assertEquals(0L, count(key));
+
+                CommandCreationRequest request = CommandCreationRequest.withDefaults(
+                                nodeId,
+                                CommandType.NO_OP,
+                                objectMapper.createObjectNode(),
+                                key);
+
+                CommandCreationResult result = creationService.create(request);
+
+                assertTrue(result.newlyCreated());
+
+                assertEquals(1L, count(key));
+
+                assertEquals(
+                                result.commandId(),
+                                load(key).getId());
+        }
+
+        @Test
+        void shouldReturnEmptyRecoveryForNonexistentKey() {
+
+                CommandCreationRequest request = defaultRequest();
+
+                assertTrue(
+                                creationTransaction
+                                                .recoverIdempotencyCollision(request)
+                                                .isEmpty());
+
+                assertEquals(
+                                0L,
+                                count(request.idempotencyKey()));
+        }
+
+        @Autowired
+        private jakarta.persistence.EntityManager entityManager;
+
+        private Command createPendingFixture(UUID key) {
+
+                Instant createdAt = now();
+
+                return Command.createPending(
+                                UUID.randomUUID(),
+                                nodeId,
+                                CommandType.NO_OP,
+                                objectMapper.createObjectNode(),
+                                1,
+                                key,
+                                0,
+                                3,
+                                createdAt,
+                                createdAt.plusSeconds(300),
+                                createdAt);
+        }
 }

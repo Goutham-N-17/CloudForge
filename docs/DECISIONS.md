@@ -2943,3 +2943,129 @@ remain separate infrastructure concerns.
 **Rationale:** The Control Plane Maven module is built before the Node Agent. Integration orchestration must not introduce an artificial production dependency between the modules.
 
 **Consequence:** The CI workflow requires a second verification stage using the freshly packaged Agent executable. The end-to-end test count is explicitly enforced.
+
+## ADR-147 - Explicit Command Retry Safety Classification
+
+**Status:** Accepted
+
+**Date:** 2026-12-13
+
+**Decision:** Automatically retry only command types explicitly
+classified as safe to retry. Initially, NO_OP is the only
+supported retry-safe command type.
+
+**Rationale:** An expired execution lease does not establish
+whether an external operation occurred.
+
+**Consequence:** Unsafe or unknown command types require
+reconciliation rather than blind execution retry.
+
+## ADR-148 - Bounded Exponential Retry Backoff
+
+**Status:** Accepted
+
+**Date:** 2026-12-13
+
+**Decision:** Calculate retry delays using an initial delay of two
+seconds, a multiplier of two and a maximum delay of sixty seconds.
+Enforce the existing command attempt budget and exclusive command
+expiration deadline.
+
+**Rationale:** Prevent unlimited retries and repeated immediate
+execution attempts.
+
+**Consequence:** A retry is scheduled only when its calculated
+availability timestamp is strictly before command expiration.
+Retry jitter remains future work.
+
+## ADR-149 - Atomic Lease Recovery Transactions
+
+**Status:** Accepted
+
+**Date:** 2026-12-13
+
+**Decision:** Recover each expired execution lease in an independent
+READ_COMMITTED transaction using node, command and attempt lock
+ordering. Revalidate ownership, current state and expiration after
+locking. Commit attempt expiration and the resulting command state
+atomically.
+
+**Rationale:** Prevent partial recovery and conflicting state
+transitions during concurrent claim, result and recovery operations.
+
+**Consequence:** Failed recovery transactions preserve the previously
+committed execution state. Duplicate recovery candidates are safely
+revalidated.
+
+## ADR-150 - Independent Pending Command Expiration
+
+**Status:** Accepted
+
+**Date:** 2026-12-13
+
+**Decision:** Process overdue PENDING commands independently from
+expired execution leases. Expire pending commands transactionally
+without modifying previously completed attempt history.
+
+**Rationale:** Pending commands may expire without ever receiving
+an execution assignment, including commands awaiting retry.
+
+**Consequence:** Expired pending commands cannot subsequently be
+allocated through normal command claiming.
+
+## ADR-151 - Bounded Deterministic Recovery Scanning
+
+**Status:** Accepted
+
+**Date:** 2026-12-13
+
+**Decision:** Discover recovery candidates through deterministic
+deadline and UUID keyset pagination. Retain independent scan
+cutoffs and cursors across bounded recovery cycles.
+
+**Rationale:** Avoid repeatedly processing only the first candidate
+page and improve progress across larger recovery workloads.
+
+**Consequence:** Candidate processing is bounded per cycle.
+Pagination cursors are in-memory and may restart from the beginning
+after a Control Plane restart.
+
+## ADR-152 - Dedicated Autonomous Recovery Scheduler
+
+**Status:** Accepted
+
+**Date:** 2026-12-13
+
+**Decision:** Execute recovery cycles through a dedicated
+single-threaded scheduler using configurable fixed-delay execution.
+Disable autonomous recovery in the standard test profile unless
+explicitly enabled by a test.
+
+**Rationale:** Separate recovery processing from node health
+monitoring and metric retention while preserving deterministic
+integration test behavior.
+
+**Consequence:** Individual candidate failures are isolated.
+Local scheduler execution is serialized. Distributed scheduler
+leader election remains future work.
+
+## ADR-153 - Single-Clock Integration Test Fixtures
+
+**Status:** Accepted
+
+**Date:** 2026-12-13
+
+**Decision:** Use the application clock for database fixture
+timestamps whenever subsequent domain operations depend on
+application-generated timestamps.
+
+**Rationale:** Independently generated PostgreSQL and Java
+timestamps can cause invalid lifecycle ordering.
+
+**Consequence:** Six existing command creation and claiming test
+fixtures use explicit JDBC timestamp parameters. Production
+timestamp validation remains unchanged.
+
+Direct SQL constraint fixtures that do not depend on these
+application-clock lifecycle operations may retain database-generated
+timestamps.

@@ -694,3 +694,95 @@ The integration suite uses the dedicated cloudforge_test database, uniquely name
 Fixture cleanup terminates the Agent process before deleting records in foreign-key-compatible order.
 
 All fixture deletion is restricted to the test database and fixture-owned records.
+
+## D2.10 - Durable Command Recovery
+
+### Schema compatibility
+
+D2.10 reuses the existing commands and command_attempts tables.
+
+Flyway migrations V1, V2 and V3 remain unchanged.
+
+No additional database schema migration is required.
+
+### Candidate discovery
+
+Expired execution lease discovery selects active CLAIMED attempts
+whose lease expiration timestamp is at or before the scan cutoff.
+
+Overdue pending command discovery selects PENDING commands whose
+expiration timestamp is at or before the scan cutoff.
+
+Recovery candidates are ordered by:
+
+1. Deadline ascending.
+2. UUID ascending.
+
+Keyset pagination uses the previous candidate deadline and UUID
+as the continuation cursor.
+
+This supports deterministic pagination when multiple candidates
+share the same expiration timestamp.
+
+### Transaction isolation and lock ordering
+
+Each recovery mutation executes in a separate REQUIRES_NEW
+transaction with READ_COMMITTED isolation.
+
+Execution lease recovery acquires pessimistic write locks in
+the following order:
+
+1. Node row.
+2. Command row.
+3. Command attempt row.
+
+Pending command expiration acquires the node and command locks
+in the same relative order.
+
+Locked entities are refreshed before lifecycle decisions are made.
+
+The recovery operation revalidates current database state and
+reads the authoritative application clock after acquiring locks.
+
+### Atomic recovery persistence
+
+The expired attempt and resulting command state are persisted
+within a single transaction.
+
+An unsuccessful recovery transaction rolls back both the
+attempt expiration and command state mutation.
+
+No intermediate RECONCILING state is committed when a safe retry
+is successfully scheduled within the same transaction.
+
+The original expired attempt remains part of command history.
+
+Scheduling a retry does not increment attemptCount.
+
+The attempt count increases only when a new execution attempt
+is successfully allocated.
+
+### Existing constraints
+
+Existing database protections remain applicable:
+
+- Unique command idempotency keys.
+- Unique command and attempt-number combinations.
+- At most one active attempt per command.
+- Bounded execution attempt counts.
+- Valid command availability and expiration timestamps.
+- Valid execution lease timestamps.
+- Consistent terminal states and completion timestamps.
+
+### Timestamp consistency in integration fixtures
+
+Test fixtures that invoke application-clock-based domain operations
+must use timestamps derived from the same application clock.
+
+Mixing PostgreSQL NOW() with independently generated Java timestamps
+can violate node lifecycle timestamp ordering.
+
+Six existing command creation and claiming test fixtures were
+corrected to use explicit Java-generated JDBC timestamps.
+
+Production timestamp validation remains unchanged.

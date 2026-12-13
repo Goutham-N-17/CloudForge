@@ -152,7 +152,7 @@ failures = int(root.attrib["failures"])
 errors = int(root.attrib["errors"])
 skipped = int(root.attrib["skipped"])
 
-expected = 16
+expected = 17
 
 print("=" * 60)
 print("CLOUDFORGE E2E ACCEPTANCE SUMMARY")

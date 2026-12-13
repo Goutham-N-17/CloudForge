@@ -2552,7 +2552,7 @@ D2.09 - Command Execution and Result Reporting.
 
 **Local verification status:** Passed.
 
-**Remote CI and merge status:** Pending.
+**Remote CI and merge status:** Passed and merged through PR #18.
 
 ### Completed implementation
 
@@ -2627,3 +2627,174 @@ The original intermittent failure was not conclusively diagnosed and remains a r
 - D2.10: Lease expiration, bounded retries and stale-result handling.
 - D2.11: Agent disconnection, restart and recovery.
 - D2.12: Final Day 02 regression, warning review, documentation and handoff.
+
+## D2.10 - Lease Expiration, Bounded Retries and Recovery
+
+**Implementation status:** Complete.
+
+**Local verification status:** Accepted across platform-specific
+regression runs and focused reruns.
+
+**Remote CI and merge status:** Pending.
+
+**Verification date:** 2026-12-13.
+
+### Completed implementation
+
+- Explicit command retry safety classification.
+- Bounded exponential retry backoff.
+- Expired lease candidate discovery.
+- Recovery ownership projection.
+- Transactional recovery locking and validation.
+- Atomic execution lease expiration.
+- Retry budget and deadline enforcement.
+- Independent pending command expiration.
+- Stale execution result rejection verification.
+- Deterministic keyset pagination.
+- Bounded recovery engine processing.
+- Dedicated autonomous recovery scheduler.
+- Recovery cycle statistics.
+- Real Agent restart and recovered-command execution verification.
+- Standard test profile scheduler isolation.
+- Existing integration fixture timestamp corrections.
+
+### Verified test coverage
+
+| Component | Tests | Suites |
+|---|---:|---:|
+| Common | 189 | 3 |
+| Control Plane, excluding real E2E | 3766 | 153 |
+| Node Agent | 5056 | 69 |
+| Real distributed E2E | 17 | 1 |
+| Total | 9028 | 226 |
+
+Compared with the D2.09 baseline:
+
+- Additional test cases: 452.
+- Additional test suites: 19.
+- Additional real distributed E2E scenarios: 1.
+
+The totals represent distinct test cases covered across separate
+platform-specific runs and focused reruns. They do not represent
+one uninterrupted successful Linux regression.
+
+### Windows clean regression
+
+The complete Maven clean verify build succeeded on 2026-12-13
+at 15:18:05 IST.
+
+| Module | Tests | Passed | Skipped |
+|---|---:|---:|---:|
+| Common | 189 | 189 | 0 |
+| Control Plane | 3783 | 3766 | 17 |
+| Node Agent | 4981 | 4794 | 187 |
+| Total | 8953 | 8749 | 204 |
+
+Failures: 0.
+
+Errors: 0.
+
+Linux-specific verification was performed separately.
+
+### Timestamp regression investigation
+
+An initial full regression encountered 46 timestamp-related
+test fixture errors.
+
+A subsequent regression identified 12 additional errors in the
+command claim API integration fixture.
+
+Six existing test classes were corrected:
+
+- CommandClaimConcurrencyTest.
+- CommandClaimCredentialConcurrencyTest.
+- CommandClaimPersistenceTest.
+- CommandCreationConcurrencyTest.
+- CommandCreationPersistenceTest.
+- CommandClaimApiIntegrationTest.
+
+The corrected fixtures derive node creation timestamps from the
+application clock rather than PostgreSQL NOW().
+
+The combined focused regression passed all 58 tests.
+
+The subsequent complete Windows clean regression succeeded.
+
+### Linux Node Agent regression
+
+The Linux Node Agent regression discovered all 5056 tests.
+
+The initial execution passed 5055 tests and encountered one
+HTTP security test failure.
+
+The affected test expected INVALID_CONTENT_TYPE but received
+REQUEST_TIMEOUT.
+
+The 12-test parameterized method passed on focused rerun.
+
+The complete affected 62-test security suite subsequently passed
+with zero failures, errors or skips.
+
+No production HTTP timeout or security validation changes were made.
+
+The precise cause of the intermittent timeout remains unconfirmed.
+
+A complete successful Linux CI regression remains mandatory
+before merging.
+
+### Distributed E2E acceptance
+
+All 17 real distributed E2E tests passed using the freshly
+packaged Node Agent executable.
+
+Failures: 0.
+
+Errors: 0.
+
+Skipped: 0.
+
+The final verification completed at 15:33:11 IST.
+
+The autonomous recovery scheduler recorded:
+
+    leases=1
+    pending=0
+    changed=1
+    processingFailures=0
+    discoveryFailures=0
+    outcomes={RETRY_SCHEDULED=1}
+
+The recovery E2E scenario verifies a controlled expired-lease
+fixture, autonomous retry scheduling and successful execution
+by a restarted real Agent using copied persisted identity and
+heartbeat sequence state.
+
+It does not simulate an actual process crash during the original
+execution attempt.
+
+### Architecture decisions
+
+ADR-147 through ADR-153 document the accepted retry, recovery,
+scheduler and test fixture architecture.
+
+### Remaining limitations
+
+- Exactly-once remote execution is not guaranteed.
+- Automatic retry currently supports NO_OP only.
+- Explicitly accepted execution failures remain terminal.
+- Unsafe execution outcomes require reconciliation.
+- Distributed scheduler leader election is not implemented.
+- Recovery scan cursors are not durable.
+- Production-scale recovery throughput remains unverified.
+- Intermittent HTTP test timeout risk remains recorded.
+- Mockito dynamic Java agent warnings require review.
+- Maven Shade resource overlap warnings require review.
+
+### Remaining milestone work
+
+- Review Git formatting and security integrity.
+- Commit and push D2.10.
+- Validate GitHub-hosted CI.
+- Merge D2.10 and synchronize the main branch.
+- D2.11: Agent disconnection, restart and recovery.
+- D2.12: Final Day 02 verification, documentation and handoff.

@@ -41,6 +41,8 @@ import java.util.concurrent.*;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -51,834 +53,741 @@ import static org.mockito.Mockito.*;
 @ActiveProfiles("test")
 class CommandCreationConcurrencyTest {
 
-    @Autowired
-    private CommandCreationService creationService;
+        @Autowired
+        private CommandCreationService creationService;
 
+        @Autowired
+        private NodeRepository nodes;
 
-    @Autowired
-    private NodeRepository nodes;
+        @Autowired
+        private JdbcTemplate jdbc;
 
-    @Autowired
-    private JdbcTemplate jdbc;
+        @Autowired
+        private PlatformTransactionManager transactionManager;
 
-    @Autowired
-    private PlatformTransactionManager transactionManager;
+        @Autowired
+        private ObjectMapper objectMapper;
 
-    @Autowired
-    private ObjectMapper objectMapper;
+        @Autowired
+        private Clock clock;
 
-    @Autowired
-    private Clock clock;
+        @MockitoSpyBean
+        private CommandNodeEligibilityPolicy eligibilityPolicy;
 
-    @MockitoSpyBean
-    private CommandNodeEligibilityPolicy eligibilityPolicy;
+        @MockitoSpyBean
+        private CommandIdempotencyViolationClassifier violationClassifier;
 
-    @MockitoSpyBean
-    private CommandIdempotencyViolationClassifier
-            violationClassifier;
+        private TransactionTemplate transaction;
 
-    private TransactionTemplate transaction;
+        private ExecutorService executor;
 
-    private ExecutorService executor;
+        private UUID nodeA;
 
-    private UUID nodeA;
+        private UUID nodeB;
 
-    private UUID nodeB;
+        private boolean testDatabaseVerified;
 
-    private boolean testDatabaseVerified;
+        // ========================================================
+        // A. Test infrastructure
+        // ========================================================
 
-    // ========================================================
-    // A. Test infrastructure
-    // ========================================================
+        @BeforeEach
+        void setUp() {
 
-    @BeforeEach
-    void setUp() {
+                assertEquals(
+                                "cloudforge_test",
+                                jdbc.queryForObject(
+                                                "SELECT current_database()",
+                                                String.class));
 
-        assertEquals(
-                "cloudforge_test",
-                jdbc.queryForObject(
-                        "SELECT current_database()",
-                        String.class
-                )
-        );
+                testDatabaseVerified = true;
 
-        testDatabaseVerified = true;
+                transaction = new TransactionTemplate(transactionManager);
 
-        transaction =
-                new TransactionTemplate(transactionManager);
+                transaction.setPropagationBehavior(
+                                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
-        transaction.setPropagationBehavior(
-                TransactionDefinition.PROPAGATION_REQUIRES_NEW
-        );
+                transaction.setIsolationLevel(
+                                TransactionDefinition.ISOLATION_READ_COMMITTED);
 
-        transaction.setIsolationLevel(
-                TransactionDefinition.ISOLATION_READ_COMMITTED
-        );
+                transaction.setTimeout(20);
 
-        transaction.setTimeout(20);
+                executor = Executors.newFixedThreadPool(2);
 
-        executor = Executors.newFixedThreadPool(2);
+                nodeA = UUID.randomUUID();
 
-        nodeA = UUID.randomUUID();
+                nodeB = UUID.randomUUID();
 
-        nodeB = UUID.randomUUID();
+                createReadyNode(nodeA);
 
-        createReadyNode(nodeA);
+                createReadyNode(nodeB);
 
-        createReadyNode(nodeB);
-
-        clearInvocations(
-                eligibilityPolicy,
-                violationClassifier
-        );
-    }
-
-    private <T> T inTransaction(
-            Supplier<T> operation
-    ) {
-
-        return transaction.execute(status -> {
-
-            jdbc.execute(
-                    "SET LOCAL lock_timeout = '10s'"
-            );
-
-            jdbc.execute(
-                    "SET LOCAL statement_timeout = '15s'"
-            );
-
-            return operation.get();
-        });
-    }
-
-    // ========================================================
-    // B. Committed READY node fixtures
-    // ========================================================
-
-    private void createReadyNode(UUID nodeId) {
-
-        inTransaction(() -> {
-
-            jdbc.update(
-                    """
-                    INSERT INTO nodes (
-                        id,
-                        node_name,
-                        hostname,
-                        platform,
-                        architecture,
-                        agent_version,
-                        cpu_capacity_millicores,
-                        memory_capacity_mib,
-                        status,
-                        status_changed_at,
-                        created_at,
-                        updated_at
-                    )
-                    VALUES (
-                        ?, ?, 'test-host',
-                        'Linux', 'x86_64',
-                        '0.1.0-SNAPSHOT',
-                        4000, 8192,
-                        'REGISTERING',
-                        NOW(), NOW(), NOW()
-                    )
-                    """,
-                    nodeId,
-                    "command-create-concurrency-" + nodeId
-            );
-
-            Node node = nodes.findByIdForUpdate(nodeId)
-                    .orElseThrow();
-
-            Instant now = clock.instant()
-                    .truncatedTo(ChronoUnit.MICROS);
-
-            node.acceptHeartbeat(
-                    node.getRegistrationEpoch(),
-                    1L,
-                    10.0,
-                    1024L,
-                    null,
-                    0,
-                    now
-            );
-
-            node.markReady(now);
-
-            nodes.flush();
-
-            assertEquals(
-                    NodeStatus.READY,
-                    node.getStatus()
-            );
-
-            assertNotNull(
-                    node.getLastHeartbeatAt()
-            );
-
-            return null;
-        });
-    }
-
-    // ========================================================
-    // C. Fixture cleanup
-    // ========================================================
-
-    @AfterEach
-    void cleanUp() throws InterruptedException {
-
-        if (executor != null) {
-
-            executor.shutdownNow();
-
-            assertTrue(
-                    executor.awaitTermination(
-                            30,
-                            TimeUnit.SECONDS
-                    ),
-                    "Concurrent creation executor did not terminate"
-            );
+                clearInvocations(
+                                eligibilityPolicy,
+                                violationClassifier);
         }
 
-        if (!testDatabaseVerified
-                || transaction == null) {
+        private <T> T inTransaction(
+                        Supplier<T> operation) {
 
-            return;
+                return transaction.execute(status -> {
+
+                        jdbc.execute(
+                                        "SET LOCAL lock_timeout = '10s'");
+
+                        jdbc.execute(
+                                        "SET LOCAL statement_timeout = '15s'");
+
+                        return operation.get();
+                });
         }
 
-        if (nodeA != null) {
-            cleanNode(nodeA);
+        // ========================================================
+        // B. Committed READY node fixtures
+        // ========================================================
+
+        private void createReadyNode(UUID nodeId) {
+
+                inTransaction(() -> {
+                        java.sql.Timestamp fixtureTimestamp = java.sql.Timestamp.from(
+                                        clock.instant()
+                                                        .truncatedTo(
+                                                                        java.time.temporal.ChronoUnit.MICROS));
+
+                        jdbc.update(
+                                        """
+                                                        INSERT INTO nodes (
+                                                            id,
+                                                            node_name,
+                                                            hostname,
+                                                            platform,
+                                                            architecture,
+                                                            agent_version,
+                                                            cpu_capacity_millicores,
+                                                            memory_capacity_mib,
+                                                            status,
+                                                            status_changed_at,
+                                                            created_at,
+                                                            updated_at
+                                                        )
+                                                        VALUES (
+                                                            ?, ?, 'test-host',
+                                                            'Linux', 'x86_64',
+                                                            '0.1.0-SNAPSHOT',
+                                                            4000, 8192,
+                                                            'REGISTERING',
+                                                            ?, ?, ?
+                                                        )
+                                                        """,
+                                        nodeId,
+                                        "command-create-concurrency-" + nodeId,
+                                        fixtureTimestamp,
+                                        fixtureTimestamp,
+                                        fixtureTimestamp);
+
+                        Node node = nodes.findByIdForUpdate(nodeId)
+                                        .orElseThrow();
+
+                        Instant now = clock.instant()
+                                        .truncatedTo(ChronoUnit.MICROS);
+
+                        node.acceptHeartbeat(
+                                        node.getRegistrationEpoch(),
+                                        1L,
+                                        10.0,
+                                        1024L,
+                                        null,
+                                        0,
+                                        now);
+
+                        node.markReady(now);
+
+                        nodes.flush();
+
+                        assertEquals(
+                                        NodeStatus.READY,
+                                        node.getStatus());
+
+                        assertNotNull(
+                                        node.getLastHeartbeatAt());
+
+                        return null;
+                });
         }
 
-        if (nodeB != null) {
-            cleanNode(nodeB);
+        // ========================================================
+        // C. Fixture cleanup
+        // ========================================================
+
+        @AfterEach
+        void cleanUp() throws InterruptedException {
+
+                if (executor != null) {
+
+                        executor.shutdownNow();
+
+                        assertTrue(
+                                        executor.awaitTermination(
+                                                        30,
+                                                        TimeUnit.SECONDS),
+                                        "Concurrent creation executor did not terminate");
+                }
+
+                if (!testDatabaseVerified
+                                || transaction == null) {
+
+                        return;
+                }
+
+                if (nodeA != null) {
+                        cleanNode(nodeA);
+                }
+
+                if (nodeB != null) {
+                        cleanNode(nodeB);
+                }
         }
-    }
 
-    private void cleanNode(UUID nodeId) {
+        private void cleanNode(UUID nodeId) {
 
-        inTransaction(() -> {
+                inTransaction(() -> {
 
-            jdbc.update(
-                    """
-                    DELETE FROM command_attempts
-                    WHERE command_id IN (
-                        SELECT id
-                        FROM commands
-                        WHERE node_id = ?
-                    )
-                    """,
-                    nodeId
-            );
+                        jdbc.update(
+                                        """
+                                                        DELETE FROM command_attempts
+                                                        WHERE command_id IN (
+                                                            SELECT id
+                                                            FROM commands
+                                                            WHERE node_id = ?
+                                                        )
+                                                        """,
+                                        nodeId);
 
-            jdbc.update(
-                    "DELETE FROM commands WHERE node_id = ?",
-                    nodeId
-            );
+                        jdbc.update(
+                                        "DELETE FROM commands WHERE node_id = ?",
+                                        nodeId);
 
-            jdbc.update(
-                    "DELETE FROM nodes WHERE id = ?",
-                    nodeId
-            );
+                        jdbc.update(
+                                        "DELETE FROM nodes WHERE id = ?",
+                                        nodeId);
 
-            return null;
-        });
-    }
-
-    // ========================================================
-    // D. Request and concurrency helpers
-    // ========================================================
-
-    private CommandCreationRequest request(
-            UUID nodeId,
-            UUID key,
-            String message
-    ) {
-
-        return CommandCreationRequest.withDefaults(
-                nodeId,
-                CommandType.NO_OP,
-                objectMapper.createObjectNode()
-                        .put("message", message),
-                key
-        );
-    }
-
-    private void await(CountDownLatch latch) {
-
-        try {
-
-            assertTrue(
-                    latch.await(10, TimeUnit.SECONDS),
-                    "Timed out waiting for start signal"
-            );
-
-        } catch (InterruptedException exception) {
-
-            Thread.currentThread().interrupt();
-
-            throw new IllegalStateException(
-                    "Test coordination interrupted",
-                    exception
-            );
+                        return null;
+                });
         }
-    }
 
-    private void await(CyclicBarrier barrier) {
+        // ========================================================
+        // D. Request and concurrency helpers
+        // ========================================================
 
-        try {
+        private CommandCreationRequest request(
+                        UUID nodeId,
+                        UUID key,
+                        String message) {
 
-            barrier.await(
-                    10,
-                    TimeUnit.SECONDS
-            );
+                return CommandCreationRequest.withDefaults(
+                                nodeId,
+                                CommandType.NO_OP,
+                                objectMapper.createObjectNode()
+                                                .put("message", message),
+                                key);
+        }
 
-        } catch (InterruptedException exception) {
+        private void await(CountDownLatch latch) {
 
-            Thread.currentThread().interrupt();
+                try {
 
-            throw new IllegalStateException(
-                    "Barrier coordination interrupted",
-                    exception
-            );
+                        assertTrue(
+                                        latch.await(10, TimeUnit.SECONDS),
+                                        "Timed out waiting for start signal");
 
-        } catch (
-                BrokenBarrierException
-                | TimeoutException exception
+                } catch (InterruptedException exception) {
+
+                        Thread.currentThread().interrupt();
+
+                        throw new IllegalStateException(
+                                        "Test coordination interrupted",
+                                        exception);
+                }
+        }
+
+        private void await(CyclicBarrier barrier) {
+
+                try {
+
+                        barrier.await(
+                                        10,
+                                        TimeUnit.SECONDS);
+
+                } catch (InterruptedException exception) {
+
+                        Thread.currentThread().interrupt();
+
+                        throw new IllegalStateException(
+                                        "Barrier coordination interrupted",
+                                        exception);
+
+                } catch (
+                                BrokenBarrierException
+                                | TimeoutException exception) {
+
+                        throw new IllegalStateException(
+                                        "Both transactions did not reach insertion",
+                                        exception);
+                }
+        }
+
+        private long countCommands(UUID key) {
+
+                Long count = jdbc.queryForObject(
+                                """
+                                                SELECT COUNT(*)
+                                                FROM commands
+                                                WHERE idempotency_key = ?
+                                                """,
+                                Long.class,
+                                key);
+
+                return count == null ? 0L : count;
+        }
+
+        // ========================================================
+        // E. Concurrent call outcome
+        // ========================================================
+
+        private record CreationOutcome(
+
+                        CommandCreationResult result,
+
+                        CommandCreationException.Reason rejection
+
         ) {
 
-            throw new IllegalStateException(
-                    "Both transactions did not reach insertion",
-                    exception
-            );
-        }
-    }
+                boolean succeeded() {
+                        return result != null;
+                }
 
-    private long countCommands(UUID key) {
+                boolean created() {
+                        return result != null
+                                        && result.newlyCreated();
+                }
 
-        Long count = jdbc.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM commands
-                WHERE idempotency_key = ?
-                """,
-                Long.class,
-                key
-        );
+                boolean replayed() {
+                        return result != null
+                                        && result.isIdempotentReplay();
+                }
 
-        return count == null ? 0L : count;
-    }
-
-    // ========================================================
-    // E. Concurrent call outcome
-    // ========================================================
-
-    private record CreationOutcome(
-
-            CommandCreationResult result,
-
-            CommandCreationException.Reason rejection
-
-    ) {
-
-        boolean succeeded() {
-            return result != null;
+                boolean conflicted() {
+                        return rejection == CommandCreationException.Reason.IDEMPOTENCY_CONFLICT;
+                }
         }
 
-        boolean created() {
-            return result != null
-                    && result.newlyCreated();
+        private CreationOutcome executeCreation(
+                        CommandCreationRequest request) {
+
+                try {
+
+                        return new CreationOutcome(
+                                        creationService.create(request),
+                                        null);
+
+                } catch (CommandCreationException exception) {
+
+                        return new CreationOutcome(
+                                        null,
+                                        exception.getReason());
+
+                } finally {
+
+                        assertFalse(
+                                        TransactionSynchronizationManager
+                                                        .isActualTransactionActive(),
+                                        "Creation transaction leaked");
+                }
         }
 
-        boolean replayed() {
-            return result != null
-                    && result.isIdempotentReplay();
-        }
+        private List<CreationOutcome> runConcurrently(
 
-        boolean conflicted() {
-            return rejection
-                    == CommandCreationException.Reason
-                            .IDEMPOTENCY_CONFLICT;
-        }
-    }
+                        CommandCreationRequest first,
 
-    private CreationOutcome executeCreation(
-            CommandCreationRequest request
-    ) {
+                        CommandCreationRequest second
 
-        try {
+        ) throws Exception {
 
-            return new CreationOutcome(
-                    creationService.create(request),
-                    null
-            );
+                CountDownLatch ready = new CountDownLatch(2);
 
-        } catch (CommandCreationException exception) {
+                CountDownLatch start = new CountDownLatch(1);
 
-            return new CreationOutcome(
-                    null,
-                    exception.getReason()
-            );
+                Future<CreationOutcome> firstFuture = executor.submit(() -> {
 
-        } finally {
+                        ready.countDown();
 
-            assertFalse(
-                    TransactionSynchronizationManager
-                            .isActualTransactionActive(),
-                    "Creation transaction leaked"
-            );
-        }
-    }
+                        await(start);
 
-    private List<CreationOutcome> runConcurrently(
-
-            CommandCreationRequest first,
-
-            CommandCreationRequest second
-
-    ) throws Exception {
-
-        CountDownLatch ready =
-                new CountDownLatch(2);
-
-        CountDownLatch start =
-                new CountDownLatch(1);
-
-        Future<CreationOutcome> firstFuture =
-                executor.submit(() -> {
-
-                    ready.countDown();
-
-                    await(start);
-
-                    return executeCreation(first);
+                        return executeCreation(first);
                 });
 
-        Future<CreationOutcome> secondFuture =
-                executor.submit(() -> {
+                Future<CreationOutcome> secondFuture = executor.submit(() -> {
 
-                    ready.countDown();
+                        ready.countDown();
 
-                    await(start);
+                        await(start);
 
-                    return executeCreation(second);
+                        return executeCreation(second);
                 });
 
-        try {
+                try {
 
-            await(ready);
+                        await(ready);
 
-            start.countDown();
+                        start.countDown();
 
-            return List.of(
-                    firstFuture.get(
-                            30,
-                            TimeUnit.SECONDS
-                    ),
-                    secondFuture.get(
-                            30,
-                            TimeUnit.SECONDS
-                    )
-            );
+                        return List.of(
+                                        firstFuture.get(
+                                                        30,
+                                                        TimeUnit.SECONDS),
+                                        secondFuture.get(
+                                                        30,
+                                                        TimeUnit.SECONDS));
 
-        } finally {
+                } finally {
 
-            start.countDown();
+                        start.countDown();
 
-            if (!firstFuture.isDone()) {
-                firstFuture.cancel(true);
-            }
+                        if (!firstFuture.isDone()) {
+                                firstFuture.cancel(true);
+                        }
 
-            if (!secondFuture.isDone()) {
-                secondFuture.cancel(true);
-            }
+                        if (!secondFuture.isDone()) {
+                                secondFuture.cancel(true);
+                        }
+                }
         }
-    }
 
-    private CreationOutcome winner(
-            List<CreationOutcome> outcomes
-    ) {
+        private CreationOutcome winner(
+                        List<CreationOutcome> outcomes) {
 
-        return outcomes.stream()
-                .filter(CreationOutcome::created)
-                .findFirst()
-                .orElseThrow();
-    }
+                return outcomes.stream()
+                                .filter(CreationOutcome::created)
+                                .findFirst()
+                                .orElseThrow();
+        }
 
-    // ========================================================
-    // F. Deterministic cross-node collision coordination
-    // ========================================================
+        // ========================================================
+        // F. Deterministic cross-node collision coordination
+        // ========================================================
 
-    private void forceCrossNodeCollision() {
+        private void forceCrossNodeCollision() {
 
-        CyclicBarrier insertionBarrier =
-                new CyclicBarrier(2);
+                CyclicBarrier insertionBarrier = new CyclicBarrier(2);
 
-        doAnswer(invocation -> {
+                doAnswer(invocation -> {
 
-            // Preserve the real eligibility validation.
+                        // Preserve the real eligibility validation.
 
-            invocation.callRealMethod();
+                        invocation.callRealMethod();
 
-            Node node = invocation.getArgument(0);
+                        Node node = invocation.getArgument(0);
 
-            if (node.getId().equals(nodeA)
-                    || node.getId().equals(nodeB)) {
+                        if (node.getId().equals(nodeA)
+                                        || node.getId().equals(nodeB)) {
+
+                                assertTrue(
+                                                TransactionSynchronizationManager
+                                                                .isActualTransactionActive());
+
+                                // Bound the database operations
+                                // inside the actual creation transaction.
+
+                                jdbc.execute(
+                                                "SET LOCAL lock_timeout = '10s'");
+
+                                jdbc.execute(
+                                                "SET LOCAL statement_timeout = '15s'");
+
+                                // Both transactions have completed their
+                                // idempotency lookups and hold different
+                                // target-node locks.
+
+                                await(insertionBarrier);
+                        }
+
+                        return null;
+
+                }).when(eligibilityPolicy)
+                                .validate(
+                                                any(Node.class),
+                                                eq(CommandType.NO_OP),
+                                                any(Instant.class));
+        }
+
+        // ========================================================
+        // G. Concurrent creation tests
+        // ========================================================
+
+        @Test
+        void shouldCreateOnlyOneCommandForIdenticalRequests()
+                        throws Exception {
+
+                UUID key = UUID.randomUUID();
+
+                CommandCreationRequest request = request(nodeA, key, "Identical request");
+
+                List<CreationOutcome> outcomes = runConcurrently(request, request);
+
+                assertEquals(
+                                2L,
+                                outcomes.stream()
+                                                .filter(CreationOutcome::succeeded)
+                                                .count());
+
+                assertEquals(
+                                1L,
+                                outcomes.stream()
+                                                .filter(CreationOutcome::created)
+                                                .count());
+
+                assertEquals(
+                                1L,
+                                outcomes.stream()
+                                                .filter(CreationOutcome::replayed)
+                                                .count());
+
+                assertEquals(
+                                outcomes.get(0).result().commandId(),
+                                outcomes.get(1).result().commandId());
+
+                assertEquals(1L, countCommands(key));
+
+                verifyNoInteractions(violationClassifier);
+        }
+
+        @Test
+        void shouldRejectIncompatibleConcurrentRequestsForSameNode()
+                        throws Exception {
+
+                UUID key = UUID.randomUUID();
+
+                CommandCreationRequest first = request(nodeA, key, "First message");
+
+                CommandCreationRequest second = request(nodeA, key, "Second message");
+
+                List<CreationOutcome> outcomes = runConcurrently(first, second);
+
+                assertEquals(
+                                1L,
+                                outcomes.stream()
+                                                .filter(CreationOutcome::created)
+                                                .count());
+
+                assertEquals(
+                                1L,
+                                outcomes.stream()
+                                                .filter(CreationOutcome::conflicted)
+                                                .count());
+
+                assertEquals(1L, countCommands(key));
+        }
+
+        @Test
+        void shouldRecoverActualCrossNodeUniqueConstraintCollision()
+                        throws Exception {
+
+                UUID key = UUID.randomUUID();
+
+                CommandCreationRequest first = request(nodeA, key, "Same message");
+
+                CommandCreationRequest second = request(nodeB, key, "Same message");
+
+                forceCrossNodeCollision();
+
+                List<CreationOutcome> outcomes = runConcurrently(first, second);
+
+                assertEquals(
+                                1L,
+                                outcomes.stream()
+                                                .filter(CreationOutcome::created)
+                                                .count());
+
+                assertEquals(
+                                1L,
+                                outcomes.stream()
+                                                .filter(CreationOutcome::conflicted)
+                                                .count());
+
+                assertEquals(1L, countCommands(key));
+
+                // Prove the actual exception-classification
+                // path was invoked.
+
+                verify(violationClassifier, times(1))
+                                .isIdempotencyViolation(
+                                                any(RuntimeException.class));
+
+                CommandCreationResult successful = winner(outcomes).result();
+
+                UUID persistedId = jdbc.queryForObject(
+                                """
+                                                SELECT id
+                                                FROM commands
+                                                WHERE idempotency_key = ?
+                                                """,
+                                UUID.class,
+                                key);
+
+                assertEquals(
+                                successful.commandId(),
+                                persistedId);
+        }
+
+        @Test
+        void shouldCreateBothCommandsWhenKeysAreDifferent()
+                        throws Exception {
+
+                UUID firstKey = UUID.randomUUID();
+
+                UUID secondKey = UUID.randomUUID();
+
+                CommandCreationRequest first = request(nodeA, firstKey, "First command");
+
+                CommandCreationRequest second = request(nodeB, secondKey, "Second command");
+
+                forceCrossNodeCollision();
+
+                List<CreationOutcome> outcomes = runConcurrently(first, second);
 
                 assertTrue(
-                        TransactionSynchronizationManager
-                                .isActualTransactionActive()
-                );
-
-                // Bound the database operations
-                // inside the actual creation transaction.
-
-                jdbc.execute(
-                        "SET LOCAL lock_timeout = '10s'"
-                );
-
-                jdbc.execute(
-                        "SET LOCAL statement_timeout = '15s'"
-                );
-
-                // Both transactions have completed their
-                // idempotency lookups and hold different
-                // target-node locks.
-
-                await(insertionBarrier);
-            }
-
-            return null;
+                                outcomes.stream()
+                                                .allMatch(CreationOutcome::created));
 
-        }).when(eligibilityPolicy)
-                .validate(
-                        any(Node.class),
-                        eq(CommandType.NO_OP),
-                        any(Instant.class)
-                );
-    }
+                assertNotEquals(
+                                outcomes.get(0).result().commandId(),
+                                outcomes.get(1).result().commandId());
 
-    // ========================================================
-    // G. Concurrent creation tests
-    // ========================================================
+                assertEquals(1L, countCommands(firstKey));
 
-    @Test
-    void shouldCreateOnlyOneCommandForIdenticalRequests()
-            throws Exception {
-
-        UUID key = UUID.randomUUID();
-
-        CommandCreationRequest request =
-                request(nodeA, key, "Identical request");
+                assertEquals(1L, countCommands(secondKey));
 
-        List<CreationOutcome> outcomes =
-                runConcurrently(request, request);
+                verifyNoInteractions(violationClassifier);
+        }
 
-        assertEquals(
-                2L,
-                outcomes.stream()
-                        .filter(CreationOutcome::succeeded)
-                        .count()
-        );
-
-        assertEquals(
-                1L,
-                outcomes.stream()
-                        .filter(CreationOutcome::created)
-                        .count()
-        );
-
-        assertEquals(
-                1L,
-                outcomes.stream()
-                        .filter(CreationOutcome::replayed)
-                        .count()
-        );
-
-        assertEquals(
-                outcomes.get(0).result().commandId(),
-                outcomes.get(1).result().commandId()
-        );
-
-        assertEquals(1L, countCommands(key));
-
-        verifyNoInteractions(violationClassifier);
-    }
-
-    @Test
-    void shouldRejectIncompatibleConcurrentRequestsForSameNode()
-            throws Exception {
-
-        UUID key = UUID.randomUUID();
-
-        CommandCreationRequest first =
-                request(nodeA, key, "First message");
+        @Test
+        void shouldReplayWinningCommandAfterCrossNodeCollision()
+                        throws Exception {
 
-        CommandCreationRequest second =
-                request(nodeA, key, "Second message");
+                UUID key = UUID.randomUUID();
 
-        List<CreationOutcome> outcomes =
-                runConcurrently(first, second);
-
-        assertEquals(
-                1L,
-                outcomes.stream()
-                        .filter(CreationOutcome::created)
-                        .count()
-        );
+                CommandCreationRequest first = request(nodeA, key, "Replay test");
 
-        assertEquals(
-                1L,
-                outcomes.stream()
-                        .filter(CreationOutcome::conflicted)
-                        .count()
-        );
+                CommandCreationRequest second = request(nodeB, key, "Replay test");
 
-        assertEquals(1L, countCommands(key));
-    }
+                forceCrossNodeCollision();
 
-    @Test
-    void shouldRecoverActualCrossNodeUniqueConstraintCollision()
-            throws Exception {
+                List<CreationOutcome> outcomes = runConcurrently(first, second);
 
-        UUID key = UUID.randomUUID();
+                CommandCreationResult successful = winner(outcomes).result();
 
-        CommandCreationRequest first =
-                request(nodeA, key, "Same message");
+                assertEquals(
+                                1L,
+                                outcomes.stream()
+                                                .filter(CreationOutcome::conflicted)
+                                                .count());
 
-        CommandCreationRequest second =
-                request(nodeB, key, "Same message");
+                CommandCreationRequest winningRequest = successful.nodeId().equals(nodeA)
+                                ? first
+                                : second;
 
-        forceCrossNodeCollision();
+                CommandCreationResult replay = creationService.create(winningRequest);
 
-        List<CreationOutcome> outcomes =
-                runConcurrently(first, second);
+                assertTrue(replay.isIdempotentReplay());
 
-        assertEquals(
-                1L,
-                outcomes.stream()
-                        .filter(CreationOutcome::created)
-                        .count()
-        );
+                assertEquals(
+                                successful.commandId(),
+                                replay.commandId());
 
-        assertEquals(
-                1L,
-                outcomes.stream()
-                        .filter(CreationOutcome::conflicted)
-                        .count()
-        );
+                assertEquals(
+                                CommandStatus.PENDING,
+                                replay.status());
 
-        assertEquals(1L, countCommands(key));
+                assertEquals(0, replay.attemptCount());
 
-        // Prove the actual exception-classification
-        // path was invoked.
+                assertEquals(1L, countCommands(key));
 
-        verify(violationClassifier, times(1))
-                .isIdempotencyViolation(
-                        any(RuntimeException.class)
-                );
+                verify(violationClassifier, times(1))
+                                .isIdempotencyViolation(
+                                                any(RuntimeException.class));
+        }
 
-        CommandCreationResult successful =
-                winner(outcomes).result();
+        @Test
+        void shouldRemainOperationalAfterDatabaseCollision()
+                        throws Exception {
 
-        UUID persistedId = jdbc.queryForObject(
-                """
-                SELECT id
-                FROM commands
-                WHERE idempotency_key = ?
-                """,
-                UUID.class,
-                key
-        );
+                UUID conflictingKey = UUID.randomUUID();
 
-        assertEquals(
-                successful.commandId(),
-                persistedId
-        );
-    }
+                CommandCreationRequest first = request(
+                                nodeA,
+                                conflictingKey,
+                                "Collision test");
 
-    @Test
-    void shouldCreateBothCommandsWhenKeysAreDifferent()
-            throws Exception {
+                CommandCreationRequest second = request(
+                                nodeB,
+                                conflictingKey,
+                                "Collision test");
 
-        UUID firstKey = UUID.randomUUID();
+                forceCrossNodeCollision();
 
-        UUID secondKey = UUID.randomUUID();
+                List<CreationOutcome> outcomes = runConcurrently(first, second);
 
-        CommandCreationRequest first =
-                request(nodeA, firstKey, "First command");
+                assertEquals(
+                                1L,
+                                outcomes.stream()
+                                                .filter(CreationOutcome::created)
+                                                .count());
 
-        CommandCreationRequest second =
-                request(nodeB, secondKey, "Second command");
+                assertEquals(
+                                1L,
+                                outcomes.stream()
+                                                .filter(CreationOutcome::conflicted)
+                                                .count());
 
-        forceCrossNodeCollision();
+                verify(violationClassifier, times(1))
+                                .isIdempotencyViolation(
+                                                any(RuntimeException.class));
 
-        List<CreationOutcome> outcomes =
-                runConcurrently(first, second);
+                // Remove only the test synchronization behavior.
+                // The real eligibility policy remains operational.
 
-        assertTrue(
-                outcomes.stream()
-                        .allMatch(CreationOutcome::created)
-        );
+                reset(eligibilityPolicy);
 
-        assertNotEquals(
-                outcomes.get(0).result().commandId(),
-                outcomes.get(1).result().commandId()
-        );
+                UUID successfulNode = winner(outcomes).result().nodeId();
 
-        assertEquals(1L, countCommands(firstKey));
+                UUID losingNode = successfulNode.equals(nodeA)
+                                ? nodeB
+                                : nodeA;
 
-        assertEquals(1L, countCommands(secondKey));
+                UUID newKey = UUID.randomUUID();
 
-        verifyNoInteractions(violationClassifier);
-    }
+                CommandCreationResult newResult = creationService.create(
+                                request(
+                                                losingNode,
+                                                newKey,
+                                                "Creation after rollback"));
 
-    @Test
-    void shouldReplayWinningCommandAfterCrossNodeCollision()
-            throws Exception {
+                assertTrue(newResult.newlyCreated());
 
-        UUID key = UUID.randomUUID();
-
-        CommandCreationRequest first =
-                request(nodeA, key, "Replay test");
-
-        CommandCreationRequest second =
-                request(nodeB, key, "Replay test");
-
-        forceCrossNodeCollision();
-
-        List<CreationOutcome> outcomes =
-                runConcurrently(first, second);
-
-        CommandCreationResult successful =
-                winner(outcomes).result();
-
-        assertEquals(
-                1L,
-                outcomes.stream()
-                        .filter(CreationOutcome::conflicted)
-                        .count()
-        );
-
-        CommandCreationRequest winningRequest =
-                successful.nodeId().equals(nodeA)
-                        ? first
-                        : second;
-
-        CommandCreationResult replay =
-                creationService.create(winningRequest);
-
-        assertTrue(replay.isIdempotentReplay());
-
-        assertEquals(
-                successful.commandId(),
-                replay.commandId()
-        );
-
-        assertEquals(
-                CommandStatus.PENDING,
-                replay.status()
-        );
-
-        assertEquals(0, replay.attemptCount());
-
-        assertEquals(1L, countCommands(key));
-
-        verify(violationClassifier, times(1))
-                .isIdempotencyViolation(
-                        any(RuntimeException.class)
-                );
-    }
-
-    @Test
-    void shouldRemainOperationalAfterDatabaseCollision()
-            throws Exception {
-
-        UUID conflictingKey = UUID.randomUUID();
-
-        CommandCreationRequest first =
-                request(
-                        nodeA,
-                        conflictingKey,
-                        "Collision test"
-                );
-
-        CommandCreationRequest second =
-                request(
-                        nodeB,
-                        conflictingKey,
-                        "Collision test"
-                );
-
-        forceCrossNodeCollision();
-
-        List<CreationOutcome> outcomes =
-                runConcurrently(first, second);
-
-        assertEquals(
-                1L,
-                outcomes.stream()
-                        .filter(CreationOutcome::created)
-                        .count()
-        );
-
-        assertEquals(
-                1L,
-                outcomes.stream()
-                        .filter(CreationOutcome::conflicted)
-                        .count()
-        );
-
-        verify(violationClassifier, times(1))
-                .isIdempotencyViolation(
-                        any(RuntimeException.class)
-                );
-
-        // Remove only the test synchronization behavior.
-        // The real eligibility policy remains operational.
-
-        reset(eligibilityPolicy);
-
-        UUID successfulNode =
-                winner(outcomes).result().nodeId();
-
-        UUID losingNode =
-                successfulNode.equals(nodeA)
-                        ? nodeB
-                        : nodeA;
-
-        UUID newKey = UUID.randomUUID();
-
-        CommandCreationResult newResult =
-                creationService.create(
-                        request(
+                assertEquals(
                                 losingNode,
-                                newKey,
-                                "Creation after rollback"
-                        )
-                );
+                                newResult.nodeId());
 
-        assertTrue(newResult.newlyCreated());
+                assertEquals(
+                                1L,
+                                countCommands(conflictingKey));
 
-        assertEquals(
-                losingNode,
-                newResult.nodeId()
-        );
+                assertEquals(
+                                1L,
+                                countCommands(newKey));
 
-        assertEquals(
-                1L,
-                countCommands(conflictingKey)
-        );
-
-        assertEquals(
-                1L,
-                countCommands(newKey)
-        );
-
-        assertFalse(
-                TransactionSynchronizationManager
-                        .isActualTransactionActive()
-        );
-    }
+                assertFalse(
+                                TransactionSynchronizationManager
+                                                .isActualTransactionActive());
+        }
 }
