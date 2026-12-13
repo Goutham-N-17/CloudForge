@@ -1715,3 +1715,142 @@ Database synchronization protects allocation and result persistence, while Agent
 The architecture is verified using real HTTP requests, PostgreSQL transactions and an independently launched packaged Node Agent.
 
 The end-to-end test suite contains 16 tests covering enrollment, command execution, durability, sequential processing, heartbeat continuity, authentication failures and cooperative shutdown.
+
+## D2.10 - Command Lease Recovery Architecture
+
+### Overview
+
+The Control Plane owns command recovery decisions.
+
+Node Agents do not independently extend expired execution leases
+or allocate replacement execution attempts.
+
+Recovery is implemented through dedicated domain policies,
+candidate discovery services, transactional recovery operations
+and an autonomous background scheduler.
+
+### Recovery components
+
+| Component | Responsibility |
+|---|---|
+| CommandRetrySafetyPolicy | Classify automatic retry eligibility |
+| CommandRetryBackoffPolicy | Calculate bounded retry delay |
+| CommandRetrySchedulingPolicy | Enforce retry budget and deadline |
+| CommandRecoveryCandidateService | Discover recovery candidates |
+| CommandRecoveryLocker | Acquire and validate recovery locks |
+| CommandRecoveryTransaction | Recover an expired execution lease |
+| PendingCommandExpirationTransaction | Expire overdue pending commands |
+| CommandRecoveryEngine | Coordinate bounded recovery cycles |
+| CommandRecoveryScheduler | Trigger autonomous recovery cycles |
+| CommandRecoveryProperties | Configure recovery processing |
+| CommandRecoveryCycleResult | Represent recovery cycle statistics |
+
+### Execution lease recovery
+
+An execution lease becomes expired when the authoritative
+Control Plane time reaches or exceeds its expiration timestamp.
+
+The recovery transaction acquires database locks in the following
+order:
+
+1. Node.
+2. Command.
+3. Command attempt.
+
+After acquiring the locks, the transaction revalidates ownership,
+current state, attempt identity and lease expiration.
+
+The expired attempt transitions to LEASE_EXPIRED.
+
+The associated command transitions through RECONCILING.
+
+The retry scheduling policy then determines the final committed
+command state:
+
+- PENDING when an automatic retry is safe and permitted.
+- FAILED when the retry budget is exhausted.
+- FAILED when the next retry cannot occur before the command deadline.
+- RECONCILING when automatic execution retry is unsafe.
+
+Attempt expiration and the resulting command transition are committed
+atomically within one transaction.
+
+### Retry policy
+
+The first retry delay is two seconds.
+
+Subsequent retry delays increase exponentially using a multiplier
+of two, capped at sixty seconds.
+
+The retry delay is measured from the actual recovery timestamp.
+
+A retry is permitted only when:
+
+- The command type is classified as safe to retry.
+- The command has remaining execution attempts.
+- The calculated retry timestamp is strictly before command expiration.
+- All command lifecycle invariants remain satisfied.
+
+NO_OP is currently the only supported automatic retry-safe command.
+
+An explicitly accepted FAILED execution result remains terminal.
+Automatic recovery does not retry definitive execution failures.
+
+### Autonomous recovery scheduler
+
+The recovery scheduler uses a dedicated single-threaded
+ThreadPoolTaskScheduler.
+
+Default configuration:
+
+| Property | Default |
+|---|---:|
+| enabled | true |
+| interval-ms | 5000 |
+| initial-delay-ms | 5000 |
+| batch-size | 100 |
+| max-batches-per-cycle | 10 |
+
+The configuration prefix is cloudforge.command.recovery.
+
+Expired execution leases and overdue pending commands are scanned
+independently using deterministic deadline and UUID ordering.
+
+Each scan retains its cutoff and pagination cursor across bounded
+cycles until the scan is complete.
+
+Recovery cursors are held in memory. They may be reconstructed
+after a Control Plane restart.
+
+Individual recovery operations execute in independent transactions.
+
+Candidate discovery or processing failures are isolated and recorded
+without unnecessarily terminating the remaining recovery work.
+
+### Concurrency and consistency
+
+Recovery, command claiming and result processing use compatible
+database lock ordering.
+
+Candidate discovery does not establish ownership of a command.
+
+The recovery transaction must revalidate the candidate after
+acquiring its database locks.
+
+Duplicate recovery attempts cannot create additional execution
+attempts for the same expired lease.
+
+A replacement attempt is allocated only through normal command
+claiming after the retry becomes eligible.
+
+### Architectural limitations
+
+- Exactly-once remote execution is not guaranteed.
+- External side effects require command-specific idempotency.
+- Unsafe execution outcomes require reconciliation.
+- Automatic retry jitter is not implemented.
+- Recovery batch limits bound candidate processing, not total
+  wall-clock execution time.
+- Recovery pagination cursors are not durable.
+- Distributed scheduler leader election is not implemented.
+- Production-scale recovery throughput remains unverified.

@@ -2,6 +2,9 @@ package com.cloudforge.controlplane.command.repository;
 
 import com.cloudforge.common.enums.CommandAttemptStatus;
 import com.cloudforge.controlplane.command.entity.CommandAttempt;
+import com.cloudforge.controlplane.command.dto.CommandRecoveryOwnership;
+
+import com.cloudforge.controlplane.command.dto.CommandRecoveryCandidate;
 
 import jakarta.persistence.LockModeType;
 
@@ -118,4 +121,81 @@ public interface CommandAttemptRepository
             @Param("status") CommandAttemptStatus status,
             @Param("now") Instant now,
             Pageable pageable);
+
+    // ========================================================
+    // F. Recovery ownership resolution
+    // ========================================================
+
+    /**
+     * Resolves the owning node and command without
+     * acquiring lifecycle locks or loading full entities.
+     *
+     * The returned identifiers must be revalidated
+     * after acquiring transactional database locks.
+     */
+    @Query("""
+            SELECT new com.cloudforge.controlplane.command.dto.CommandRecoveryOwnership(
+                c.nodeId,
+                c.id,
+                a.id
+            )
+            FROM CommandAttempt a, Command c
+            WHERE a.id = :attemptId
+              AND a.commandId = c.id
+            """)
+    Optional<CommandRecoveryOwnership> findRecoveryOwnership(
+            @Param("attemptId") UUID attemptId
+    );
+
+        // ========================================================
+    // Keyset pagination for expired execution leases
+    // ========================================================
+
+    @Query("""
+            SELECT new
+                com.cloudforge.controlplane.command.dto.CommandRecoveryCandidate(
+                    a.id,
+                    a.leaseExpiresAt
+                )
+            FROM CommandAttempt a
+            WHERE a.status = :status
+              AND a.leaseExpiresAt <= :cutoff
+            ORDER BY
+                a.leaseExpiresAt ASC,
+                a.id ASC
+            """)
+    List<CommandRecoveryCandidate> findFirstExpiredLeasePage(
+            @Param("status") CommandAttemptStatus status,
+            @Param("cutoff") Instant cutoff,
+            Pageable pageable
+    );
+
+    @Query("""
+            SELECT new
+                com.cloudforge.controlplane.command.dto.CommandRecoveryCandidate(
+                    a.id,
+                    a.leaseExpiresAt
+                )
+            FROM CommandAttempt a
+            WHERE a.status = :status
+              AND a.leaseExpiresAt <= :cutoff
+              AND (
+                    a.leaseExpiresAt > :afterDeadline
+                    OR (
+                        a.leaseExpiresAt = :afterDeadline
+                        AND a.id > :afterId
+                    )
+              )
+            ORDER BY
+                a.leaseExpiresAt ASC,
+                a.id ASC
+            """)
+    List<CommandRecoveryCandidate> findNextExpiredLeasePage(
+            @Param("status") CommandAttemptStatus status,
+            @Param("cutoff") Instant cutoff,
+            @Param("afterDeadline") Instant afterDeadline,
+            @Param("afterId") UUID afterId,
+            Pageable pageable
+    );
+
 }
