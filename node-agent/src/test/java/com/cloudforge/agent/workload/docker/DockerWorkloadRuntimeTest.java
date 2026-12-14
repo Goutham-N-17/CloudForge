@@ -1,0 +1,732 @@
+package com.cloudforge.agent.workload.docker;
+
+import com.cloudforge.agent.workload.ImageReference;
+import com.cloudforge.agent.workload.PortMapping;
+import com.cloudforge.agent.workload.ResourceLimits;
+import com.cloudforge.agent.workload.WorkloadFailureReason;
+import com.cloudforge.agent.workload.WorkloadIdentity;
+import com.cloudforge.agent.workload.WorkloadObservation;
+import com.cloudforge.agent.workload.WorkloadOutcome;
+import com.cloudforge.agent.workload.WorkloadSpec;
+import com.cloudforge.agent.workload.WorkloadState;
+import com.cloudforge.agent.workload.WorkloadUncertaintyReason;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Container lifecycle rules, verified against scripted Docker
+ * responses. Real Docker behavior is covered separately.
+ */
+class DockerWorkloadRuntimeTest {
+
+    private static final Duration TIMEOUT = Duration.ofSeconds(60);
+
+    private static final WorkloadIdentity IDENTITY =
+            new WorkloadIdentity(
+                    UUID.randomUUID(),
+                    UUID.randomUUID(),
+                    1
+            );
+
+    private static final WorkloadSpec SPEC = new WorkloadSpec(
+            IDENTITY,
+            new ImageReference("nginx:alpine"),
+            new ResourceLimits(250, 64),
+            List.of(new PortMapping(18080, 80))
+    );
+
+    private static final String FIRST_START =
+            "2026-07-17T10:00:00Z";
+
+    private static final String SECOND_START =
+            "2026-07-17T10:05:00Z";
+
+    private static final String INSPECT = "container inspect";
+
+    private static final String CREATE = "container create";
+
+    private static final String START = "container start";
+
+    private static final String STOP = "container stop";
+
+    private static final String RESTART = "container restart";
+
+    private static final String IMAGE_INSPECT = "image inspect";
+
+    private static final String PULL = "image pull";
+
+    private final ScriptedDocker docker = new ScriptedDocker();
+
+    private final List<String> messages = new ArrayList<>();
+
+    private final DockerWorkloadRuntime runtime =
+            new DockerWorkloadRuntime(docker, messages::add);
+
+    // ========================================================
+    // A. Start
+    // ========================================================
+
+    @Test
+    void shouldPullCreateAndStartMissingWorkload()
+            throws Exception {
+
+        docker.on(INSPECT, absent())
+                .on(IMAGE_INSPECT, error("No such image: nginx"))
+                .on(PULL, success())
+                .on(CREATE, success())
+                .on(INSPECT, container("created", FIRST_START))
+                .on(START, success())
+                .on(INSPECT, container("running", SECOND_START));
+
+        assertEquals(
+                succeeded(WorkloadState.RUNNING),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+
+        assertEquals(
+                List.of("image", "pull", "--quiet", "nginx:alpine"),
+                docker.calls.get(2)
+        );
+        assertEquals(
+                DockerContainerDefinition.createArguments(SPEC),
+                docker.calls.get(3)
+        );
+    }
+
+    @Test
+    void shouldNotPullImageThatIsAlreadyPresent()
+            throws Exception {
+
+        docker.on(INSPECT, absent())
+                .on(IMAGE_INSPECT, success())
+                .on(CREATE, success())
+                .on(INSPECT, container("created", FIRST_START))
+                .on(START, success())
+                .on(INSPECT, container("running", SECOND_START));
+
+        assertEquals(
+                succeeded(WorkloadState.RUNNING),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldContinueWithContainerCreatedConcurrently()
+            throws Exception {
+
+        docker.on(INSPECT, absent())
+                .on(IMAGE_INSPECT, success())
+                .on(CREATE, error("Conflict. The container name"
+                        + " is already in use"))
+                .on(INSPECT, container("running", FIRST_START));
+
+        assertEquals(
+                succeeded(WorkloadState.RUNNING),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldReportUnavailableImageWithoutCreating()
+            throws Exception {
+
+        docker.on(INSPECT, absent())
+                .on(IMAGE_INSPECT, error("No such image: nginx"))
+                .on(PULL, error("manifest unknown"));
+
+        assertEquals(
+                failed(WorkloadFailureReason.IMAGE_UNAVAILABLE),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldReportRejectedCreation() throws Exception {
+
+        docker.on(INSPECT, absent())
+                .on(IMAGE_INSPECT, success())
+                .on(CREATE, error("range of CPUs is from 0.01"))
+                .on(INSPECT, absent());
+
+        assertEquals(
+                failed(WorkloadFailureReason.RUNTIME_ERROR),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Bind for 127.0.0.1:18080 failed:"
+                    + " port is already allocated",
+            "failed to bind host port: address already in use",
+            "Ports are not available: exposing port TCP"
+    })
+    void shouldReportUnavailablePort(String message)
+            throws Exception {
+
+        docker.on(INSPECT, container("created", FIRST_START))
+                .on(START, error(message))
+                .on(INSPECT, container("created", FIRST_START));
+
+        assertEquals(
+                failed(WorkloadFailureReason.PORT_UNAVAILABLE),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldReportWorkloadThatDoesNotStayRunning()
+            throws Exception {
+
+        // Docker reports success because the process started.
+        docker.on(INSPECT, container("created", FIRST_START))
+                .on(START, success())
+                .on(INSPECT, container("exited", SECOND_START));
+
+        assertEquals(
+                failed(WorkloadFailureReason.START_FAILED),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    // ========================================================
+    // B. Stop and restart
+    // ========================================================
+
+    @Test
+    void shouldReportContainerThatRefusesToStop()
+            throws Exception {
+
+        docker.on(INSPECT, container("running", FIRST_START))
+                .on(STOP, error("permission denied"))
+                .on(INSPECT, container("running", FIRST_START));
+
+        assertEquals(
+                failed(WorkloadFailureReason.RUNTIME_ERROR),
+                runtime.stop(IDENTITY, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"60, 10", "8, 2", "2, 1"})
+    void shouldFitStopGraceIntoTimeBudget(
+            long timeoutSeconds,
+            String expectedGrace
+    ) throws Exception {
+
+        docker.on(INSPECT, container("running", FIRST_START))
+                .on(STOP, success())
+                .on(INSPECT, container("exited", FIRST_START));
+
+        assertEquals(
+                succeeded(WorkloadState.EXITED),
+                runtime.stop(
+                        IDENTITY,
+                        Duration.ofSeconds(timeoutSeconds)
+                )
+        );
+
+        assertEquals(
+                List.of(
+                        "container", "stop",
+                        "-t", expectedGrace,
+                        "cloudforge-" + IDENTITY.workloadId()
+                ),
+                docker.calls.get(1)
+        );
+    }
+
+    @Test
+    void shouldAcceptRestartOnlyWithNewStartTime()
+            throws Exception {
+
+        docker.on(INSPECT, container("running", FIRST_START))
+                .on(RESTART, success())
+                .on(INSPECT, container("running", SECOND_START));
+
+        assertEquals(
+                succeeded(WorkloadState.RUNNING),
+                runtime.restart(IDENTITY, TIMEOUT)
+        );
+
+        docker.on(INSPECT, container("running", FIRST_START))
+                .on(RESTART, error("cannot stop container"))
+                .on(INSPECT, container("running", FIRST_START));
+
+        assertEquals(
+                failed(WorkloadFailureReason.RUNTIME_ERROR),
+                runtime.restart(IDENTITY, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    // ========================================================
+    // C. Ownership
+    // ========================================================
+
+    @Test
+    void shouldOnlyInspectForeignContainer() throws Exception {
+
+        String foreign = """
+                {"id":"abc123","status":"running","exitCode":0,\
+                "startedAt":"now","labels":{"owner":"somebody"}}
+                """;
+
+        for (int call = 0; call < 4; call++) {
+            docker.on(INSPECT, output(foreign));
+        }
+
+        List<WorkloadOutcome> outcomes = List.of(
+                runtime.start(SPEC, TIMEOUT),
+                runtime.stop(IDENTITY, TIMEOUT),
+                runtime.restart(IDENTITY, TIMEOUT),
+                runtime.inspect(IDENTITY, TIMEOUT)
+        );
+
+        for (WorkloadOutcome outcome : outcomes) {
+            assertEquals(
+                    failed(WorkloadFailureReason.WORKLOAD_CONFLICT),
+                    outcome
+            );
+        }
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldNotStartContainerWithDifferentSpecification()
+            throws Exception {
+
+        docker.on(INSPECT, container("exited", FIRST_START));
+
+        WorkloadSpec changed = new WorkloadSpec(
+                IDENTITY,
+                SPEC.image(),
+                new ResourceLimits(500, 64),
+                SPEC.ports()
+        );
+
+        assertEquals(
+                failed(WorkloadFailureReason.WORKLOAD_CONFLICT),
+                runtime.start(changed, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    // ========================================================
+    // D. Docker unavailable or lost
+    // ========================================================
+
+    @Test
+    void shouldReportUnavailableDockerBeforeAnyChange()
+            throws Exception {
+
+        List<DockerCommandResult> failures = List.of(
+                connectionError(),
+                DockerCommandResult.notStarted()
+        );
+
+        for (DockerCommandResult failure : failures) {
+
+            for (int call = 0; call < 4; call++) {
+                docker.on(INSPECT, failure);
+            }
+
+            List<WorkloadOutcome> outcomes = List.of(
+                    runtime.start(SPEC, TIMEOUT),
+                    runtime.stop(IDENTITY, TIMEOUT),
+                    runtime.restart(IDENTITY, TIMEOUT),
+                    runtime.inspect(IDENTITY, TIMEOUT)
+            );
+
+            for (WorkloadOutcome outcome : outcomes) {
+                assertEquals(
+                        failed(WorkloadFailureReason
+                                .RUNTIME_UNAVAILABLE),
+                        outcome
+                );
+            }
+        }
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldNotClaimFailureWhenDockerIsLostDuringChange()
+            throws Exception {
+
+        WorkloadOutcome connectionLost = uncertain(
+                WorkloadUncertaintyReason.CONNECTION_LOST
+        );
+
+        docker.on(INSPECT, absent())
+                .on(IMAGE_INSPECT, success())
+                .on(CREATE, connectionError())
+                .on(INSPECT, connectionError());
+
+        assertEquals(
+                connectionLost,
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.on(INSPECT, container("created", FIRST_START))
+                .on(START, connectionError())
+                .on(INSPECT, connectionError());
+
+        assertEquals(
+                connectionLost,
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.on(INSPECT, container("running", FIRST_START))
+                .on(STOP, connectionError())
+                .on(INSPECT, connectionError());
+
+        assertEquals(
+                connectionLost,
+                runtime.stop(IDENTITY, TIMEOUT)
+        );
+
+        docker.on(INSPECT, container("running", FIRST_START))
+                .on(RESTART, connectionError())
+                .on(INSPECT, connectionError());
+
+        assertEquals(
+                connectionLost,
+                runtime.restart(IDENTITY, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldTrustObservedStateOverCommandError()
+            throws Exception {
+
+        // The response was lost, but the container did start.
+        docker.on(INSPECT, container("created", FIRST_START))
+                .on(START, connectionError())
+                .on(INSPECT, container("running", SECOND_START));
+
+        assertEquals(
+                succeeded(WorkloadState.RUNNING),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    // ========================================================
+    // E. Time limit
+    // ========================================================
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 3, 4, 5, 6})
+    void shouldEndStartAtFirstTimeout(int timedOutStep)
+            throws Exception {
+
+        List<String> commands = List.of(
+                INSPECT, IMAGE_INSPECT, PULL, CREATE,
+                INSPECT, START, INSPECT
+        );
+
+        List<DockerCommandResult> results = List.of(
+                absent(),
+                error("No such image: nginx"),
+                success(),
+                success(),
+                container("created", FIRST_START),
+                success(),
+                container("running", SECOND_START)
+        );
+
+        for (int step = 0; step < timedOutStep; step++) {
+            docker.on(commands.get(step), results.get(step));
+        }
+
+        docker.on(
+                commands.get(timedOutStep),
+                DockerCommandResult.timeout()
+        );
+
+        assertEquals(
+                uncertain(WorkloadUncertaintyReason.TIMED_OUT),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldReportTimeoutOfStopAndRestart() throws Exception {
+
+        WorkloadOutcome timedOut = uncertain(
+                WorkloadUncertaintyReason.TIMED_OUT
+        );
+
+        docker.on(INSPECT, container("running", FIRST_START))
+                .on(STOP, DockerCommandResult.timeout());
+
+        assertEquals(timedOut, runtime.stop(IDENTITY, TIMEOUT));
+
+        docker.on(INSPECT, container("running", FIRST_START))
+                .on(RESTART, DockerCommandResult.timeout());
+
+        assertEquals(timedOut, runtime.restart(IDENTITY, TIMEOUT));
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldShareOneTimeBudgetBetweenCommands()
+            throws Exception {
+
+        docker.on(INSPECT, container("running", FIRST_START))
+                .on(STOP, success())
+                .on(INSPECT, container("exited", FIRST_START));
+
+        runtime.stop(IDENTITY, TIMEOUT);
+
+        Duration previous = TIMEOUT;
+
+        for (Duration allowed : docker.timeouts) {
+            assertTrue(allowed.compareTo(previous) < 0);
+            previous = allowed;
+        }
+    }
+
+    // ========================================================
+    // F. Unverifiable responses
+    // ========================================================
+
+    @Test
+    void shouldNotGuessFromUnverifiableInspection()
+            throws Exception {
+
+        String running = container("running", FIRST_START).output();
+
+        List<DockerCommandResult> responses = List.of(
+                output("not a container description"),
+                container("paused", FIRST_START),
+                container("removing", FIRST_START),
+                DockerCommandResult.completed(0, running, "", true)
+        );
+
+        for (DockerCommandResult response : responses) {
+
+            docker.on(INSPECT, response);
+
+            assertEquals(
+                    uncertain(WorkloadUncertaintyReason
+                            .UNVERIFIABLE_RESPONSE),
+                    runtime.inspect(IDENTITY, TIMEOUT)
+            );
+        }
+
+        docker.assertFinished();
+    }
+
+    // ========================================================
+    // G. Diagnostics
+    // ========================================================
+
+    @Test
+    void shouldLogBoundedSingleLineDiagnostics()
+            throws Exception {
+
+        docker.on(INSPECT, container("running", FIRST_START))
+                .on(STOP, error("first\r\n\u001b[31msecond"
+                        + "x".repeat(5_000)))
+                .on(INSPECT, container("running", FIRST_START));
+
+        runtime.stop(IDENTITY, TIMEOUT);
+
+        assertEquals(1, messages.size());
+
+        String message = messages.getFirst();
+
+        assertTrue(message.startsWith(
+                "Docker command failed; operation=container stop"
+                        + "; status=COMPLETED; exitCode=1"
+                        + "; message=first [31msecondx"
+        ));
+        assertTrue(message.length() < 700);
+        assertTrue(message.chars()
+                .noneMatch(Character::isISOControl));
+    }
+
+    @Test
+    void shouldNotLogExpectedAbsence() throws Exception {
+
+        docker.on(INSPECT, absent());
+
+        assertEquals(
+                new WorkloadOutcome.Succeeded(
+                        WorkloadObservation.absent(IDENTITY)
+                ),
+                runtime.stop(IDENTITY, TIMEOUT)
+        );
+
+        assertTrue(messages.isEmpty());
+    }
+
+    // ========================================================
+    // H. Scripted responses
+    // ========================================================
+
+    private static WorkloadOutcome succeeded(WorkloadState state) {
+        return new WorkloadOutcome.Succeeded(
+                new WorkloadObservation(
+                        IDENTITY,
+                        state,
+                        "abc123",
+                        state == WorkloadState.EXITED ? 0 : null
+                )
+        );
+    }
+
+    private static WorkloadOutcome failed(
+            WorkloadFailureReason reason
+    ) {
+        return new WorkloadOutcome.Failed(reason);
+    }
+
+    private static WorkloadOutcome uncertain(
+            WorkloadUncertaintyReason reason
+    ) {
+        return new WorkloadOutcome.Uncertain(reason);
+    }
+
+    private static DockerCommandResult success() {
+        return output("");
+    }
+
+    private static DockerCommandResult output(String output) {
+        return DockerCommandResult.completed(0, output, "", false);
+    }
+
+    private static DockerCommandResult error(String message) {
+        return DockerCommandResult.completed(1, "", message, false);
+    }
+
+    private static DockerCommandResult absent() {
+        return error("Error response from daemon:"
+                + " No such container: cloudforge-"
+                + IDENTITY.workloadId());
+    }
+
+    private static DockerCommandResult connectionError() {
+        return error("failed to connect to the docker API at"
+                + " unix:///var/run/docker.sock");
+    }
+
+    private static DockerCommandResult container(
+            String status,
+            String startedAt
+    ) {
+        return output("""
+                {"id":"abc123","status":"%s","exitCode":0,\
+                "startedAt":"%s","labels":{\
+                "com.cloudforge.managed":"true",\
+                "com.cloudforge.node-id":"%s",\
+                "com.cloudforge.workload-id":"%s",\
+                "com.cloudforge.generation":"1",\
+                "com.cloudforge.spec-fingerprint":"%s"}}
+                """.formatted(
+                status,
+                startedAt,
+                IDENTITY.nodeId(),
+                IDENTITY.workloadId(),
+                DockerContainerDefinition.fingerprint(SPEC)
+        ));
+    }
+
+    /**
+     * Returns prepared results in order and fails on any
+     * command that was not expected at that point.
+     */
+    private static final class ScriptedDocker
+            implements DockerCommandRunner {
+
+        private record Step(
+                String command,
+                DockerCommandResult result
+        ) {
+        }
+
+        private final Deque<Step> steps = new ArrayDeque<>();
+
+        private final List<List<String>> calls =
+                new ArrayList<>();
+
+        private final List<Duration> timeouts =
+                new ArrayList<>();
+
+        ScriptedDocker on(
+                String command,
+                DockerCommandResult result
+        ) {
+            steps.add(new Step(command, result));
+            return this;
+        }
+
+        @Override
+        public DockerCommandResult run(
+                List<String> arguments,
+                Duration timeout
+        ) {
+            String command =
+                    arguments.get(0) + " " + arguments.get(1);
+
+            assertFalse(
+                    steps.isEmpty(),
+                    () -> "Unexpected command: " + command
+            );
+
+            Step step = steps.remove();
+
+            assertEquals(step.command(), command);
+
+            calls.add(arguments);
+            timeouts.add(timeout);
+
+            return step.result();
+        }
+
+        void assertFinished() {
+            assertEquals(List.of(), List.copyOf(steps));
+        }
+    }
+}

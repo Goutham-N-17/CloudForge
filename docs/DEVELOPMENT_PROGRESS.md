@@ -3484,8 +3484,8 @@ synchronization have been verified.
 | Task | Status |
 |---|---|
 | D3.00 Baseline inspection and architecture review | Complete |
-| D3.01 Workload runtime abstraction | Implemented |
-| D3.02 Docker runtime adapter | Pending |
+| D3.01 Workload runtime abstraction | Complete |
+| D3.02 Docker runtime adapter | Implemented |
 | D3.03 Stable workload identity and idempotency | Pending |
 | D3.04 Application and workload database models | Pending |
 | D3.05 Resource specification and enforcement | Pending |
@@ -3497,7 +3497,7 @@ synchronization have been verified.
 | D3.11 Real container lifecycle and distributed E2E | Pending |
 | D3.12 Final acceptance, packaging and handoff | Pending |
 
-### D3.00 - Baseline Inspection
+## D3.00 - Baseline Inspection
 
 The Day 02 regression was repeated on an exported copy of
 the baseline commit in Ubuntu WSL.
@@ -3527,7 +3527,7 @@ Inspection identified the following existing constraints:
 The D3.01 to D3.03 design was approved on 2026-12-14 and is
 recorded in ADR-158 to ADR-161.
 
-### D3.01 - Workload Runtime Abstraction
+## D3.01 - Workload Runtime Abstraction
 
 Added the WorkloadRuntime interface, its validated input
 types and its typed outcomes to the node-agent module.
@@ -3548,4 +3548,52 @@ only supported command type.
 | Test suites | 230 |
 
 The distributed E2E suite was not repeated locally for this
-task. It runs in GitHub CI.
+task. It passed 20/20 in GitHub CI.
+
+D3.01 was merged through pull request #22.
+
+## D3.02 - Docker Runtime Adapter
+
+Added the Docker implementation of WorkloadRuntime to the
+node-agent module. It uses the Docker command-line client
+and adds no dependency.
+
+| Area | Implementation |
+|---|---|
+| Process handling | Argument list without shell, shared time budget, 64 KiB output limit |
+| Ownership | Container name plus node, workload and generation labels |
+| Specification changes | SHA-256 fingerprint label |
+| Isolation | Fixed limits, loopback ports and security options |
+| Outcomes | Derived from inspection after every change |
+
+The specification fingerprint was planned for D3.03. It was
+added here because the runtime contract requires a changed
+specification to be rejected.
+
+Added scripts/verify-docker-runtime.sh, which runs the
+runtime contract against real Docker. GitHub CI executes it
+after the distributed E2E suite.
+
+The Agent does not use the adapter yet. NO_OP remains the
+only supported command type.
+
+| Verification | Result |
+|---|---:|
+| New unit tests | 77 |
+| New real Docker tests | 18 |
+| Maven clean verify tests | 9227 |
+| Passed during clean verify | 9189 |
+| Skipped by design during clean verify | 38 |
+| Failures and errors | 0 |
+| Test suites | 235 |
+| Separate distributed E2E run | 20/20 |
+| Separate real Docker run | 18/18 |
+| Maven clean verify duration | 2 min 59 s |
+
+The skipped tests are the 20 distributed E2E and 18 real
+Docker tests, which run through their own scripts.
+
+The real Docker run used nginx:alpine on Docker Engine 29.10
+in Ubuntu WSL. It confirmed an HTTP response, the CPU, memory,
+swap and process limits inside the container, and unchanged
+unrelated containers and volumes.

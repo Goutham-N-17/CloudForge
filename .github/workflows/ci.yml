@@ -70,6 +70,9 @@ jobs:
       - name: Run real command execution end-to-end tests
         run: bash scripts/verify-command-e2e.sh
 
+      - name: Verify Docker workload runtime
+        run: bash scripts/verify-docker-runtime.sh
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v6

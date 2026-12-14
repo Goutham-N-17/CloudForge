@@ -1,0 +1,600 @@
+package com.cloudforge.agent.workload.docker;
+
+import com.cloudforge.agent.workload.ImageReference;
+import com.cloudforge.agent.workload.WorkloadFailureReason;
+import com.cloudforge.agent.workload.WorkloadIdentity;
+import com.cloudforge.agent.workload.WorkloadObservation;
+import com.cloudforge.agent.workload.WorkloadOutcome;
+import com.cloudforge.agent.workload.WorkloadRuntime;
+import com.cloudforge.agent.workload.WorkloadSpec;
+import com.cloudforge.agent.workload.WorkloadState;
+import com.cloudforge.agent.workload.WorkloadUncertaintyReason;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+
+/**
+ * WorkloadRuntime backed by the local Docker Engine.
+ *
+ * Docker reports most errors with the same exit code, so an
+ * exit code alone never decides an outcome. After every change
+ * the container is inspected, and the observed state decides.
+ * Error text only selects the reason for a known failure.
+ *
+ * Containers are never removed here. A container left behind
+ * by a failed start is reused by the next start.
+ *
+ * This class holds no mutable state. Concurrent calls rely on
+ * Docker, which allows only one container for each name.
+ */
+public final class DockerWorkloadRuntime
+        implements WorkloadRuntime {
+
+    private static final Duration MAX_STOP_GRACE =
+            Duration.ofSeconds(10);
+
+    /** Time kept for the steps that follow a graceful stop. */
+    private static final Duration STOP_RESERVE =
+            Duration.ofSeconds(5);
+
+    private static final int MAX_LOGGED_MESSAGE_LENGTH = 500;
+
+    private final DockerCommandRunner docker;
+
+    private final Consumer<String> logger;
+
+    public DockerWorkloadRuntime(Consumer<String> logger) {
+        this(new DockerCli(), logger);
+    }
+
+    DockerWorkloadRuntime(
+            DockerCommandRunner docker,
+            Consumer<String> logger
+    ) {
+        this.docker = Objects.requireNonNull(
+                docker,
+                "Docker command runner is required"
+        );
+        this.logger = Objects.requireNonNull(
+                logger,
+                "Workload runtime logger is required"
+        );
+    }
+
+    // ========================================================
+    // A. Start
+    // ========================================================
+
+    @Override
+    public WorkloadOutcome start(
+            WorkloadSpec spec,
+            Duration timeout
+    ) throws InterruptedException {
+
+        Objects.requireNonNull(
+                spec,
+                "Workload specification is required"
+        );
+
+        Deadline deadline = Deadline.after(timeout);
+        WorkloadIdentity identity = spec.identity();
+
+        Lookup lookup = find(identity, deadline, false);
+
+        if (lookup instanceof Lookup.Absent) {
+
+            Optional<WorkloadOutcome> problem =
+                    create(spec, deadline);
+
+            if (problem.isPresent()) {
+                return problem.get();
+            }
+
+            // Also covers a rejected creation: a concurrent
+            // caller may have created the same workload.
+            lookup = find(identity, deadline, true);
+        }
+
+        return switch (lookup) {
+            case Lookup.Blocked blocked -> blocked.outcome();
+            case Lookup.Absent absent ->
+                    failed(WorkloadFailureReason.RUNTIME_ERROR);
+            case Lookup.Found found ->
+                    startExisting(spec, found, deadline);
+        };
+    }
+
+    /**
+     * Creates the container without starting it.
+     *
+     * Returns an outcome only when the operation must end. An
+     * empty result means the container has to be looked up.
+     */
+    private Optional<WorkloadOutcome> create(
+            WorkloadSpec spec,
+            Deadline deadline
+    ) throws InterruptedException {
+
+        Optional<WorkloadOutcome> problem =
+                ensureImage(spec.image(), deadline);
+
+        if (problem.isPresent()) {
+            return problem;
+        }
+
+        DockerCommandResult result = run(
+                DockerContainerDefinition.createArguments(spec),
+                deadline
+        );
+
+        return result.timedOut()
+                ? Optional.of(timedOut())
+                : Optional.empty();
+    }
+
+    private Optional<WorkloadOutcome> ensureImage(
+            ImageReference image,
+            Deadline deadline
+    ) throws InterruptedException {
+
+        DockerCommandResult local = runQuietly(
+                List.of(
+                        "image", "inspect",
+                        "--format", "{{.Id}}",
+                        image.value()
+                ),
+                deadline
+        );
+
+        if (local.succeeded()) {
+            return Optional.empty();
+        }
+
+        if (local.timedOut()) {
+            return Optional.of(timedOut());
+        }
+
+        DockerCommandResult pull = run(
+                List.of("image", "pull", "--quiet", image.value()),
+                deadline
+        );
+
+        if (pull.timedOut()) {
+            return Optional.of(timedOut());
+        }
+
+        return pull.succeeded()
+                ? Optional.empty()
+                : Optional.of(failed(
+                        WorkloadFailureReason.IMAGE_UNAVAILABLE
+                ));
+    }
+
+    private WorkloadOutcome startExisting(
+            WorkloadSpec spec,
+            Lookup.Found found,
+            Deadline deadline
+    ) throws InterruptedException {
+
+        String fingerprint = found.container().labels().get(
+                DockerContainerDefinition.FINGERPRINT_LABEL
+        );
+
+        if (!DockerContainerDefinition.fingerprint(spec)
+                .equals(fingerprint)) {
+            return failed(WorkloadFailureReason.WORKLOAD_CONFLICT);
+        }
+
+        if (found.isRunning()) {
+            return succeeded(found.observation());
+        }
+
+        return launch(
+                spec.identity(),
+                found,
+                List.of(
+                        "container", "start",
+                        DockerContainerDefinition.containerName(
+                                spec.identity()
+                        )
+                ),
+                deadline
+        );
+    }
+
+    // ========================================================
+    // B. Stop, restart and inspect
+    // ========================================================
+
+    @Override
+    public WorkloadOutcome stop(
+            WorkloadIdentity identity,
+            Duration timeout
+    ) throws InterruptedException {
+
+        requireIdentity(identity);
+        Deadline deadline = Deadline.after(timeout);
+
+        Lookup before = find(identity, deadline, false);
+
+        if (!(before instanceof Lookup.Found found
+                && found.isRunning())) {
+            return describe(identity, before);
+        }
+
+        DockerCommandResult result = run(
+                List.of(
+                        "container", "stop",
+                        "-t", stopGraceSeconds(deadline),
+                        DockerContainerDefinition.containerName(
+                                identity
+                        )
+                ),
+                deadline
+        );
+
+        if (result.timedOut()) {
+            return timedOut();
+        }
+
+        Lookup after = find(identity, deadline, true);
+
+        return after instanceof Lookup.Found stillFound
+                && stillFound.isRunning()
+                ? failed(WorkloadFailureReason.RUNTIME_ERROR)
+                : describe(identity, after);
+    }
+
+    @Override
+    public WorkloadOutcome restart(
+            WorkloadIdentity identity,
+            Duration timeout
+    ) throws InterruptedException {
+
+        requireIdentity(identity);
+        Deadline deadline = Deadline.after(timeout);
+
+        return switch (find(identity, deadline, false)) {
+            case Lookup.Blocked blocked -> blocked.outcome();
+            case Lookup.Absent absent ->
+                    failed(WorkloadFailureReason.WORKLOAD_ABSENT);
+            case Lookup.Found found -> launch(
+                    identity,
+                    found,
+                    List.of(
+                            "container", "restart",
+                            "-t", stopGraceSeconds(deadline),
+                            DockerContainerDefinition
+                                    .containerName(identity)
+                    ),
+                    deadline
+            );
+        };
+    }
+
+    @Override
+    public WorkloadOutcome inspect(
+            WorkloadIdentity identity,
+            Duration timeout
+    ) throws InterruptedException {
+
+        requireIdentity(identity);
+
+        return describe(
+                identity,
+                find(identity, Deadline.after(timeout), false)
+        );
+    }
+
+    // ========================================================
+    // C. Verified state changes
+    // ========================================================
+
+    /**
+     * Starts or restarts a container and verifies the result.
+     *
+     * Success requires a running container whose start time
+     * changed, which proves that the process is a new one.
+     */
+    private WorkloadOutcome launch(
+            WorkloadIdentity identity,
+            Lookup.Found before,
+            List<String> arguments,
+            Deadline deadline
+    ) throws InterruptedException {
+
+        DockerCommandResult result = run(arguments, deadline);
+
+        if (result.timedOut()) {
+            return timedOut();
+        }
+
+        return switch (find(identity, deadline, true)) {
+
+            case Lookup.Blocked blocked -> blocked.outcome();
+
+            case Lookup.Absent absent ->
+                    failed(WorkloadFailureReason.WORKLOAD_ABSENT);
+
+            case Lookup.Found after -> {
+
+                if (!after.isRunning()) {
+                    yield failed(
+                            isPortUnavailable(result)
+                                    ? WorkloadFailureReason
+                                            .PORT_UNAVAILABLE
+                                    : WorkloadFailureReason
+                                            .START_FAILED
+                    );
+                }
+
+                yield after.container().startedAt().equals(
+                        before.container().startedAt()
+                )
+                        ? failed(
+                                WorkloadFailureReason.RUNTIME_ERROR
+                        )
+                        : succeeded(after.observation());
+            }
+        };
+    }
+
+    private static boolean isPortUnavailable(
+            DockerCommandResult result
+    ) {
+        String message = result.errorOutput()
+                .toLowerCase(Locale.ROOT);
+
+        return Stream.of(
+                "port is already allocated",
+                "address already in use",
+                "ports are not available"
+        ).anyMatch(message::contains);
+    }
+
+    /**
+     * Limits the graceful stop so that enough time remains to
+     * force the stop and inspect the container afterwards.
+     */
+    private static String stopGraceSeconds(Deadline deadline) {
+
+        long available = deadline.remaining()
+                .minus(STOP_RESERVE)
+                .toSeconds();
+
+        return Long.toString(Math.clamp(
+                available,
+                1,
+                MAX_STOP_GRACE.toSeconds()
+        ));
+    }
+
+    // ========================================================
+    // D. Container lookup
+    // ========================================================
+
+    /**
+     * Result of looking for the container of a workload.
+     */
+    private sealed interface Lookup {
+
+        /** An owned container in a supported state. */
+        record Found(
+                DockerContainer container,
+                WorkloadObservation observation
+        ) implements Lookup {
+
+            boolean isRunning() {
+                return observation.state()
+                        == WorkloadState.RUNNING;
+            }
+        }
+
+        /** No container uses the workload name. */
+        record Absent() implements Lookup {
+        }
+
+        /** The operation cannot continue. */
+        record Blocked(
+                WorkloadOutcome outcome
+        ) implements Lookup {
+        }
+    }
+
+    /**
+     * Looks up the container and checks its ownership.
+     *
+     * @param changeAttempted whether this operation has already
+     *        asked Docker to change something. If so, a failed
+     *        lookup leaves the effect of that change unknown.
+     */
+    private Lookup find(
+            WorkloadIdentity identity,
+            Deadline deadline,
+            boolean changeAttempted
+    ) throws InterruptedException {
+
+        DockerCommandResult result = runQuietly(
+                List.of(
+                        "container", "inspect",
+                        "--format", DockerContainer.INSPECT_FORMAT,
+                        DockerContainerDefinition.containerName(
+                                identity
+                        )
+                ),
+                deadline
+        );
+
+        if (result.timedOut()) {
+            return new Lookup.Blocked(timedOut());
+        }
+
+        if (!result.succeeded()) {
+
+            if (result.errorOutput()
+                    .toLowerCase(Locale.ROOT)
+                    .contains("no such container")) {
+                return new Lookup.Absent();
+            }
+
+            logFailure("container inspect", result);
+
+            return new Lookup.Blocked(
+                    changeAttempted
+                            ? uncertain(
+                                    WorkloadUncertaintyReason
+                                            .CONNECTION_LOST
+                            )
+                            : failed(
+                                    WorkloadFailureReason
+                                            .RUNTIME_UNAVAILABLE
+                            )
+            );
+        }
+
+        Optional<DockerContainer> container = result.truncated()
+                ? Optional.empty()
+                : DockerContainer.parse(result.output());
+
+        if (container.isPresent()
+                && !DockerContainerDefinition.isOwnedBy(
+                        identity,
+                        container.get().labels()
+                )) {
+            return new Lookup.Blocked(failed(
+                    WorkloadFailureReason.WORKLOAD_CONFLICT
+            ));
+        }
+
+        return container
+                .flatMap(value -> value.observe(identity)
+                        .<Lookup>map(observation ->
+                                new Lookup.Found(
+                                        value,
+                                        observation
+                                )))
+                .orElseGet(() -> new Lookup.Blocked(uncertain(
+                        WorkloadUncertaintyReason
+                                .UNVERIFIABLE_RESPONSE
+                )));
+    }
+
+    private static WorkloadOutcome describe(
+            WorkloadIdentity identity,
+            Lookup lookup
+    ) {
+        return switch (lookup) {
+            case Lookup.Blocked blocked -> blocked.outcome();
+            case Lookup.Absent absent -> succeeded(
+                    WorkloadObservation.absent(identity)
+            );
+            case Lookup.Found found ->
+                    succeeded(found.observation());
+        };
+    }
+
+    // ========================================================
+    // E. Command execution and diagnostics
+    // ========================================================
+
+    private DockerCommandResult run(
+            List<String> arguments,
+            Deadline deadline
+    ) throws InterruptedException {
+
+        DockerCommandResult result =
+                runQuietly(arguments, deadline);
+
+        if (!result.succeeded()) {
+            logFailure(
+                    arguments.get(0) + " " + arguments.get(1),
+                    result
+            );
+        }
+
+        return result;
+    }
+
+    private DockerCommandResult runQuietly(
+            List<String> arguments,
+            Deadline deadline
+    ) throws InterruptedException {
+
+        Duration remaining = deadline.remaining();
+
+        return remaining.isZero()
+                ? DockerCommandResult.timeout()
+                : docker.run(arguments, remaining);
+    }
+
+    /**
+     * Writes a local diagnostic message.
+     *
+     * Docker error text stays on the node. It is cleaned of
+     * control characters and shortened, and command arguments
+     * are never logged.
+     */
+    private void logFailure(
+            String operation,
+            DockerCommandResult result
+    ) {
+        String message = result.errorOutput()
+                .replaceAll("\\p{Cc}+", " ")
+                .strip();
+
+        if (message.length() > MAX_LOGGED_MESSAGE_LENGTH) {
+            message = message.substring(
+                    0,
+                    MAX_LOGGED_MESSAGE_LENGTH
+            );
+        }
+
+        logger.accept(
+                "Docker command failed"
+                        + "; operation=" + operation
+                        + "; status=" + result.status()
+                        + "; exitCode=" + result.exitCode()
+                        + "; message=" + message
+        );
+    }
+
+    // ========================================================
+    // F. Outcome factories and validation
+    // ========================================================
+
+    private static WorkloadOutcome succeeded(
+            WorkloadObservation observation
+    ) {
+        return new WorkloadOutcome.Succeeded(observation);
+    }
+
+    private static WorkloadOutcome failed(
+            WorkloadFailureReason reason
+    ) {
+        return new WorkloadOutcome.Failed(reason);
+    }
+
+    private static WorkloadOutcome uncertain(
+            WorkloadUncertaintyReason reason
+    ) {
+        return new WorkloadOutcome.Uncertain(reason);
+    }
+
+    private static WorkloadOutcome timedOut() {
+        return uncertain(WorkloadUncertaintyReason.TIMED_OUT);
+    }
+
+    private static void requireIdentity(
+            WorkloadIdentity identity
+    ) {
+        Objects.requireNonNull(
+                identity,
+                "Workload identity is required"
+        );
+    }
+}
