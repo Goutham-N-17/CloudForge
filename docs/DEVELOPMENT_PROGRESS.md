@@ -3017,3 +3017,459 @@ A fresh complete regression must confirm the combined totals.
 - Validate GitHub-hosted CI.
 - Merge D2.11 and synchronize the main branch.
 - D2.12: Final Day 02 verification, documentation and handoff.
+
+
+## D2.12 - Final Day 02 Engineering Acceptance and Delivery
+
+**Date:** 2026-12-14
+
+**Status:** Local engineering acceptance passed.
+Documentation, technical handoff and final GitHub
+delivery remain in progress.
+
+**Branch:** feature/day-02-final-acceptance
+
+**Previous delivered baseline:** ece1205
+
+The D2.11 implementation was merged through pull
+request #20 after successful feature branch, pull
+request and main branch CI verification.
+
+### Day 02 Milestone Inventory
+
+| Milestone | Responsibility | Status |
+|---|---|---|
+| D2.01 | Node Agent foundation | Completed |
+| D2.02 | Secure enrollment and credential persistence | Completed |
+| D2.03 | Linux runtime capacity collection | Completed |
+| D2.04 | Periodic authenticated heartbeats | Completed |
+| D2.05 | Durable command schema | Completed |
+| D2.06 | Command lifecycle state machine | Completed |
+| D2.07 | Transactional command creation | Completed |
+| D2.08 | Atomic command claiming | Completed |
+| D2.09 | Command execution and result reporting | Completed |
+| D2.10 | Lease expiration and bounded retry recovery | Completed |
+| D2.11 | Agent disconnection, restart and recovery | Completed |
+| D2.12 | Final acceptance, documentation and delivery | In progress |
+
+### Final Acceptance Subproblems
+
+| Subproblem | Responsibility | Status |
+|---|---|---|
+| D2.12.1 | Implementation and architecture audit | Completed |
+| D2.12.2 | Compiler, Maven and runtime warning review | Completed |
+| D2.12.3 | Final build, regression and runtime acceptance | Completed |
+| D2.12.4 | Scoped security and cleanliness review | Completed |
+| D2.12.5 | Documentation consolidation | In progress |
+| D2.12.6 | Technical handoff and Day 03 prerequisites | Pending |
+| D2.12.7 | Final GitHub delivery and CI verification | Pending |
+
+Physical removal of generated test reports is deferred
+until the final verification evidence has been preserved
+in the existing documentation.
+
+### Implementation Inventory
+
+| Module | Production Java files | Test-source Java files |
+|---|---:|---:|
+| Common | 5 | 3 |
+| Control Plane | 108 | 160 |
+| Node Agent | 62 | 69 |
+| Total | 175 | 232 |
+
+Total Java source files: 407.
+
+Five Control Plane test-support classes are included
+in the test-source inventory but are not independently
+executed test suites.
+
+Active Maven modules:
+
+- common.
+- control-plane.
+- node-agent.
+
+The Maven reactor includes these three modules and
+the parent project.
+
+### Resolved Engineering Issues
+
+#### Standalone Node Agent packaging
+
+The Maven Shade configuration was corrected to:
+
+- Exclude dependency module descriptors.
+- Preserve dependency LICENSE and NOTICE resources.
+- Preserve service provider registrations.
+- Enable Multi-Release manifest behavior.
+- Preserve ordinary version-specific classes.
+- Retain the existing executable entry point.
+
+All 27 packaging acceptance checks passed.
+
+The remaining manifest overlap warning was accepted
+within the reviewed packaging configuration.
+
+#### Mockito test instrumentation
+
+The Control Plane and Node Agent Maven configurations
+were updated to load Mockito explicitly as a Java agent
+during Surefire test JVM startup.
+
+The existing Control Plane UTC test configuration
+was preserved.
+
+Targeted regression with dynamic agent loading disabled
+passed all 76 tests.
+
+The remaining JVM class-data-sharing warning was accepted
+rather than suppressed.
+
+No production Java source modifications were required
+for these packaging and instrumentation corrections.
+
+### Final Automated Regression
+
+The complete Linux Maven regression passed with
+dynamic Java agent loading disabled and distributed
+E2E verification explicitly enabled.
+
+| Module | Tests passed | Test suites |
+|---|---:|---:|
+| Common | 189 | 3 |
+| Control Plane | 3793 | 155 |
+| Node Agent | 5056 | 69 |
+| Total | 9038 | 227 |
+
+| Acceptance criterion | Result |
+|---|---|
+| Maven reactor | BUILD SUCCESS |
+| Maven exit code | 0 |
+| Tests executed | 9038 |
+| Tests passed | 9038 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped tests | 0 |
+| Stale XML test reports | 0 |
+| Reports outside verification window | 0 |
+| Distributed E2E scenarios | 20/20 |
+| Complete regression duration | 14 minutes 34 seconds |
+| Clean executable packaging duration | 1 minute 46 seconds |
+
+The 20 distributed E2E scenarios are included within
+the Control Plane test inventory.
+
+Targeted verification runs are not added to the
+complete regression test count.
+
+Test counts do not represent measured code coverage.
+
+### Database Acceptance
+
+| Database object | Verified count |
+|---|---:|
+| Application tables | 6 |
+| Application columns | 84 |
+| Primary keys | 6 |
+| Foreign keys | 5 |
+| Unique constraints | 8 |
+| Check constraints | 54 |
+| Total named constraints | 73 |
+| Database indexes | 26 |
+| Successful Flyway migrations | 3 |
+| Failed Flyway migrations | 0 |
+
+Current application schema version: V3.
+
+The schema inventory excludes the Flyway metadata table.
+
+Both development and isolated test databases reached
+the expected V3 migration baseline.
+
+The development database was upgraded from V1 to V3
+during packaged Control Plane startup.
+
+All eight existing application records were preserved
+by row count during migration.
+
+Field-by-field preservation and backup restoration
+were not independently verified.
+
+### Standalone Runtime Acceptance
+
+The packaged Control Plane and Node Agent were executed
+as independent Java processes in Ubuntu WSL2.
+
+Verified behavior:
+
+- Successful Control Plane startup.
+- Successful Flyway migration execution.
+- Healthy Control Plane response.
+- Secure first-time Agent enrollment.
+- Persistent Agent identity creation.
+- Authenticated heartbeat processing.
+- READY node lifecycle state.
+- Command polling after initial readiness.
+- Persistent identity recovery across Agent restart.
+- Heartbeat sequence continuity.
+- No duplicate node or credential creation.
+- No additional enrollment token consumption on restart.
+- Graceful Agent and Control Plane shutdown.
+
+Heartbeat sequence verification:
+
+| Observation | Result |
+|---|---:|
+| Last accepted sequence before restart | 27 |
+| First accepted sequence after restart | 28 |
+| Final observed accepted sequence | 38 |
+| Additional accepted heartbeats after restart | 11 |
+
+The registration epoch remained unchanged.
+
+The Agent identity fingerprint remained unchanged.
+
+The standalone session verified command polling and
+runtime readiness. Actual distributed command execution
+and recovery were verified through the automated E2E suite.
+
+Both Java processes were stopped after verification.
+
+PostgreSQL remained running and healthy.
+
+### Scoped Security Acceptance
+
+| Verification | Result |
+|---|---:|
+| Tracked text files inspected | 433 |
+| Skipped or unavailable files | 0 |
+| Potential credential findings | 3 |
+| Confirmed synthetic test fixtures | 3 |
+| Unresolved scan findings | 0 |
+| Authentication table constraints | 17 |
+| Node credential indexes | 4 |
+
+Verified security properties:
+
+- SecureRandom-based opaque secret generation.
+- 32-byte random secret material.
+- Canonical unpadded Base64URL encoding.
+- SHA-256 server-side secret hashing.
+- Best-effort temporary byte-array cleanup.
+- Database-enforced unique credential hashes.
+- Database-enforced single-active-credential policy.
+- Restrictive Agent identity directory permissions.
+- Restrictive Agent identity file permissions.
+- Rejection of embedded URL credentials.
+- Numeric loopback-only plaintext HTTP configuration.
+
+The repository credential scan was heuristic.
+
+It did not establish comprehensive historical secret
+absence, penetration-test coverage or production
+security certification.
+
+### Documentation Consolidation
+
+Existing documentation was updated to reflect the
+current Day 02 implementation baseline.
+
+The consolidation covers:
+
+- README.md.
+- ARCHITECTURE.md.
+- API_CONTRACTS.md.
+- DATABASE_DESIGN.md.
+- BENCHMARKS.md.
+- DECISIONS.md.
+- DEVELOPMENT_PROGRESS.md.
+
+Detailed historical API and database contracts passed
+normalized UTF-8 preservation checks.
+
+The original 155 architecture decisions were preserved.
+
+Two additional decision records were introduced:
+
+- ADR-156: Standalone Node Agent Packaging Integrity.
+- ADR-157: Explicit Mockito Java Agent Instrumentation.
+
+Total architecture decision records: 157.
+
+All ADR identifiers are unique and sequential.
+
+Final documentation consistency validation remains
+required before closing D2.12.5.
+
+The technical handoff will be consolidated separately
+in DAILY_HANDOFF.md.
+
+### Production Implementation Boundaries
+
+The current command engine supports NO_OP.
+
+The following remain outside the implemented Day 02 scope:
+
+- Real container lifecycle management.
+- Workload scheduling and placement.
+- Workload-specific status reporting.
+- Full workload inventory reconciliation.
+- Real application deployment.
+- Automatic operating-system Agent process restart.
+- Exactly-once external side effects.
+- Distributed scheduler leader election.
+- Production-scale high availability.
+- Production backup and disaster recovery.
+- Comprehensive production security hardening.
+
+Full Control Plane outage recovery and a separately
+fault-injected system-level command claim acknowledgement
+loss scenario remain future verification work.
+
+Agent credentials are protected by filesystem permissions
+rather than application-level encryption at rest.
+
+### Generated Artifact Disposition
+
+The final automated regression produced 454 Surefire
+report files across the three Maven modules.
+
+These reports must remain available until the final
+acceptance evidence has been recorded and validated.
+
+After documentation verification, the generated
+Surefire report directories may be removed through
+a narrowly scoped cleanup operation.
+
+Preserve the executable Control Plane and Node Agent
+JARs required for subsequent development.
+
+Preserve the development database, Docker volumes,
+local environment configuration and existing Agent
+identity state.
+
+Do not introduce standalone manually exported logs
+or duplicate verification documents into the repository.
+
+### Remaining Delivery Tasks
+
+- Complete documentation consistency validation.
+- Consolidate the Day 02 technical handoff.
+- Verify Day 03 development prerequisites.
+- Complete scoped generated-report cleanup.
+- Review the final Git diff.
+- Commit the final acceptance changes.
+- Push the feature branch.
+- Verify feature branch CI.
+- Create and verify the final pull request.
+- Merge the accepted changes.
+- Verify main branch CI.
+- Synchronize the local main branch.
+- Record the final delivery checkpoint.
+
+### Acceptance Conclusion
+
+The Day 02 implementation passed its defined local
+engineering acceptance requirements.
+
+The final GitHub delivery and technical handoff must
+be completed before declaring the Day 02 milestone
+fully delivered.
+
+
+### D2.12.6 - Technical Handoff Preparation Checkpoint
+
+Documentation consolidation completed successfully.
+
+| Documentation verification | Result |
+|---|---:|
+| Consolidation tasks | 9/9 |
+| Historical preservation checks | 6/6 |
+| Baseline consistency checks | 6/6 |
+| Documents inspected | 7 |
+| Markdown table blocks inspected | 190 |
+| Local links inspected | 16 |
+| Detected structural issues | 0 |
+
+Day 03 Linux, Java, Maven, Docker and PostgreSQL
+environment prerequisites were inspected successfully.
+
+A subsequent interrupted test invocation was inferred
+from Control Plane build timestamps and diagnostic dumps.
+Its exact initiating process was not established.
+
+The original Control Plane executable was missing,
+and 294 original Surefire report files were unavailable.
+
+The Control Plane executable was recovered through
+scoped packaging without clean or test execution.
+
+Recovery duration: 29.933 seconds.
+
+Recovery archive verification: 7/7 passed.
+
+The original Node Agent executable remained unchanged.
+
+All 160 remaining report files were preserved during
+artifact recovery.
+
+The original 9038-test regression remains historical
+acceptance evidence, but the complete original report
+collection is no longer available locally.
+
+The recovered Control Plane executable has not undergone
+an independent repeat runtime acceptance session.
+
+Additional environment and artifact details are recorded
+in DAILY_HANDOFF.md.
+
+Final handoff verification, generated-report cleanup and
+GitHub delivery remain pending.
+
+
+### D2.12.6 - Final Technical Handoff Acceptance
+
+**Date:** 2026-12-14
+
+Technical handoff consolidation passed all eight
+defined acceptance checks.
+
+The original Day 01 technical handoff was preserved.
+
+Day 03 Linux, Java, Maven, Docker and PostgreSQL
+environment prerequisites were verified.
+
+The missing Control Plane executable was recovered
+and passed all seven archive acceptance checks.
+
+Scoped generated-report cleanup completed successfully.
+
+| Verification | Result |
+|---|---:|
+| Report directories removed | 3 |
+| Report files removed | 160 |
+| File content bytes removed | 1590593 |
+| Tracked files removed | 0 |
+| Executable fingerprints preserved | 2/2 |
+| Database readiness | Passed |
+| Agent state permissions | Passed |
+| Whitespace validation | Passed |
+
+Both executable JARs remain available for subsequent
+development.
+
+The development database and persisted Agent identity
+remain available.
+
+The recovered Control Plane executable has not undergone
+an independent repeat runtime acceptance session.
+
+D2.12.5 documentation consolidation is complete.
+
+D2.12.6 technical handoff is ready for final verification.
+
+D2.12.7 final GitHub delivery and CI closure remain pending.
+
+Day 02 must not be declared fully delivered until the
+final pull request, main branch CI and local repository
+synchronization have been verified.

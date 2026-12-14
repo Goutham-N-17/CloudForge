@@ -1,16 +1,198 @@
 # CloudForge Database Design
 
+
 ## 1. Overview
 
-CloudForge uses PostgreSQL as the persistent relational
-database for its Control Plane.
+CloudForge uses PostgreSQL as the authoritative
+persistent relational database for its Control Plane.
 
-The database will store infrastructure metadata, node
-registrations, authentication credentials, workload
-information, commands and operational metrics.
+The implemented database stores node identity, lifecycle
+state, authentication credentials, historical resource
+metrics, durable commands and command execution attempts.
 
-Status: Database infrastructure implemented.
-Application schema implementation is pending D1.08.
+The Node Agent communicates with the Control Plane
+through REST APIs and does not directly access PostgreSQL.
+
+The final Day 02 database baseline was verified on
+2026-12-14 (IST).
+
+Current application schema version: V3.
+
+### 1.1 Current Schema Inventory
+
+| Application table | Responsibility | Columns | Constraints | Indexes |
+|---|---|---:|---:|---:|
+| nodes | Node identity, capacity and lifecycle | 25 | 10 | 3 |
+| node_metrics | Historical resource utilization | 13 | 10 | 4 |
+| enrollment_tokens | Single-use enrollment authorization | 8 | 10 | 4 |
+| node_credentials | Node authentication credentials | 7 | 7 | 4 |
+| commands | Durable logical command state | 17 | 18 | 6 |
+| command_attempts | Execution attempts, leases and outcomes | 14 | 18 | 5 |
+| Total | | 84 | 73 | 26 |
+
+Application tables: 6.
+
+The inventory was obtained directly from the PostgreSQL
+system catalogs using a read-only transaction.
+
+The Flyway schema history table is excluded from all
+application schema inventory counts.
+
+### 1.2 Database Constraint Inventory
+
+| Table | Primary keys | Foreign keys | Unique constraints | Check constraints | Total |
+|---|---:|---:|---:|---:|---:|
+| nodes | 1 | 0 | 1 | 8 | 10 |
+| node_metrics | 1 | 1 | 1 | 7 | 10 |
+| enrollment_tokens | 1 | 1 | 2 | 6 | 10 |
+| node_credentials | 1 | 1 | 1 | 4 | 7 |
+| commands | 1 | 1 | 1 | 15 | 18 |
+| command_attempts | 1 | 1 | 2 | 14 | 18 |
+| Total | 6 | 5 | 8 | 54 | 73 |
+
+The constraint inventory represents entries in
+PostgreSQL pg_constraint.
+
+Column-level NOT NULL declarations are not counted
+as separate named constraints in this PostgreSQL 17
+inventory.
+
+The index inventory includes constraint-backed indexes,
+partial indexes and independently defined indexes.
+
+The 26 indexes must not be interpreted as 26 additional
+performance optimization indexes.
+
+### 1.3 Database Evolution
+
+| Database object | Day 01 V1 baseline | Day 02 V3 baseline |
+|---|---:|---:|
+| Application tables | 4 | 6 |
+| Application columns | 53 | 84 |
+| Named constraints | 37 | 73 |
+| Database indexes | 15 | 26 |
+| Successful Flyway migrations | 1 | 3 |
+
+Day 02 introduced durable command and execution-attempt
+persistence.
+
+The two command-related tables contain 31 columns,
+36 named constraints and 11 indexes.
+
+### 1.4 Entity Relationships
+
+```mermaid
+erDiagram
+    NODES ||--o{ NODE_METRICS : records
+    NODES o|--o| ENROLLMENT_TOKENS : consumes
+    NODES ||--o{ NODE_CREDENTIALS : owns
+    NODES ||--o{ COMMANDS : receives
+    COMMANDS ||--o{ COMMAND_ATTEMPTS : contains
+```
+
+The diagram summarizes logical relationships.
+
+Detailed foreign key definitions, deletion restrictions,
+unique constraints and lifecycle invariants remain
+documented in the corresponding historical schema
+sections and Flyway migrations.
+
+### 1.5 Persistence and Consistency Guarantees
+
+The implemented persistence model supports:
+
+- Referential integrity.
+- Optimistic entity versioning.
+- Pessimistic row-level locking.
+- Transactional node registration.
+- Single-use enrollment token consumption.
+- Unique enrollment token and credential hashes.
+- At most one active credential per node.
+- Historical resource metric persistence.
+- Transactional command creation.
+- Unique command idempotency keys.
+- Atomic command allocation.
+- Unique command and attempt-number combinations.
+- At most one active execution attempt per command.
+- Durable execution lease state.
+- Bounded execution attempt counts.
+- Transactional command result persistence.
+- Stale execution result rejection.
+- Atomic lease expiration and retry recovery.
+
+Database constraints and application transaction
+protocols jointly enforce these guarantees.
+
+Not every application-level lifecycle rule is enforced
+by an independent database constraint.
+
+### 1.6 Authentication Persistence
+
+The Control Plane generates high-entropy opaque secrets
+for enrollment tokens and node credentials.
+
+Server-side persistence uses SHA-256 hashes of the
+UTF-8 representation of canonical Base64URL secrets.
+
+Raw enrollment tokens and node credentials are not
+stored in dedicated plaintext database columns.
+
+The authentication tables contain 17 named constraints
+in total.
+
+PostgreSQL enforces unique credential hashes and
+at most one active credential per node.
+
+The Node Agent persists its authentication credential
+locally under restrictive Linux filesystem permissions.
+
+Local Agent credential storage does not currently
+provide application-level encryption at rest.
+
+### 1.7 Command Persistence and Recovery
+
+The commands table stores authoritative logical command
+state, scheduling information and execution configuration.
+
+The command_attempts table stores durable execution
+attempts, lease information and execution outcomes.
+
+An unclaimed command does not consume an execution
+attempt.
+
+Execution attempt counts increase when new attempts
+are successfully allocated.
+
+Expired attempts remain part of the durable execution
+history.
+
+When permitted by the retry policy, lease recovery
+returns a command to an eligible pending state with
+the required retry availability timestamp.
+
+Successfully committed command results remain
+authoritative even if their HTTP acknowledgement
+does not reach the Agent.
+
+The persistence model does not guarantee exactly-once
+external side effects.
+
+### 1.8 Current Database Boundaries
+
+The implemented schema does not yet provide dedicated
+persistence for:
+
+- Container and workload inventory.
+- Workload placement and reconciliation.
+- Application deployment.
+- User-managed database provisioning.
+- Storage redundancy and RAID orchestration.
+- Distributed scheduler coordination.
+
+Production backup, disaster recovery, replication,
+capacity planning and high-availability verification
+remain future work.
+
 
 ## 2. Technology Stack
 
@@ -76,6 +258,7 @@ CloudForge uses HikariCP for JDBC connection pooling.
 Pool sizes are initial development settings and have
 not yet been performance-tuned.
 
+
 ## 6. Schema Migration Strategy
 
 Flyway manages all application database schema changes.
@@ -84,23 +267,60 @@ Migration directory:
 
     control-plane/src/main/resources/db/migration/
 
-Migration naming convention:
+### Implemented Migrations
 
-    V1__description.sql
-    V2__description.sql
+| Version | Migration file | Responsibility |
+|---|---|---|
+| V1 | V1__create_core_schema.sql | Core node, metric and authentication schema |
+| V2 | V2__create_command_schema.sql | Durable command and execution-attempt schema |
+| V3 | V3__preserve_initial_command_availability.sql | Preservation of initial command availability |
+
+### Migration Configuration
 
 Hibernate is configured with ddl-auto=validate.
+
 Hibernate must not automatically modify the schema.
+
+Flyway migration validation is enabled.
+
+Flyway baseline-on-migrate is disabled.
 
 Flyway clean operations are disabled.
 
-The flyway_schema_history table has been initialized
-in both development and test databases.
+Applied migrations must remain immutable.
 
-Applied application migrations: 0.
+Future database schema changes require new versioned
+Flyway migrations.
 
-The first application migration will be introduced
-during D1.08.
+### Final Migration Verification
+
+| Verification | Result |
+|---|---|
+| Development database | cloudforge |
+| Isolated test database | cloudforge_test |
+| Development schema version | V3 |
+| Test schema version | V3 |
+| Successful migrations | 3 |
+| Failed migrations | 0 |
+| Application tables | 6 |
+| Flyway metadata tables | 1 |
+
+The development database was upgraded from V1 to V3
+during final packaged Control Plane acceptance.
+
+Both pending migrations completed successfully.
+
+All eight existing application records were preserved
+by row count during the migration.
+
+A field-by-field data preservation comparison was not
+performed.
+
+The migration verification does not establish backup
+restoration or production disaster recovery guarantees.
+
+A database backup should be obtained before applying
+schema changes to important persistent environments.
 
 ## 7. Timestamp Strategy
 
@@ -111,8 +331,11 @@ CloudForge uses UTC for internal timestamp handling.
 - Hibernate JDBC timezone: UTC
 - PostgreSQL JDBC session timezone: UTC, verified
 
-Java Instant and PostgreSQL TIMESTAMPTZ will be
-preferred for absolute timestamps.
+Java Instant and PostgreSQL TIMESTAMPTZ are used for absolute timestamps in the implemented persistence model.
+
+Java Instant and PostgreSQL TIMESTAMPTZ are used
+for absolute timestamps in the implemented
+persistence model.
 
 ## 8. Original Database Entity Planning
 This section preserves the original D1.07 planning baseline.

@@ -1,10 +1,56 @@
+
 # CloudForge API Contracts
+
+## Current API Baseline
+
+This document describes the Control Plane HTTP interfaces,
+internal application service contracts and Node Agent
+communication semantics.
+
+The current baseline includes the implementation completed
+through Day 02 and its final local engineering acceptance
+on 2026-12-14 (IST).
+
+D2.12 introduces no new production HTTP endpoints,
+request DTOs, response DTOs or database migrations.
 
 ## Base URL
 
-http://127.0.0.1:8080
+Default local development address:
+
+    http://127.0.0.1:8080
+
+The Node Agent supports HTTPS and restricts plaintext
+HTTP communication to numeric loopback addresses.
+
+The local development configuration is not intended
+for public production exposure.
 
 ## Implemented Endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /api/v1/health | Control Plane responsiveness |
+| GET | /actuator/health | Spring Boot application health |
+| POST | /api/v1/agents/register | Secure initial node registration |
+| POST | /api/v1/agents/{nodeId}/heartbeat | Authenticated node heartbeat |
+| POST | /api/v1/agents/{nodeId}/commands/claim | Claim an eligible command |
+| POST | /api/v1/agents/{nodeId}/commands/{commandId}/result | Report an execution result |
+
+The five application-defined endpoints are implemented
+across four production REST controllers.
+
+Spring Boot Actuator provides its health endpoint
+separately from these application controllers.
+
+### Production Controller Inventory
+
+| Controller | Responsibility |
+|---|---|
+| HealthController | Basic Control Plane health |
+| AgentController | Node registration and heartbeat processing |
+| CommandClaimController | Atomic command allocation |
+| CommandResultController | Execution result reporting |
 
 ### GET /api/v1/health
 
@@ -14,39 +60,245 @@ Authentication: Not required.
 
 Success status: HTTP 200 OK.
 
-Example response:
+Illustrative response:
 
-    {
-        "service": "CloudForge Control Plane",
-        "status": "UP",
-        "version": "0.1.0-SNAPSHOT",
-        "timestamp": "2026-11-26T07:11:05Z"
-    }
+```json
+{
+    "service": "CloudForge Control Plane",
+    "status": "UP",
+    "version": "0.1.0-SNAPSHOT",
+    "timestamp": "2026-12-14T08:57:43.880116171Z"
+}
+```
+
+This endpoint reports basic application responsiveness
+and must not be interpreted as comprehensive dependency
+or workload readiness verification.
 
 ### GET /actuator/health
 
 Purpose: Spring Boot application health monitoring.
 
-Authentication: Not required in the current bootstrap.
+Authentication: Not required in the documented local
+development configuration.
 
-Success status: HTTP 200 OK.
+Illustrative healthy response:
 
-Example response:
+```json
+{
+    "status": "UP"
+}
+```
 
-    {
-        "status": "UP"
-    }
+The response depends on the configured health indicators
+and current application dependency state.
 
-## Planned Endpoints
+## Authentication and Authorization
 
-| Method | Endpoint | Purpose |
+| Operation | Authentication requirement |
+|---|---|
+| Initial node registration | Valid single-use enrollment token |
+| Heartbeat processing | Active node bearer credential |
+| Command claiming | Active node bearer credential |
+| Execution result reporting | Active node bearer credential and execution lease validation |
+
+Authenticated Agent requests use the following header:
+
+    Authorization: Bearer <node-credential>
+
+Authentication and authorization remain separate concerns.
+
+A valid credential does not automatically authorize
+operations against another node or an ineligible
+command execution attempt.
+
+The Control Plane validates the applicable node identity,
+registration epoch, lifecycle state, command ownership
+and execution-attempt requirements.
+
+## Agent Communication Semantics
+
+### Initial Registration
+
+Initial registration uses a securely generated,
+time-limited enrollment token.
+
+Successful enrollment establishes a persistent node
+identity and issues its authentication credential.
+
+The enrollment token is consumed transactionally.
+
+The Agent persists its identity in its local protected
+runtime directory.
+
+An Agent with a valid existing identity does not require
+another enrollment token during normal restart.
+
+### Authenticated Heartbeats
+
+Heartbeats communicate runtime resource observations
+and node liveness information.
+
+The Control Plane validates authentication,
+registration epoch and heartbeat sequence information.
+
+Accepted heartbeats update authoritative node state.
+
+Duplicate and stale heartbeat sequences are rejected
+according to the existing heartbeat contract.
+
+The Agent starts command polling only after its initial
+readiness requirements are satisfied.
+
+### Command Claiming
+
+The Agent polls the Control Plane for eligible commands.
+
+A successful allocation establishes a durable
+execution attempt and execution lease.
+
+Command claiming remains subject to authentication,
+node readiness, scheduling eligibility, command state,
+availability and expiration requirements.
+
+The Agent must not execute an assignment that has not
+been successfully received and validated.
+
+### Command Result Reporting
+
+The Agent reports command execution outcomes using
+the existing authenticated result submission contract.
+
+Result acceptance validates command ownership,
+registration epoch, execution-attempt identity,
+lease token and applicable lifecycle requirements.
+
+Expired or superseded attempts must not complete
+a newer execution attempt.
+
+Previously committed, authorized and matching result
+replays retain their defined acknowledgement behavior.
+
+The currently implemented command type is NO_OP.
+
+### Communication Failure and Recovery
+
+A transport failure does not prove whether a Control
+Plane database transaction committed.
+
+The Agent handles uncertain allocation and result
+submission outcomes conservatively.
+
+The Control Plane manages recovery using durable command
+state, execution leases, command expiration and bounded
+retry policy.
+
+Automatic execution retry applies only when the existing
+retry eligibility requirements are satisfied.
+
+Exactly-once external side effects are not guaranteed.
+
+## API Error Handling
+
+The Control Plane uses centralized HTTP exception handling.
+
+Relevant production components include:
+
+- GlobalExceptionHandler.
+- ApiErrorResponse.
+- BearerCredentialExtractor.
+- AuthenticationException.
+- NodeAccessDeniedException.
+
+Common rejection categories include:
+
+| HTTP status | General meaning |
+|---|---|
+| 400 Bad Request | Invalid request structure or input |
+| 401 Unauthorized | Missing or invalid authentication |
+| 403 Forbidden | Authenticated but unauthorized operation |
+| 409 Conflict | Conflicting lifecycle or request state |
+
+These categories summarize the existing API behavior.
+
+Endpoint-specific status mappings, error codes,
+response headers and error response fields remain
+defined in the detailed contracts below.
+
+This summary does not replace those contracts.
+
+## Internal Services and Operator Interfaces
+
+The following capabilities are implemented through
+internal Java services or trusted local operator
+interfaces rather than exposed public management APIs:
+
+- Enrollment token issuance and revocation.
+- Node credential issuance, rotation and revocation.
+- Internal administrative node queries.
+- Transactional command creation.
+
+The trusted enrollment operator command is documented
+in the Local Operator Enrollment Command section.
+
+Node Agents must communicate through the supported
+Control Plane HTTP interfaces and must not directly
+access PostgreSQL.
+
+## Planned HTTP Interfaces
+
+The following administrative HTTP interfaces are not
+exposed by the current application controller inventory:
+
+| Method | Endpoint | Intended purpose |
 |---|---|---|
-| POST | /api/v1/agents/register | Register a node |
-| POST | /api/v1/agents/{nodeId}/heartbeat | Report node health |
 | GET | /api/v1/nodes | List registered nodes |
 | GET | /api/v1/nodes/{nodeId} | Retrieve node information |
 
-Planned endpoints are not implemented yet.
+Public management APIs for command creation,
+credential administration, container orchestration,
+workload reporting and application deployment
+remain future development work.
+
+Their final endpoint paths, authorization requirements
+and request schemas must be established before
+implementation.
+
+## Verification Baseline
+
+| Verification | Result |
+|---|---:|
+| Complete automated regression | 9038/9038 |
+| Test suites | 227 |
+| Distributed E2E scenarios | 20/20 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped tests | 0 |
+
+The regression includes application service,
+HTTP integration, database concurrency and real
+distributed command execution tests.
+
+The total test count is project-wide and must not
+be interpreted as the number of API-specific tests.
+
+Detailed verification evidence and limitations are
+recorded in [BENCHMARKS.md](BENCHMARKS.md).
+
+---
+
+**Historical and detailed API contracts**
+
+The following sections preserve the detailed service
+contracts, HTTP request and response definitions,
+error mappings and chronological implementation history.
+
+Statements describing pending HTTP integration or planned
+functionality refer to their respective development
+checkpoints where superseded by later sections.
+
+The detailed implemented contracts remain authoritative
+for endpoint-specific behavior.
 
 ## Internal Enrollment Token Service Contracts
 
