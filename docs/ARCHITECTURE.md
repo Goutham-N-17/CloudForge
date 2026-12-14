@@ -248,7 +248,11 @@ An existing container is used only if its node, workload and
 generation labels match. Starting it also requires a matching
 specification fingerprint.
 
-See ADR-160 to ADR-163 for the underlying decisions.
+The adapter keeps no workload state in memory. A repeated
+start, a replacement attempt or a restarted Agent therefore
+finds and continues with the same container.
+
+See ADR-160 to ADR-164 for the underlying decisions.
 
 ## State Ownership and Consistency
 

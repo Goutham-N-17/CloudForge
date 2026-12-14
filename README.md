@@ -18,7 +18,8 @@ platform services.
 | Day 02 - Node Agent and Command Engine | Completed and delivered |
 | Day 03 - Container and Workload Orchestration | In progress |
 
-Current milestone: D3.02 - Docker Runtime Adapter.
+Current milestone: D3.03 - Stable Workload Identity and
+Idempotency.
 
 ### Latest Verification Baseline
 
@@ -113,6 +114,8 @@ The currently supported command type is NO_OP.
 - Docker adapter for starting, stopping, restarting and
   inspecting labelled containers.
 - Enforced CPU, memory and process limits.
+- One container per workload across repeated, concurrent and
+  interrupted start requests.
 
 The workload runtime is not connected to the command engine
 yet, so the Control Plane cannot deploy containers.
@@ -682,7 +685,8 @@ for detailed verification and delivery history.
 | Day 02 documentation and technical handoff | Completed |
 | Final Day 02 GitHub delivery | Completed |
 | Workload runtime abstraction | Completed |
-| Docker runtime adapter | Implemented |
+| Docker runtime adapter | Completed |
+| Stable workload identity and idempotency | Implemented |
 | Container and workload orchestration | In progress |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
@@ -699,7 +703,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 163 architecture decision records, including the Day 03 workload runtime and Docker adapter decisions.
+The project documents 164 architecture decision records, including the Day 03 workload runtime and Docker adapter decisions.
 
 ## Security and Development Notes
 

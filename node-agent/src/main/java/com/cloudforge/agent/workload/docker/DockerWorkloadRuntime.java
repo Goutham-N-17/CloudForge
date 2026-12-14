@@ -29,8 +29,9 @@ import java.util.stream.Stream;
  * Containers are never removed here. A container left behind
  * by a failed start is reused by the next start.
  *
- * This class holds no mutable state. Concurrent calls rely on
- * Docker, which allows only one container for each name.
+ * This class holds no mutable state, so a new instance can
+ * continue the work of an earlier one. Concurrent calls rely
+ * on Docker, which allows only one container for each name.
  */
 public final class DockerWorkloadRuntime
         implements WorkloadRuntime {
@@ -44,6 +45,10 @@ public final class DockerWorkloadRuntime
 
     /** Containers are created without another network. */
     private static final String DEFAULT_NETWORK = "bridge";
+
+    /** Pause while another caller creates the same container. */
+    private static final Duration NAME_CONFLICT_PAUSE =
+            Duration.ofMillis(100);
 
     private static final int MAX_LOGGED_MESSAGE_LENGTH = 500;
 
@@ -85,40 +90,31 @@ public final class DockerWorkloadRuntime
         );
 
         Deadline deadline = Deadline.after(timeout);
-        WorkloadIdentity identity = spec.identity();
 
-        Lookup lookup = find(identity, deadline, false);
+        Lookup lookup = find(spec.identity(), deadline, false);
 
         if (lookup instanceof Lookup.Absent) {
-
-            Optional<WorkloadOutcome> problem =
-                    create(spec, deadline);
-
-            if (problem.isPresent()) {
-                return problem.get();
-            }
-
-            // Also covers a rejected creation: a concurrent
-            // caller may have created the same workload.
-            lookup = find(identity, deadline, true);
+            lookup = create(spec, deadline);
         }
 
         return switch (lookup) {
             case Lookup.Blocked blocked -> blocked.outcome();
-            case Lookup.Absent absent ->
-                    failed(WorkloadFailureReason.RUNTIME_ERROR);
             case Lookup.Found found ->
                     startExisting(spec, found, deadline);
+            case Lookup.Absent absent ->
+                    throw new IllegalStateException(
+                            "Container creation has no outcome"
+                    );
         };
     }
 
     /**
      * Creates the container without starting it.
      *
-     * Returns an outcome only when the operation must end. An
-     * empty result means the container has to be looked up.
+     * Returns the container to start, or a blocked lookup when
+     * the operation must end. The result is never absent.
      */
-    private Optional<WorkloadOutcome> create(
+    private Lookup create(
             WorkloadSpec spec,
             Deadline deadline
     ) throws InterruptedException {
@@ -127,17 +123,48 @@ public final class DockerWorkloadRuntime
                 ensureImage(spec.image(), deadline);
 
         if (problem.isPresent()) {
-            return problem;
+            return new Lookup.Blocked(problem.get());
         }
 
-        DockerCommandResult result = run(
-                DockerContainerDefinition.createArguments(spec),
-                deadline
-        );
+        while (true) {
 
-        return result.timedOut()
-                ? Optional.of(timedOut())
-                : Optional.empty();
+            DockerCommandResult result = run(
+                    DockerContainerDefinition.createArguments(spec),
+                    deadline
+            );
+
+            if (result.timedOut()) {
+                return new Lookup.Blocked(timedOut());
+            }
+
+            // Also needed after a rejected creation: a
+            // concurrent caller may have created the workload.
+            Lookup lookup = find(spec.identity(), deadline, true);
+
+            if (!(lookup instanceof Lookup.Absent)) {
+                return lookup;
+            }
+
+            if (!isNameConflict(result)) {
+                return new Lookup.Blocked(failed(
+                        WorkloadFailureReason.RUNTIME_ERROR
+                ));
+            }
+
+            // Docker can reserve a name before the container
+            // becomes visible. Try again until the other
+            // creation is complete or was abandoned. The time
+            // budget ends this loop at the latest.
+            Thread.sleep(NAME_CONFLICT_PAUSE);
+        }
+    }
+
+    private static boolean isNameConflict(
+            DockerCommandResult result
+    ) {
+        return result.errorOutput()
+                .toLowerCase(Locale.ROOT)
+                .contains("is already in use by container");
     }
 
     private Optional<WorkloadOutcome> ensureImage(

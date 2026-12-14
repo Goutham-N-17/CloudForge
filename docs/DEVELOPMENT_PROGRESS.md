@@ -3485,8 +3485,8 @@ synchronization have been verified.
 |---|---|
 | D3.00 Baseline inspection and architecture review | Complete |
 | D3.01 Workload runtime abstraction | Complete |
-| D3.02 Docker runtime adapter | Implemented |
-| D3.03 Stable workload identity and idempotency | Pending |
+| D3.02 Docker runtime adapter | Complete |
+| D3.03 Stable workload identity and idempotency | Implemented |
 | D3.04 Application and workload database models | Pending |
 | D3.05 Resource specification and enforcement | Pending |
 | D3.06 Transactional capacity reservations | Pending |
@@ -3604,3 +3604,40 @@ on Docker Engine 29.10.0 and 29.4.1 in Ubuntu WSL. It
 confirmed an HTTP response, the CPU, memory, swap and process
 limits inside the container, and unchanged unrelated
 containers and volumes.
+
+D3.02 was merged through pull request #23.
+
+## D3.03 - Stable Workload Identity and Idempotency
+
+Container naming, ownership labels, generation checks and the
+specification fingerprint were delivered with D3.02. This
+task verified them under concurrency and lost responses.
+
+The Docker 29.4.1 run found a race that did not occur on
+29.10.0. Docker reserves a name before its container becomes
+visible, so a concurrent start could end with an uncertain
+outcome. The adapter now repeats the creation until the
+container is visible or the name is free again.
+
+| Real Docker scenario | Observed result |
+|---|---|
+| Six independent adapters start one workload, five rounds | One container and six identical outcomes in each round |
+| Response lost after create | The next start continues with the container |
+| Response lost after start | The running container is kept, not restarted |
+| Response lost after stop or restart | Inspection shows the applied change |
+| Start aborted at eleven different points | One running container |
+| New adapter instance | Finds the existing container |
+
+| Verification | Result |
+|---|---:|
+| New unit tests | 3 |
+| New real Docker tests | 4 |
+| Maven clean verify tests | 9238 |
+| Passed during clean verify | 9196 |
+| Skipped by design during clean verify | 42 |
+| Failures and errors | 0 |
+| Test suites | 235 |
+| Separate distributed E2E run | 20/20 |
+| Separate real Docker run, Docker 29.10.0 | 22/22 |
+| Separate real Docker run, Docker 29.4.1 | 22/22 |
+| Maven clean verify duration | 2 min 34 s |

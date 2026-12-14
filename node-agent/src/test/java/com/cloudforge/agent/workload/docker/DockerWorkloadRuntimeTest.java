@@ -139,8 +139,7 @@ class DockerWorkloadRuntimeTest {
 
         docker.on(INSPECT, absent())
                 .on(IMAGE_INSPECT, success())
-                .on(CREATE, error("Conflict. The container name"
-                        + " is already in use"))
+                .on(CREATE, nameConflict())
                 .on(INSPECT, container("running", FIRST_START));
 
         assertEquals(
@@ -149,6 +148,68 @@ class DockerWorkloadRuntimeTest {
         );
 
         docker.assertFinished();
+    }
+
+    @Test
+    void shouldWaitForContainerThatIsNotVisibleYet()
+            throws Exception {
+
+        // The name is reserved before its container is visible.
+        docker.on(INSPECT, absent())
+                .on(IMAGE_INSPECT, success())
+                .on(CREATE, nameConflict())
+                .on(INSPECT, absent())
+                .on(CREATE, nameConflict())
+                .on(INSPECT, container("running", FIRST_START));
+
+        assertEquals(
+                succeeded(WorkloadState.RUNNING),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldCreateAfterOtherCreationWasAbandoned()
+            throws Exception {
+
+        docker.on(INSPECT, absent())
+                .on(IMAGE_INSPECT, success())
+                .on(CREATE, nameConflict())
+                .on(INSPECT, absent())
+                .on(CREATE, success())
+                .on(INSPECT, container("created", FIRST_START))
+                .on(START, success())
+                .on(INSPECT, container("running", SECOND_START));
+
+        assertEquals(
+                succeeded(WorkloadState.RUNNING),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldStopWaitingForOtherCreationAtTimeLimit()
+            throws Exception {
+
+        DockerCommandRunner neverVisible =
+                (arguments, timeout) -> switch (arguments.get(1)) {
+                    case "create" -> nameConflict();
+                    default -> arguments.get(0).equals("image")
+                            ? success()
+                            : absent();
+                };
+
+        assertEquals(
+                uncertain(WorkloadUncertaintyReason.TIMED_OUT),
+                new DockerWorkloadRuntime(
+                        neverVisible,
+                        messages::add
+                ).start(SPEC, Duration.ofMillis(350))
+        );
     }
 
     @Test
@@ -723,6 +784,13 @@ class DockerWorkloadRuntimeTest {
         return error("Error response from daemon:"
                 + " No such container: cloudforge-"
                 + IDENTITY.workloadId());
+    }
+
+    private static DockerCommandResult nameConflict() {
+        return error("Error response from daemon: Conflict."
+                + " The container name \"/cloudforge-"
+                + IDENTITY.workloadId()
+                + "\" is already in use by container \"abc123\"");
     }
 
     private static DockerCommandResult connectionError() {
