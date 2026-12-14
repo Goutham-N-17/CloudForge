@@ -189,6 +189,35 @@ Lightweight node heartbeats are implemented.
 The workload-specific reporting and reconciliation
 components remain future work.
 
+## Workload Runtime Boundary
+
+Container operations belong to the Node Agent.
+The Control Plane never contacts a container engine.
+
+The com.cloudforge.agent.workload package defines:
+
+| Type | Responsibility |
+|---|---|
+| WorkloadRuntime | Start, stop, restart and inspect operations |
+| WorkloadSpec | Validated desired container configuration |
+| WorkloadIdentity | Node, workload and generation identity |
+| WorkloadObservation | Container state read from the runtime |
+| WorkloadOutcome | Succeeded, Failed or Uncertain result |
+
+WorkloadRuntimeContract is a reusable test contract. Every
+runtime implementation must pass it.
+
+| Operation | Absent | Created or exited | Running |
+|---|---|---|---|
+| start | Create and start | Start existing | No change |
+| stop | No change | No change | Stop, keep container |
+| restart | WORKLOAD_ABSENT | Start existing | Restart |
+| inspect | Observed as absent | Observed | Observed |
+
+The contract is defined and tested with an in-memory
+runtime. No production implementation exists yet, and the
+Agent does not register any container command type.
+
 ## State Ownership and Consistency
 
 | State | Authoritative owner |
