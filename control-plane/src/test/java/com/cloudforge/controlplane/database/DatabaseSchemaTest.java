@@ -95,7 +95,7 @@ class DatabaseSchemaTest {
     void shouldContainAllCoreColumns() {
 
         Map<String, Long> expectedCounts = Map.of(
-                "nodes", 25L,
+                "nodes", 26L,
                 "node_metrics", 13L,
                 "enrollment_tokens", 8L,
                 "node_credentials", 7L
@@ -134,7 +134,7 @@ class DatabaseSchemaTest {
                         .stream()
                         .mapToLong(Long::longValue)
                         .sum()
-        ).isEqualTo(53L);
+        ).isEqualTo(54L);
     }
 
     // ========================================================
@@ -145,7 +145,7 @@ class DatabaseSchemaTest {
     void shouldContainAllNamedConstraints() {
 
         Map<String, Long> expectedCounts = Map.of(
-                "nodes", 10L,
+                "nodes", 11L,
                 "node_metrics", 10L,
                 "enrollment_tokens", 10L,
                 "node_credentials", 7L
@@ -190,7 +190,7 @@ class DatabaseSchemaTest {
                         .stream()
                         .mapToLong(Long::longValue)
                         .sum()
-        ).isEqualTo(37L);
+        ).isEqualTo(38L);
     }
 
     // ========================================================

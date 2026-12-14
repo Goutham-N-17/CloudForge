@@ -8,7 +8,8 @@ persistent relational database for its Control Plane.
 
 The implemented database stores node identity, lifecycle
 state, authentication credentials, historical resource
-metrics, durable commands and command execution attempts.
+metrics, durable commands, command execution attempts,
+applications, workloads and resource reservations.
 
 The Node Agent communicates with the Control Plane
 through REST APIs and does not directly access PostgreSQL.
@@ -16,21 +17,28 @@ through REST APIs and does not directly access PostgreSQL.
 The final Day 02 database baseline was verified on
 2026-12-14 (IST).
 
-Current application schema version: V3.
+Current application schema version: V4.
 
 ### 1.1 Current Schema Inventory
 
 | Application table | Responsibility | Columns | Constraints | Indexes |
 |---|---|---:|---:|---:|
-| nodes | Node identity, capacity and lifecycle | 25 | 10 | 3 |
+| nodes | Node identity, capacity and lifecycle | 26 | 11 | 3 |
 | node_metrics | Historical resource utilization | 13 | 10 | 4 |
 | enrollment_tokens | Single-use enrollment authorization | 8 | 10 | 4 |
 | node_credentials | Node authentication credentials | 7 | 7 | 4 |
-| commands | Durable logical command state | 17 | 18 | 6 |
+| commands | Durable logical command state | 18 | 20 | 8 |
 | command_attempts | Execution attempts, leases and outcomes | 14 | 18 | 5 |
-| Total | | 84 | 73 | 26 |
+| projects | Named groups of applications | 3 | 3 | 2 |
+| applications | Deployable applications of a project | 4 | 4 | 2 |
+| releases | Immutable container specifications | 9 | 7 | 2 |
+| deployments | Accepted deployment requests | 5 | 4 | 3 |
+| workloads | Placement, desired and observed state | 14 | 13 | 4 |
+| resource_reservations | Reserved node capacity and ports | 10 | 7 | 4 |
+| workload_events | History of observed state changes | 10 | 5 | 2 |
+| Total | | 141 | 119 | 47 |
 
-Application tables: 6.
+Application tables: 13.
 
 The inventory was obtained directly from the PostgreSQL
 system catalogs using a read-only transaction.
@@ -42,13 +50,20 @@ application schema inventory counts.
 
 | Table | Primary keys | Foreign keys | Unique constraints | Check constraints | Total |
 |---|---:|---:|---:|---:|---:|
-| nodes | 1 | 0 | 1 | 8 | 10 |
+| nodes | 1 | 0 | 1 | 9 | 11 |
 | node_metrics | 1 | 1 | 1 | 7 | 10 |
 | enrollment_tokens | 1 | 1 | 2 | 6 | 10 |
 | node_credentials | 1 | 1 | 1 | 4 | 7 |
-| commands | 1 | 1 | 1 | 15 | 18 |
+| commands | 1 | 2 | 1 | 16 | 20 |
 | command_attempts | 1 | 1 | 2 | 14 | 18 |
-| Total | 6 | 5 | 8 | 54 | 73 |
+| projects | 1 | 0 | 1 | 1 | 3 |
+| applications | 1 | 1 | 1 | 1 | 4 |
+| releases | 1 | 1 | 1 | 4 | 7 |
+| deployments | 1 | 1 | 1 | 1 | 4 |
+| workloads | 1 | 2 | 2 | 8 | 13 |
+| resource_reservations | 1 | 1 | 0 | 5 | 7 |
+| workload_events | 1 | 1 | 0 | 3 | 5 |
+| Total | 13 | 13 | 14 | 79 | 119 |
 
 The constraint inventory represents entries in
 PostgreSQL pg_constraint.
@@ -60,24 +75,27 @@ inventory.
 The index inventory includes constraint-backed indexes,
 partial indexes and independently defined indexes.
 
-The 26 indexes must not be interpreted as 26 additional
+The 47 indexes must not be interpreted as 47 additional
 performance optimization indexes.
 
 ### 1.3 Database Evolution
 
-| Database object | Day 01 V1 baseline | Day 02 V3 baseline |
-|---|---:|---:|
-| Application tables | 4 | 6 |
-| Application columns | 53 | 84 |
-| Named constraints | 37 | 73 |
-| Database indexes | 15 | 26 |
-| Successful Flyway migrations | 1 | 3 |
+| Database object | Day 01 V1 baseline | Day 02 V3 baseline | Day 03 V4 |
+|---|---:|---:|---:|
+| Application tables | 4 | 6 | 13 |
+| Application columns | 53 | 84 | 141 |
+| Named constraints | 37 | 73 | 119 |
+| Database indexes | 15 | 26 | 47 |
+| Successful Flyway migrations | 1 | 3 | 4 |
 
 Day 02 introduced durable command and execution-attempt
 persistence.
 
-The two command-related tables contain 31 columns,
+At V3, the two command-related tables contained 31 columns,
 36 named constraints and 11 indexes.
+
+Day 03 adds seven application and workload tables. The full
+V4 design is documented in the D3.04 section below.
 
 ### 1.4 Entity Relationships
 
@@ -88,6 +106,14 @@ erDiagram
     NODES ||--o{ NODE_CREDENTIALS : owns
     NODES ||--o{ COMMANDS : receives
     COMMANDS ||--o{ COMMAND_ATTEMPTS : contains
+    PROJECTS ||--o{ APPLICATIONS : groups
+    APPLICATIONS ||--o{ RELEASES : versions
+    RELEASES ||--o{ DEPLOYMENTS : "deployed by"
+    DEPLOYMENTS ||--o| WORKLOADS : creates
+    NODES ||--o{ WORKLOADS : hosts
+    WORKLOADS ||--o{ RESOURCE_RESERVATIONS : holds
+    WORKLOADS ||--o{ WORKLOAD_EVENTS : records
+    WORKLOADS |o--o{ COMMANDS : "targeted by"
 ```
 
 The diagram summarizes logical relationships.
@@ -182,9 +208,6 @@ external side effects.
 The implemented schema does not yet provide dedicated
 persistence for:
 
-- Container and workload inventory.
-- Workload placement and reconciliation.
-- Application deployment.
 - User-managed database provisioning.
 - Storage redundancy and RAID orchestration.
 - Distributed scheduler coordination.
@@ -274,6 +297,7 @@ Migration directory:
 | V1 | V1__create_core_schema.sql | Core node, metric and authentication schema |
 | V2 | V2__create_command_schema.sql | Durable command and execution-attempt schema |
 | V3 | V3__preserve_initial_command_availability.sql | Preservation of initial command availability |
+| V4 | V4__create_workload_schema.sql | Applications, workloads, reservations and workload commands |
 
 ### Migration Configuration
 
@@ -292,7 +316,7 @@ Applied migrations must remain immutable.
 Future database schema changes require new versioned
 Flyway migrations.
 
-### Final Migration Verification
+### Final Day 02 Migration Verification
 
 | Verification | Result |
 |---|---|
@@ -1086,3 +1110,65 @@ creation, claiming, result reporting and recovery transactions.
 The recovery verification does not establish production-scale
 database throughput, disaster recovery or exactly-once external
 execution.
+
+
+## D3.04 - Application and Workload Schema V4
+
+Migration V4 is additive. Existing tables keep their rows and
+receive two new columns. No service uses the new tables yet.
+
+### Tables
+
+| Table | Purpose | Changes after insertion |
+|---|---|---|
+| projects | Unique name | None |
+| applications | Name, unique within its project | None |
+| releases | Image, limits and optional port | None |
+| deployments | Idempotency key and request fingerprint | None |
+| workloads | Node, generation, desired and observed state | State only |
+| resource_reservations | CPU, memory and port held on a node | Released once |
+| workload_events | Accepted observation history | None |
+
+### Changes to existing tables
+
+| Table | Change |
+|---|---|
+| commands | workload_id, required for every type except NO_OP |
+| commands | Types WORKLOAD_START, WORKLOAD_STOP and WORKLOAD_RESTART |
+| nodes | last_report_sequence, default 0 |
+
+The Java command types follow when the Agent can execute them.
+
+### Rules enforced by PostgreSQL
+
+| Rule | Mechanism |
+|---|---|
+| One deployment per idempotency key | uq_deployments_idempotency_key |
+| One workload per deployment | uq_workloads_deployment |
+| One active reservation per workload | Partial unique index |
+| One active reservation per node and host port | Partial unique index |
+| One unfinished command per workload | Partial unique index |
+| Commands and reservations use the node of their workload | Composite foreign keys |
+| An observation is complete or missing | ck_workloads_observation |
+| A released reservation has a release time | ck_resource_reservations_release |
+
+The total capacity of a node spans several rows and cannot be
+expressed as a constraint. It is checked under the node row
+lock, which is part of D3.06.
+
+### Desired and observed state
+
+The desired state is RUNNING or STOPPED and belongs to the
+Control Plane. The observed state is ABSENT, CREATED, RUNNING
+or EXITED and is only what the Agent reported, together with
+its registration epoch, sequence and time.
+
+A new workload has no observed state. The container ID is
+stored only as part of an observation. The workload ID remains
+the stable identity.
+
+### Verification
+
+The migration is applied to an isolated PostgreSQL schema, once
+from an empty database and once on top of V3 with an existing
+node and command. The development database was not used.

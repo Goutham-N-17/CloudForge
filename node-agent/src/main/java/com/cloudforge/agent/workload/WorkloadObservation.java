@@ -1,5 +1,7 @@
 package com.cloudforge.agent.workload;
 
+import com.cloudforge.common.enums.WorkloadState;
+
 import java.util.Objects;
 
 /**

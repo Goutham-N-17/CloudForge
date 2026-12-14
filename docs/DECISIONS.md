@@ -3564,3 +3564,65 @@ after 0 of 60 on Docker 29.10.0.
 response. Conflicting operations on one workload, such as
 start and stop, are not ordered here. The Control Plane must
 allow only one active command for each workload.
+
+
+## ADR-165 - Workload Persistence Model
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** A deployment must survive restarts of the Control
+Plane, and a repeated request must not create a second
+container.
+
+**Decision:** Store projects, applications, immutable
+releases, deployments and workloads in separate tables. One
+deployment creates exactly one workload on one node.
+
+Every accepted deploy request creates a new release. A
+changed image, limit or port is therefore never applied to an
+existing container.
+
+Keep the desired state of the Control Plane and the observed
+state of the Agent in separate columns. The observed state is
+empty until the first report.
+
+Store the idempotency key and a SHA-256 fingerprint of the
+request with the deployment.
+
+**Rationale:** A single status column could not distinguish a
+requested stop from a crash, or a missing report from a
+failure.
+
+**Consequence:** Replicas, updates of a running workload and
+moving a workload to another node are not supported. They
+require additional workload generations and placement rules.
+
+
+## ADR-166 - Database-Enforced Workload Rules
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** Several Control Plane transactions may act on one
+workload or node at the same time.
+
+**Decision:** Use partial unique indexes to allow one active
+reservation and one unfinished command per workload, and one
+active reservation per node and host port.
+
+Use composite foreign keys on workload and node, so a command
+or reservation cannot refer to a different node than its
+workload.
+
+Keep released reservations and state events as history.
+
+**Rationale:** These rules hold even if application code misses
+a lock. A conflicting transaction fails instead of storing an
+invalid state.
+
+**Consequence:** Node capacity is a sum over several rows and
+still requires the node row lock. History tables grow without
+a retention rule, which must be added before long-term use.

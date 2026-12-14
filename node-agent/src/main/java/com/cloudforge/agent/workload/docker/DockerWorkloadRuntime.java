@@ -7,8 +7,8 @@ import com.cloudforge.agent.workload.WorkloadObservation;
 import com.cloudforge.agent.workload.WorkloadOutcome;
 import com.cloudforge.agent.workload.WorkloadRuntime;
 import com.cloudforge.agent.workload.WorkloadSpec;
-import com.cloudforge.agent.workload.WorkloadState;
 import com.cloudforge.agent.workload.WorkloadUncertaintyReason;
+import com.cloudforge.common.enums.WorkloadState;
 
 import java.time.Duration;
 import java.util.List;

@@ -1,4 +1,4 @@
-package com.cloudforge.agent.workload;
+package com.cloudforge.common.enums;
 
 /**
  * Container state observed on the node.

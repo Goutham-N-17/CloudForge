@@ -18,8 +18,8 @@ platform services.
 | Day 02 - Node Agent and Command Engine | Completed and delivered |
 | Day 03 - Container and Workload Orchestration | In progress |
 
-Current milestone: D3.03 - Stable Workload Identity and
-Idempotency.
+Current milestone: D3.04 - Application and Workload Database
+Models.
 
 ### Latest Verification Baseline
 
@@ -258,8 +258,15 @@ versioned Flyway migrations.
 | node_credentials | Revocable per-node authentication credentials |
 | commands | Durable command scheduling and lifecycle state |
 | command_attempts | Execution attempts, leases and reported outcomes |
+| projects | Named groups of applications |
+| applications | Deployable applications of a project |
+| releases | Immutable container specifications |
+| deployments | Accepted deployment requests |
+| workloads | Placement, desired and observed container state |
+| resource_reservations | Reserved node capacity and host ports |
+| workload_events | History of observed state changes |
 
-Application tables: 6.
+Application tables: 13.
 
 The Flyway schema history table is maintained separately
 from the application tables.
@@ -271,9 +278,11 @@ from the application tables.
 | V1 | Core node, metric and authentication schema |
 | V2 | Durable command and execution-attempt schema |
 | V3 | Preservation of initial command availability |
+| V4 | Applications, workloads, reservations and workload commands |
 
-Both the development and isolated test databases have
-been verified at schema version V3.
+The isolated test database has been verified at schema
+version V4. The development database was verified at V3 and
+applies V4 at the next Control Plane start.
 
 ### Repository Inventory
 
@@ -686,7 +695,8 @@ for detailed verification and delivery history.
 | Final Day 02 GitHub delivery | Completed |
 | Workload runtime abstraction | Completed |
 | Docker runtime adapter | Completed |
-| Stable workload identity and idempotency | Implemented |
+| Stable workload identity and idempotency | Completed |
+| Application and workload database models | Implemented |
 | Container and workload orchestration | In progress |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
@@ -703,7 +713,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 164 architecture decision records, including the Day 03 workload runtime and Docker adapter decisions.
+The project documents 166 architecture decision records, including the Day 03 workload runtime, Docker adapter and workload persistence decisions.
 
 ## Security and Development Notes
 

@@ -2,7 +2,7 @@ package com.cloudforge.agent.workload.docker;
 
 import com.cloudforge.agent.workload.WorkloadIdentity;
 import com.cloudforge.agent.workload.WorkloadObservation;
-import com.cloudforge.agent.workload.WorkloadState;
+import com.cloudforge.common.enums.WorkloadState;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

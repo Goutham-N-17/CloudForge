@@ -1,5 +1,7 @@
 package com.cloudforge.agent.workload;
 
+import com.cloudforge.common.enums.WorkloadState;
+
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
