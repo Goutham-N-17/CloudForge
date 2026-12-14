@@ -3411,7 +3411,7 @@ the RECONCILING state belongs to D3.10.
 
 ## ADR-160 - Docker CLI Integration
 
-**Status:** Accepted, implementation pending in D3.02
+**Status:** Accepted
 
 **Date:** 2026-12-14
 
@@ -3431,7 +3431,8 @@ output, drain both output streams and classify exit codes.
 
 ## ADR-161 - Workload Identity and Container Ownership
 
-**Status:** Accepted, implementation pending in D3.02 and D3.03
+**Status:** Accepted, concurrency and restart verification
+pending in D3.03
 
 **Date:** 2026-12-14
 
@@ -3452,3 +3453,80 @@ other container using the same name as WORKLOAD_CONFLICT.
 
 **Consequence:** Foreign or incompatible containers are never
 adopted, replaced or deleted automatically.
+
+
+## ADR-162 - Docker Outcomes Based on Observed State
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** The Docker CLI returned exit code 1 for every
+error examined: an absent container, a name conflict, a port
+conflict, a missing image and an unreachable daemon. It can
+also report success for a container that exits immediately.
+
+**Decision:** After every create, start, stop or restart
+request, inspect the container and derive the outcome from
+its observed state.
+
+Use error text only to select the reason of a failure that
+the observed state has already established, and to recognize
+an absent container.
+
+Report a failed inspection as RUNTIME_UNAVAILABLE before any
+change was requested, and as CONNECTION_LOST afterwards.
+
+Accept a start or restart only if the container is running,
+its start time changed and every requested port is in effect.
+
+Reconnect a container that lost its network before starting
+it. Docker 29.4.1 detaches a container permanently when its
+start fails because of a port conflict. It then reports later
+starts as successful, although no port is reachable.
+
+Report paused, restarting, removing and dead containers, and
+incomplete or truncated inspection output, as
+UNVERIFIABLE_RESPONSE.
+
+**Rationale:** A container that started despite a lost
+response is reported as running instead of failed.
+
+**Consequence:** Each operation needs between one and eight
+Docker commands, which share a single time budget.
+
+A container that exits after its final inspection is still
+reported as started. Detecting this belongs to D3.09.
+
+
+## ADR-163 - Fixed Container Safety Options
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** Remote requests must not influence how strongly
+a container is isolated from the node.
+
+**Decision:** Create every container with constant options:
+
+- CPU and memory limits from the specification, no
+  additional swap and at most 256 processes.
+- The no-new-privileges security option.
+- Published ports bound to 127.0.0.1 only.
+- No Docker restart policy.
+- Container logs limited to three files of 10 MB.
+
+Run the Docker CLI with a fixed daemon address and pass on
+only the HOME and PATH environment variables.
+
+Never remove a container automatically.
+
+**Rationale:** A Docker restart policy would start containers
+without a decision by the Control Plane.
+
+**Consequence:** Workloads are reachable only from their own
+node. External access requires the planned gateway.
+
+Stopped containers keep using disk space until a removal
+operation is designed.

@@ -15,11 +15,10 @@ platform services.
 | Milestone | Status |
 |---|---|
 | Day 01 - Control Plane and Database | Completed and delivered |
-| Day 02 - Node Agent and Command Engine | Engineering acceptance passed; final delivery in progress |
-| Day 03 - Container and Workload Orchestration | Planned |
+| Day 02 - Node Agent and Command Engine | Completed and delivered |
+| Day 03 - Container and Workload Orchestration | In progress |
 
-Current milestone: D2.12 - Final Day 02 Documentation,
-Technical Handoff and Delivery.
+Current milestone: D3.02 - Docker Runtime Adapter.
 
 ### Latest Verification Baseline
 
@@ -106,7 +105,17 @@ verification evidence and measurement limitations.
 - Preservation of committed results after acknowledgement loss.
 
 The currently supported command type is NO_OP.
-Real container and workload operations remain future work.
+
+#### Workload Runtime
+
+- Container runtime interface with explicit success, failure
+  and uncertain outcomes.
+- Docker adapter for starting, stopping, restarting and
+  inspecting labelled containers.
+- Enforced CPU, memory and process limits.
+
+The workload runtime is not connected to the command engine
+yet, so the Control Plane cannot deploy containers.
 
 #### Automated Verification
 
@@ -327,6 +336,7 @@ schema definitions and persistence invariants.
     |   |-- pom.xml
     |-- scripts/
     |   |-- verify-command-e2e.sh
+    |   |-- verify-docker-runtime.sh
     |-- docs/
     |-- .github/workflows/
     |-- docker-compose.yml
@@ -620,6 +630,13 @@ Distributed command execution acceptance:
 
     bash scripts/verify-command-e2e.sh
 
+Docker workload runtime acceptance:
+
+    bash scripts/verify-docker-runtime.sh
+
+This script starts and removes its own labelled containers.
+It fails if any other container or volume changes.
+
 Surefire text reports are uploaded when available and
 retained for seven days.
 
@@ -633,9 +650,8 @@ D2.11 passed feature branch, pull request and main
 branch CI verification and was merged through
 pull request #20.
 
-The final D2.12 local engineering acceptance has passed.
-Remote CI verification and final integration remain
-required before Day 02 delivery is complete.
+D2.12 completed the Day 02 delivery and was merged through
+pull request #21.
 
 See [Development Progress](docs/DEVELOPMENT_PROGRESS.md)
 for detailed verification and delivery history.
@@ -663,9 +679,11 @@ for detailed verification and delivery history.
 | Lease recovery and bounded retries | Completed |
 | Agent disconnection and restart recovery | Completed |
 | Final Day 02 engineering acceptance | Passed |
-| Day 02 documentation and technical handoff | In progress |
-| Final Day 02 GitHub delivery | Pending |
-| Container and workload orchestration | Planned |
+| Day 02 documentation and technical handoff | Completed |
+| Final Day 02 GitHub delivery | Completed |
+| Workload runtime abstraction | Completed |
+| Docker runtime adapter | Implemented |
+| Container and workload orchestration | In progress |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -681,7 +699,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 157 architecture decision records, including the final Day 02 packaging and test instrumentation decisions.
+The project documents 163 architecture decision records, including the Day 03 workload runtime and Docker adapter decisions.
 
 ## Security and Development Notes
 

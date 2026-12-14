@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * Implement this interface in a test class to run the whole
  * contract against that implementation.
  */
-interface WorkloadRuntimeContract {
+public interface WorkloadRuntimeContract {
 
     Duration TIMEOUT = Duration.ofSeconds(60);
 

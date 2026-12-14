@@ -13,8 +13,9 @@ Node Agents initiate communication with the Control
 Plane through REST APIs and periodic command polling.
 
 The current architecture is container-first in its
-planned workload orchestration model. Actual container
-lifecycle management remains future work.
+planned workload orchestration model. The Node Agent module
+contains a Docker runtime adapter, but the Control Plane
+cannot request container operations yet.
 
 ## Current Architecture Baseline
 
@@ -214,9 +215,40 @@ runtime implementation must pass it.
 | restart | WORKLOAD_ABSENT | Start existing | Restart |
 | inspect | Observed as absent | Observed | Observed |
 
-The contract is defined and tested with an in-memory
-runtime. No production implementation exists yet, and the
-Agent does not register any container command type.
+The Agent does not register any container command type yet,
+so no remote request can reach the runtime.
+
+### Docker Runtime Adapter
+
+The com.cloudforge.agent.workload.docker package implements
+the contract using the local Docker Engine:
+
+| Type | Responsibility |
+|---|---|
+| DockerWorkloadRuntime | Lifecycle rules and outcome classification |
+| DockerCli | Bounded execution of the Docker command-line client |
+| DockerContainerDefinition | Container name, labels and creation options |
+| DockerContainer | Validated container inspection result |
+
+A start request performs these steps within one time budget:
+
+    inspect container
+        |-- foreign or incompatible -> WORKLOAD_CONFLICT
+        |-- already running         -> Succeeded
+        |-- absent
+        |       pull image if it is not present
+        |       create container
+        |       inspect container
+        v
+    start container
+        v
+    inspect container -> outcome
+
+An existing container is used only if its node, workload and
+generation labels match. Starting it also requires a matching
+specification fingerprint.
+
+See ADR-160 to ADR-163 for the underlying decisions.
 
 ## State Ownership and Consistency
 
@@ -284,8 +316,9 @@ production security deployment.
 ## Current Limitations
 
 - NO_OP is the only implemented command type.
-- Real container and application orchestration are
-  not yet implemented.
+- The Docker runtime adapter is not connected to the
+  command engine. Container and application orchestration
+  are not yet implemented.
 - Exactly-once external side effects are not guaranteed.
 - Unknown or unsafe execution outcomes require
   reconciliation.
