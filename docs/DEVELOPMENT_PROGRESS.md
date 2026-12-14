@@ -3473,3 +3473,79 @@ D2.12.7 final GitHub delivery and CI closure remain pending.
 Day 02 must not be declared fully delivered until the
 final pull request, main branch CI and local repository
 synchronization have been verified.
+
+
+# Day 03 - Container and Workload Orchestration
+
+**Started:** 2026-12-14
+
+**Baseline commit:** e9970fd0fcee914d3ac66e96491099b8f06ade99
+
+| Task | Status |
+|---|---|
+| D3.00 Baseline inspection and architecture review | Complete |
+| D3.01 Workload runtime abstraction | Implemented |
+| D3.02 Docker runtime adapter | Pending |
+| D3.03 Stable workload identity and idempotency | Pending |
+| D3.04 Application and workload database models | Pending |
+| D3.05 Resource specification and enforcement | Pending |
+| D3.06 Transactional capacity reservations | Pending |
+| D3.07 Capacity-aware node scheduler | Pending |
+| D3.08 Deployment API and command integration | Pending |
+| D3.09 Workload lifecycle and status reporting | Pending |
+| D3.10 Inventory reconciliation and recovery | Pending |
+| D3.11 Real container lifecycle and distributed E2E | Pending |
+| D3.12 Final acceptance, packaging and handoff | Pending |
+
+### D3.00 - Baseline Inspection
+
+The Day 02 regression was repeated on an exported copy of
+the baseline commit in Ubuntu WSL.
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 9038 |
+| Passed during clean verify | 9018 |
+| E2E tests skipped by design during clean verify | 20 |
+| Failures and errors | 0 |
+| Test suites | 227 |
+| Separate distributed E2E run | 20/20 |
+| Maven clean verify duration | 2 min 36 s |
+
+Inspection identified the following existing constraints:
+
+| Constraint | Resolution |
+|---|---|
+| Any failed claim or rejected result stops the Agent | D3.08 |
+| Execution leases are fixed at 30 seconds | D3.08 |
+| An ineligible command blocks the claim queue | D3.08 |
+| The HTTP API has no operator authentication | D3.08 |
+| Command creation always opens its own transaction | D3.06 |
+| RECONCILING container commands have no exit | D3.10 |
+| Two development nodes describe one physical host | D3.10 |
+
+The D3.01 to D3.03 design was approved on 2026-12-14 and is
+recorded in ADR-158 to ADR-161.
+
+### D3.01 - Workload Runtime Abstraction
+
+Added the WorkloadRuntime interface, its validated input
+types and its typed outcomes to the node-agent module.
+
+Added an in-memory runtime for tests and a reusable runtime
+contract that the Docker adapter must also pass.
+
+No existing production class was changed. NO_OP remains the
+only supported command type.
+
+| Verification | Result |
+|---|---:|
+| New tests | 94 |
+| Maven clean verify tests | 9132 |
+| Passed during clean verify | 9112 |
+| E2E tests skipped by design during clean verify | 20 |
+| Failures and errors | 0 |
+| Test suites | 230 |
+
+The distributed E2E suite was not repeated locally for this
+task. It runs in GitHub CI.

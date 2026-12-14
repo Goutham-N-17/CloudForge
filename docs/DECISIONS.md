@@ -3346,3 +3346,109 @@ attributed exclusively to the instrumentation change
 without controlled repeated measurements.
 
 Detailed measurements are recorded in BENCHMARKS.md.
+
+
+## ADR-158 - Workload Runtime Abstraction
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** The Node Agent must manage containers without
+coupling command execution to one container engine.
+
+**Decision:** Introduce the WorkloadRuntime interface in the
+com.cloudforge.agent.workload package of the node-agent
+module, with start, stop, restart and inspect operations.
+
+Container names, labels, arguments and response formats
+remain inside the runtime implementation.
+
+Represent a workload request using WorkloadSpec, which can
+express only an identity, an image, resource limits and
+published ports.
+
+Require every image reference to carry a tag or digest.
+
+**Rationale:** Privileged mode, mounts, entrypoints and raw
+runtime arguments have no representation in the contract,
+so a remote payload cannot request them.
+
+**Consequence:** Supporting a new container option requires
+an explicit, reviewed contract change.
+
+
+## ADR-159 - Explicit Uncertain Runtime Outcomes
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** A container operation can take effect even when
+the Agent does not receive its response.
+
+**Decision:** Return runtime results as a sealed
+WorkloadOutcome with Succeeded, Failed and Uncertain cases.
+
+Use Failed only when the operation definitively did not
+succeed. Use Uncertain for timeouts, lost connections and
+unverifiable responses.
+
+Require the caller to supply a positive time budget for
+every operation. Implementations do not retry.
+
+The Agent must not report an uncertain outcome as a failed
+command. The execution lease expires instead and recovery
+inspects the actual container.
+
+**Rationale:** Reporting an uncertain start as failed could
+release resources that a running container still uses.
+
+**Consequence:** An uncertain operation must be inspected
+before it is repeated. Recovery of container commands in
+the RECONCILING state belongs to D3.10.
+
+
+## ADR-160 - Docker CLI Integration
+
+**Status:** Accepted, implementation pending in D3.02
+
+**Date:** 2026-12-14
+
+**Context:** The Agent requires access to the local Docker
+Engine. The Java 21 HTTP client does not support Unix domain
+sockets, so using the Docker API requires an additional
+dependency.
+
+**Decision:** Execute the Docker CLI through ProcessBuilder
+using a fixed executable and a validated argument list.
+
+Do not use a shell. Do not add a Docker client library.
+
+**Consequence:** The adapter must bound execution time and
+output, drain both output streams and classify exit codes.
+
+
+## ADR-161 - Workload Identity and Container Ownership
+
+**Status:** Accepted, implementation pending in D3.02 and D3.03
+
+**Date:** 2026-12-14
+
+**Context:** The development Docker host also runs containers
+that do not belong to CloudForge.
+
+**Decision:** Identify a workload by node ID, workload ID and
+generation, independently of command and attempt IDs.
+
+Name containers cloudforge-<workloadId> so that the Docker
+name constraint prevents duplicates.
+
+Record node, workload, generation and specification
+fingerprint as container labels.
+
+Change a container only when its labels match. Report any
+other container using the same name as WORKLOAD_CONFLICT.
+
+**Consequence:** Foreign or incompatible containers are never
+adopted, replaced or deleted automatically.
