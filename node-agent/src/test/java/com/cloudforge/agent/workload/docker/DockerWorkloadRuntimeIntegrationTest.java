@@ -30,8 +30,15 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.cloudforge.agent.workload.WorkloadRuntimeContract.assertFailed;
 import static com.cloudforge.agent.workload.WorkloadRuntimeContract.observed;
@@ -69,8 +76,7 @@ class DockerWorkloadRuntimeIntegrationTest
 
     private static final DockerCli DOCKER = new DockerCli();
 
-    private final DockerWorkloadRuntime runtime =
-            new DockerWorkloadRuntime(System.out::println);
+    private final DockerWorkloadRuntime runtime = newRuntime();
 
     @Override
     public WorkloadRuntime runtime() {
@@ -89,12 +95,10 @@ class DockerWorkloadRuntimeIntegrationTest
     @BeforeAll
     static void startFirstWorkload() throws InterruptedException {
 
-        WorkloadOutcome outcome =
-                new DockerWorkloadRuntime(System.out::println)
-                        .start(
-                                spec(IMAGE, freePort()),
-                                IMAGE_PULL_TIMEOUT
-                        );
+        WorkloadOutcome outcome = newRuntime().start(
+                spec(IMAGE, freePort()),
+                IMAGE_PULL_TIMEOUT
+        );
 
         assertEquals(
                 WorkloadState.RUNNING,
@@ -284,8 +288,228 @@ class DockerWorkloadRuntimeIntegrationTest
     }
 
     // ========================================================
-    // D. Helpers
+    // D. Concurrency, lost responses and restart
     // ========================================================
+
+    /**
+     * Independent instances share nothing but Docker, like an
+     * abandoned execution attempt and its replacement.
+     */
+    @Test
+    void shouldCreateOneContainerForConcurrentStarts()
+            throws Exception {
+
+        // Repeated, because the interleaving is random.
+        for (int round = 0; round < 5; round++) {
+
+            WorkloadSpec spec = newSpec();
+
+            Set<WorkloadOutcome> outcomes =
+                    startConcurrently(spec, 6);
+
+            assertEquals(
+                    Set.of(new WorkloadOutcome.Succeeded(observed(
+                            runtime.inspect(
+                                    spec.identity(),
+                                    TIMEOUT
+                            )
+                    ))),
+                    outcomes
+            );
+            assertEquals(1, countContainers(spec));
+            assertEquals(200, awaitHttpStatus(spec));
+        }
+    }
+
+    private static Set<WorkloadOutcome> startConcurrently(
+            WorkloadSpec spec,
+            int callers
+    ) throws Exception {
+
+        CyclicBarrier barrier = new CyclicBarrier(callers);
+        Set<WorkloadOutcome> outcomes = new HashSet<>();
+
+        try (ExecutorService executor =
+                Executors.newFixedThreadPool(callers)) {
+
+            List<Future<WorkloadOutcome>> results =
+                    new ArrayList<>();
+
+            for (int caller = 0; caller < callers; caller++) {
+                results.add(executor.submit(() -> {
+                    barrier.await();
+                    return newRuntime().start(spec, TIMEOUT);
+                }));
+            }
+
+            for (Future<WorkloadOutcome> result : results) {
+                outcomes.add(result.get());
+            }
+        }
+
+        return outcomes;
+    }
+
+    @Test
+    void shouldContinueStartAfterLostResponse() throws Exception {
+
+        for (String command : List.of("create", "start")) {
+
+            WorkloadSpec spec = newSpec();
+
+            assertEquals(
+                    new WorkloadOutcome.Uncertain(
+                            WorkloadUncertaintyReason
+                                    .CONNECTION_LOST
+                    ),
+                    losingConnectionAfter(command)
+                            .start(spec, TIMEOUT),
+                    command
+            );
+
+            String name = containerName(spec);
+            String afterLoss = describeContainer(name);
+
+            WorkloadObservation recovered =
+                    observed(newRuntime().start(spec, TIMEOUT));
+
+            assertEquals(
+                    WorkloadState.RUNNING,
+                    recovered.state()
+            );
+            assertTrue(afterLoss.startsWith(recovered.runtimeId()));
+            assertEquals(1, countContainers(spec));
+
+            if (command.equals("start")) {
+                // A container that did start is not restarted.
+                assertEquals(afterLoss, describeContainer(name));
+            }
+        }
+    }
+
+    @Test
+    void shouldObserveEffectOfStopAndRestartAfterLostResponse()
+            throws Exception {
+
+        WorkloadSpec spec = newSpec();
+        WorkloadIdentity identity = spec.identity();
+
+        WorkloadObservation started =
+                observed(runtime.start(spec, TIMEOUT));
+
+        WorkloadOutcome connectionLost =
+                new WorkloadOutcome.Uncertain(
+                        WorkloadUncertaintyReason.CONNECTION_LOST
+                );
+
+        assertEquals(
+                connectionLost,
+                losingConnectionAfter("stop")
+                        .stop(identity, TIMEOUT)
+        );
+        assertEquals(
+                WorkloadState.EXITED,
+                observed(newRuntime().inspect(identity, TIMEOUT))
+                        .state()
+        );
+
+        assertEquals(
+                connectionLost,
+                losingConnectionAfter("restart")
+                        .restart(identity, TIMEOUT)
+        );
+        assertEquals(
+                started,
+                observed(newRuntime().inspect(identity, TIMEOUT))
+        );
+        assertEquals(1, countContainers(spec));
+    }
+
+    /**
+     * Ends the Docker client at many different points of the
+     * operation, as a crashing Agent would.
+     */
+    @Test
+    void shouldConvergeAfterRepeatedlyAbortedStarts()
+            throws Exception {
+
+        WorkloadSpec spec = newSpec();
+
+        for (int budget = 50; budget <= 1_500; budget += 145) {
+
+            WorkloadOutcome outcome = newRuntime().start(
+                    spec,
+                    Duration.ofMillis(budget)
+            );
+
+            assertFalse(
+                    outcome instanceof WorkloadOutcome.Failed,
+                    "Unexpected outcome: " + outcome
+            );
+        }
+
+        WorkloadObservation started =
+                observed(newRuntime().start(spec, TIMEOUT));
+
+        assertEquals(WorkloadState.RUNNING, started.state());
+        assertEquals(1, countContainers(spec));
+        assertEquals(200, awaitHttpStatus(spec));
+    }
+
+    // ========================================================
+    // E. Helpers
+    // ========================================================
+
+    private static DockerWorkloadRuntime newRuntime() {
+        return new DockerWorkloadRuntime(System.out::println);
+    }
+
+    /**
+     * Executes the named container command for real and then
+     * behaves as if Docker had become unreachable.
+     */
+    private static DockerWorkloadRuntime losingConnectionAfter(
+            String command
+    ) {
+        DockerCommandRunner unreachable = new DockerCli(
+                "/usr/bin/docker",
+                "unix:///nonexistent/docker.sock"
+        );
+
+        AtomicBoolean lost = new AtomicBoolean();
+
+        return new DockerWorkloadRuntime(
+                (arguments, timeout) -> {
+
+                    if (!lost.get()) {
+
+                        DockerCommandResult result =
+                                DOCKER.run(arguments, timeout);
+
+                        if (!arguments.get(1).equals(command)) {
+                            return result;
+                        }
+
+                        assertTrue(result.succeeded());
+                        lost.set(true);
+                    }
+
+                    return unreachable.run(arguments, timeout);
+                },
+                System.out::println
+        );
+    }
+
+    private static long countContainers(WorkloadSpec spec)
+            throws InterruptedException {
+        return docker(
+                "container", "ls", "--all", "--quiet",
+                "--filter",
+                "label=" + DockerContainerDefinition
+                        .WORKLOAD_ID_LABEL
+                        + "=" + spec.identity().workloadId()
+        ).lines().count();
+    }
 
     private static WorkloadSpec spec(
             ImageReference image,

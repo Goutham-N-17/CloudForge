@@ -3431,8 +3431,7 @@ output, drain both output streams and classify exit codes.
 
 ## ADR-161 - Workload Identity and Container Ownership
 
-**Status:** Accepted, concurrency and restart verification
-pending in D3.03
+**Status:** Accepted
 
 **Date:** 2026-12-14
 
@@ -3530,3 +3529,38 @@ node. External access requires the planned gateway.
 
 Stopped containers keep using disk space until a removal
 operation is designed.
+
+
+## ADR-164 - Concurrent and Repeated Workload Operations
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** A Docker request can continue after its client
+was stopped. A replacement execution attempt can therefore
+overlap with an abandoned one, even in another process.
+
+**Decision:** Keep no workload state in Agent memory. Rely on
+the unique container name as the only creation lock, because
+it also covers requests that the Agent can no longer control.
+
+After a name conflict, continue with the existing container
+if its identity and specification match.
+
+After a name conflict without a visible container, repeat the
+creation until the other creation is complete or abandoned.
+The time budget of the operation is the limit.
+
+**Rationale:** A lock inside the Agent would not protect
+against an abandoned request or an Agent restart.
+
+Docker can reserve a name before the container is visible.
+With six competing requests, an immediate inspection missed
+the container after 200 of 200 conflicts on Docker 29.4.1 and
+after 0 of 60 on Docker 29.10.0.
+
+**Consequence:** Repeating a start is safe after any lost
+response. Conflicting operations on one workload, such as
+start and stop, are not ordered here. The Control Plane must
+allow only one active command for each workload.
