@@ -1,180 +1,293 @@
 
+
 # CloudForge
 
-A Java-based infrastructure orchestration and Platform
-as a Service (PaaS) project.
+CloudForge is a Java-based infrastructure orchestration
+and Platform as a Service (PaaS) project.
 
-CloudForge is designed to provide centralized infrastructure
-management, application deployment, workload scheduling,
-node monitoring and supporting platform services.
+It is designed to provide centralized infrastructure
+management, distributed command execution, workload
+scheduling, application deployment and supporting
+platform services.
 
 ## Development Status
 
-Current milestone: D1.09 - Secure Enrollment and
-Node Credential Services.
+| Milestone | Status |
+|---|---|
+| Day 01 - Control Plane and Database | Completed and delivered |
+| Day 02 - Node Agent and Command Engine | Engineering acceptance passed; final delivery in progress |
+| Day 03 - Container and Workload Orchestration | Planned |
 
-The core persistence layer is implemented, locally
-verified and integrated into main.
+Current milestone: D2.12 - Final Day 02 Documentation,
+Technical Handoff and Delivery.
 
-D1.08 remote CI verification has passed.
-D1.08 passed feature branch, pull request and main
-branch CI verification.
+### Latest Verification Baseline
+
+| Verification | Result |
+|---|---:|
+| Automated tests passed | 9038 |
+| Test suites | 227 |
+| Distributed end-to-end scenarios | 20/20 |
+| Test failures | 0 |
+| Test errors | 0 |
+| Skipped tests | 0 |
+| Database migrations | 3 |
+| Application database tables | 6 |
+| Executable artifact integrity | 2/2 |
+| Standalone runtime acceptance | Passed |
+| Scoped security review | Passed |
+
+The final local engineering acceptance was performed
+on 2026-12-14 (IST).
+
+See [Benchmarks](docs/BENCHMARKS.md) for detailed
+verification evidence and measurement limitations.
+
 ### Implemented
 
 #### Development Foundation
 
-- Java 21 multi-module Maven project.
+- Java 21 multi-module Maven architecture.
 - Spring Boot Control Plane.
-- REST and Actuator health endpoints.
+- Standalone Linux Node Agent.
 - Maven Wrapper.
-- GitHub Actions CI pipeline.
+- PostgreSQL and Docker Compose infrastructure.
+- GitHub Actions continuous integration.
 - Feature branch and pull request development workflow.
 
-#### Database Infrastructure
+#### Control Plane
 
-- PostgreSQL Docker Compose infrastructure.
-- Persistent database storage.
-- HikariCP connection pooling.
-- Spring Data JPA and Hibernate.
-- Versioned Flyway database migrations.
-- Separate development and test databases.
-- UTC timestamp configuration.
+- Centralized node registration and management.
+- REST-based node communication.
+- Persistent node identity and lifecycle management.
+- Authenticated heartbeat processing.
+- Node health monitoring.
+- Historical resource metric storage.
+- Scheduled metric retention.
+- Transactional database operations.
+- Versioned Flyway schema migrations.
 
-#### Core Persistence Layer
+#### Security and Authentication
 
-- Four core database tables.
-- 53 database columns.
-- 37 named database constraints.
-- 15 database indexes.
-- Four JPA entities.
-- Four Spring Data JPA repositories.
-- 39 custom repository methods.
+- Cryptographically secure enrollment tokens.
+- Single-use, time-limited enrollment authorization.
+- Per-node authentication credentials.
+- SHA-256-based opaque secret hashing.
+- Transactional credential issuance, rotation and revocation.
+- Database-enforced single-active-credential policy.
+- Bearer credential authentication.
+- Restricted Control Plane URL configuration.
+- Secure local Agent identity persistence.
 
-#### Data Integrity and Concurrency
+#### Node Agent
 
-- UUID-based node identity.
-- Explicit node lifecycle states.
-- Optimistic node versioning.
-- Pessimistic database row locking.
-- Enrollment token expiration and consumption rules.
-- Hash-only credential persistence model.
-- Single-active-credential database enforcement.
-- Conditional credential usage timestamp updates.
-- Transactional registration persistence protocol.
-- Transactional credential rotation persistence protocol.
-- Historical node metric storage and retrieval.
-- Bounded historical metric deletion.
+- Linux CPU, memory and storage capacity collection.
+- Secure initial enrollment.
+- Persistent node identity.
+- Agent instance locking.
+- Periodic authenticated heartbeats.
+- Persistent heartbeat sequence management.
+- Readiness-controlled command polling.
+- Runtime worker supervision.
+- Graceful application shutdown.
+
+#### Durable Command Engine
+
+- Transactional command creation.
+- Persistent command and execution-attempt records.
+- Explicit command lifecycle state machine.
+- Atomic command claiming.
+- Authenticated execution leases.
+- Command execution and result reporting.
+- Bounded retry scheduling.
+- Autonomous lease expiration recovery.
+- Stale-result rejection.
+- Recovery following Agent disconnection and restart.
+- Preservation of committed results after acknowledgement loss.
+
+The currently supported command type is NO_OP.
+Real container and workload operations remain future work.
 
 #### Automated Verification
 
-- 119 passing automated tests.
-- Nine automated test classes.
-- 24 direct database constraint tests.
-- Eight transaction and concurrency tests.
-- Real PostgreSQL integration testing.
-- Automatic transaction rollback.
-- Targeted committed test fixture cleanup.
-
-The PostgreSQL-enabled CI workflow passed remote
-verification for D1.07.
-
-D1.08 has passed complete local Maven verification.
+- Unit and integration testing.
+- Real PostgreSQL constraint verification.
+- Transaction and concurrency testing.
+- Independent Node Agent process testing.
+- Deterministic communication failure injection.
+- Distributed command execution and recovery testing.
+- Executable packaging and integrity verification.
+- Scoped repository and credential security review.
 
 ### Planned
 
-- Secure enrollment token generation and issuance.
-- Node credential generation and authentication.
-- Node registration REST APIs.
-- Node Agent communication.
-- Heartbeat processing and health management.
-- Automatic metric sampling and retention scheduling.
-- Durable command processing.
-- Workload scheduling and container orchestration.
+- Container lifecycle management.
+- Workload scheduling and placement.
+- Workload inventory reconciliation.
 - Application deployment.
 - Database provisioning.
-- Monitoring and infrastructure management.
+- Platform monitoring dashboards.
 - Gateway and rate limiting.
 - Message broker and event streaming.
 - Load balancing and failover.
+- Storage orchestration and redundancy.
+- Production-scale high availability.
+
+CloudForge remains a development-stage infrastructure
+platform and is not represented as a production-hardened
+PaaS.
+
 
 ## Architecture
 
 CloudForge uses a modular monolith architecture for
-the Control Plane.
+the Control Plane and independent Node Agent processes.
 
-Node Agents will operate as separate processes and
-communicate with the Control Plane through agent-initiated
-REST polling.
+Node Agents initiate REST communication with the
+Control Plane for enrollment, authenticated heartbeats,
+command claiming and execution result reporting.
+
+PostgreSQL provides durable infrastructure and command
+state. Node Agents do not directly access the database.
+
+### System Architecture
+
+```mermaid
+flowchart TD
+    OP[Trusted Operator]
+    NA[Standalone Node Agent]
+    CP[Spring Boot Control Plane]
+
+    OP --> CP
+    NA -->|Enrollment and heartbeats| CP
+    NA -->|Command polling and results| CP
+
+    CP --> AUTH[Authentication Services]
+    CP --> NM[Node Management]
+    CP --> CE[Durable Command Engine]
+    CP --> SCH[Background Schedulers]
+
+    AUTH --> P[Persistence Layer]
+    NM --> P
+    CE --> P
+    SCH --> P
+
+    P --> PG[(PostgreSQL)]
+    F[Flyway Migrations] --> PG
+
+    NA --> LS[Persistent Local Agent Identity]
+    NA --> RC[Linux Resource Collection]
+    NA --> EX[Command Execution - NO_OP]
+```
+
+### Module Responsibilities
+
+| Module | Responsibility |
+|---|---|
+| common | Shared contracts, enumerations and constants |
+| control-plane | Authentication, node management, durable commands and persistence |
+| node-agent | Enrollment, resource collection, heartbeats and command execution |
 
 ### Core Persistence Architecture
 
 ```mermaid
 flowchart TD
-    S[Control Plane Services - Planned]
+    S[Control Plane Services]
 
     S --> NR[Node Repository]
     S --> MR[Node Metric Repository]
     S --> TR[Enrollment Token Repository]
     S --> CR[Node Credential Repository]
+    S --> CMD[Command Repository]
+    S --> ATT[Command Attempt Repository]
 
     NR --> JPA[Spring Data JPA]
     MR --> JPA
     TR --> JPA
     CR --> JPA
+    CMD --> JPA
+    ATT --> JPA
 
     JPA --> H[Hibernate]
-    H --> CP[HikariCP]
-    CP --> PG[(PostgreSQL)]
+    H --> HCP[HikariCP]
+    HCP --> PG[(PostgreSQL)]
 
     F[Flyway Migrations] --> PG
 ```
 
-The repository and database layers are implemented.
+The Control Plane owns authoritative infrastructure
+and command state.
 
-Production service orchestration remains pending.
+The Node Agent maintains its local identity, reports
+runtime information and executes eligible commands
+under server-issued execution leases.
+
+The current command engine supports NO_OP.
+Container orchestration, workload reconciliation and
+real application deployment remain future work.
+
+See [Architecture](docs/ARCHITECTURE.md) for detailed
+component responsibilities and architectural decisions.
 
 ## Database Design
 
-The initial database schema is managed through the
-immutable Flyway V1 migration.
+CloudForge uses PostgreSQL for durable Control Plane state.
 
-| Table | Responsibility |
-|---|---|
-| nodes | Node identity, capacity, lifecycle and latest heartbeat state |
-| node_metrics | Historical resource utilization samples |
-| enrollment_tokens | Single-use enrollment authorization |
-| node_credentials | Revocable per-node authentication credentials |
+The database schema is managed through immutable,
+versioned Flyway migrations.
 
 ### Schema Inventory
 
-| Database object | Count |
-|---|---:|
-| Application tables | 4 |
-| Columns | 53 |
-| Primary keys | 4 |
-| Foreign keys | 3 |
-| Unique constraints | 5 |
-| Check constraints | 25 |
-| Total named constraints | 37 |
-| Database indexes | 15 |
+| Table | Responsibility |
+|---|---|
+| nodes | Node identity, capacity, lifecycle and heartbeat state |
+| node_metrics | Historical resource utilization samples |
+| enrollment_tokens | Single-use enrollment authorization |
+| node_credentials | Revocable per-node authentication credentials |
+| commands | Durable command scheduling and lifecycle state |
+| command_attempts | Execution attempts, leases and reported outcomes |
+
+Application tables: 6.
+
+The Flyway schema history table is maintained separately
+from the application tables.
+
+### Database Migrations
+
+| Migration | Responsibility |
+|---|---|
+| V1 | Core node, metric and authentication schema |
+| V2 | Durable command and execution-attempt schema |
+| V3 | Preservation of initial command availability |
+
+Both the development and isolated test databases have
+been verified at schema version V3.
 
 ### Repository Inventory
 
-| Repository | Custom methods |
-|---|---:|
-| NodeRepository | 9 |
-| NodeMetricRepository | 8 |
-| EnrollmentTokenRepository | 10 |
-| NodeCredentialRepository | 12 |
-| Total | 39 |
+| Repository | Responsibility |
+|---|---|
+| NodeRepository | Node identity and lifecycle persistence |
+| NodeMetricRepository | Historical metric persistence |
+| EnrollmentTokenRepository | Enrollment authorization persistence |
+| NodeCredentialRepository | Credential lifecycle persistence |
+| CommandRepository | Durable command persistence |
+| CommandAttemptRepository | Execution-attempt persistence |
 
-The database enforces referential integrity, valid
-resource measurements, unique enrollment token hashes,
-unique credential hashes and at most one active
-credential per node.
+### Persistence Guarantees
+
+- Referential integrity.
+- Explicit database constraints.
+- Unique enrollment token and credential hashes.
+- At most one active credential per node.
+- Transactional node registration.
+- Atomic command creation and claiming.
+- Durable execution-attempt records.
+- Lease expiration and bounded retry recovery.
+- Rejection of stale execution results.
 
 See [Database Design](docs/DATABASE_DESIGN.md) for
-additional implementation details.
+schema definitions and persistence invariants.
 
 ## Technology Stack
 
@@ -193,23 +306,27 @@ additional implementation details.
 | AssertJ | Fluent test assertions |
 | GitHub Actions | Continuous integration |
 
+
 ## Repository Structure
 
     CloudForge/
     |-- common/
+    |   |-- src/main/java/
+    |   |-- src/test/java/
+    |   |-- pom.xml
     |-- control-plane/
-    |   |-- src/
-    |       |-- main/
-    |       |   |-- java/
-    |       |   |-- resources/
-    |       |       |-- db/migration/
-    |       |       |-- application.yml
-    |       |-- test/
+    |   |-- src/main/java/
+    |   |-- src/main/resources/
+    |   |   |-- db/migration/
+    |   |   |-- application.yml
+    |   |-- src/test/java/
+    |   |-- pom.xml
     |-- node-agent/
-    |-- gateway/
-    |-- message-broker/
-    |-- infrastructure/
-    |-- tests/
+    |   |-- src/main/java/
+    |   |-- src/test/java/
+    |   |-- pom.xml
+    |-- scripts/
+    |   |-- verify-command-e2e.sh
     |-- docs/
     |-- .github/workflows/
     |-- docker-compose.yml
@@ -219,10 +336,12 @@ additional implementation details.
     |-- .env.example
     |-- README.md
 
-The common and control-plane modules are currently active.
+The common, control-plane and node-agent modules are
+active Maven reactor modules.
 
-Other module paths represent planned components and may
-not yet exist in a fresh repository checkout.
+Gateway, message broker and advanced infrastructure
+services remain planned components.
+
 
 ## Local Development Prerequisites
 
@@ -312,23 +431,65 @@ variables before executing:
 ./mvnw -B clean verify
 ```
 
+The standard Maven verification does not replace the
+explicitly enabled distributed Linux E2E acceptance suite.
+
+See the Automated Tests section for the complete
+distributed regression procedure.
+
+The development database must be selected explicitly
+before starting the Control Plane after test execution.
+
 PostgreSQL must be running before executing integration
 tests.
 
+
 ## Start the Control Plane
 
-From the project root after a successful build:
+Start PostgreSQL and package the application before
+launching the Control Plane.
+
+From Ubuntu WSL2 in the repository root, load the
+trusted local shell-compatible environment configuration:
 
 ```bash
+set -a
+source <(sed 's/\r$//' .env)
+set +a
+
+export POSTGRES_HOST=127.0.0.1
+export POSTGRES_PORT=5433
+export POSTGRES_DB=cloudforge
+
+export CLOUDFORGE_SERVER_ADDRESS=127.0.0.1
+export CLOUDFORGE_SERVER_PORT=8080
+
 java -jar control-plane/target/control-plane-0.1.0-SNAPSHOT.jar
 ```
 
-The default HTTP address is:
+The local environment file must be trusted before
+sourcing it as shell configuration.
+
+The default local Control Plane address is:
 
     http://127.0.0.1:8080
 
-The application connects to the cloudforge development
-database by default.
+Verify the application from a separate terminal:
+
+```bash
+curl --fail --silent --show-error \
+    http://127.0.0.1:8080/api/v1/health
+```
+
+The expected health status is UP.
+
+The Control Plane applies pending Flyway migrations
+during startup and validates the database schema.
+
+Keep the Control Plane running while enrolling or
+operating a Node Agent.
+
+Use Ctrl+C to initiate graceful application shutdown.
 
 ## Health Endpoints
 
@@ -337,87 +498,147 @@ database by default.
 | GET /api/v1/health | Control Plane health response |
 | GET /actuator/health | Application and dependency health |
 
+
 ## Automated Tests
 
-Complete locally verified test suite as of 2026-11-28:
+### Latest Local Regression
 
-| Test Class | Tests | Passed |
+Final Day 02 regression verified on 2026-12-14 (IST).
+
+| Module | Tests passed | Test suites |
 |---|---:|---:|
-| HealthControllerTest | 3 | 3 |
-| DatabaseIntegrationTest | 5 | 5 |
-| DatabaseSchemaTest | 9 | 9 |
-| NodeRepositoryTest | 15 | 15 |
-| NodeMetricRepositoryTest | 15 | 15 |
-| EnrollmentTokenRepositoryTest | 20 | 20 |
-| NodeCredentialRepositoryTest | 20 | 20 |
-| DatabaseConstraintTest | 24 | 24 |
-| DatabaseConcurrencyTest | 8 | 8 |
-| Total | 119 | 119 |
+| Common | 189 | 3 |
+| Control Plane | 3793 | 155 |
+| Node Agent | 5056 | 69 |
+| Total | 9038 | 227 |
 
-### Verification Results
-
-| Measurement | Result |
+| Verification | Result |
 |---|---|
-| Maven clean verify | BUILD SUCCESS |
-| Tests executed | 119 |
-| Tests passed | 119 |
+| Maven reactor | BUILD SUCCESS |
+| Tests executed | 9038 |
+| Tests passed | 9038 |
 | Failures | 0 |
 | Errors | 0 |
-| Skipped | 0 |
-| Test pass rate | 100 percent |
-| Local build duration | 32.134 seconds |
-| Executable JAR size | 54.88 MiB |
+| Skipped tests | 0 |
+| Stale test reports | 0 |
+| Distributed E2E scenarios | 20/20 |
+| Regression duration | 14 minutes 34 seconds |
 
-Test pass rate does not represent code coverage.
+The distributed E2E scenarios are included within
+the Control Plane test count.
 
-### Concurrency Verification
+The test pass rate does not represent measured code
+coverage.
 
-The test suite verifies the following persistence
-protocols:
+### Distributed Verification
 
-- Optimistic version conflict detection.
-- Pessimistic row-level locking.
-- Concurrent single-use enrollment token consumption.
-- Concurrent credential usage timestamp updates.
-- Credential revocation and usage consistency.
-- Concurrent credential rotation serialization.
-- Registration transaction atomicity.
-- Credential rotation transaction rollback.
+The distributed acceptance suite runs the packaged
+Node Agent as an independent Java process against the
+actual Control Plane HTTP server and PostgreSQL.
 
-These tests exercise repository-level transaction
-protocols, not the production authentication APIs.
+Verified recovery scenarios include:
+
+- Agent disconnection and unexpected termination.
+- Durable pending commands during Agent downtime.
+- Restart using persisted Agent credentials.
+- Heartbeat sequence continuity.
+- Outstanding execution-attempt recovery.
+- Execution lease expiration and bounded retries.
+- Result acknowledgement loss.
+- Preservation of completed command state.
+- Successful execution following Agent restart.
+
+A test-only loopback HTTP proxy provides deterministic
+communication failure injection.
+
+### Run the Complete Linux Regression
+
+Configure the isolated test database and required
+PostgreSQL connection settings before execution.
+
+Package the current executable artifacts:
+
+    ./mvnw -B clean package -DskipTests
+
+Set the isolated database and Agent executable:
+
+    export POSTGRES_DB=cloudforge_test
+    export AGENT_JAR="$(realpath node-agent/target/node-agent-0.1.0-SNAPSHOT.jar)"
+
+Execute the complete regression:
+
+    JDK_JAVA_OPTIONS="${JDK_JAVA_OPTIONS:+$JDK_JAVA_OPTIONS }-XX:-EnableDynamicAgentLoading" \
+    ./mvnw -B test \
+        -Dcloudforge.e2e.enabled=true \
+        "-Dcloudforge.e2e.agent.jar=$AGENT_JAR"
 
 ### Test Database Isolation
 
-Tests use a dedicated cloudforge_test database.
+Database integration tests use the dedicated
+cloudforge_test database.
 
-Ordinary persistence tests use automatic transaction
-rollback.
+Transactional tests use rollback where appropriate.
 
-Concurrency tests use independently committed transactions
-with targeted fixture cleanup.
+Tests requiring committed or concurrent transactions
+use dedicated fixtures and targeted cleanup.
 
-Both the development and test databases were verified
-to contain zero application records after the complete
-local test run.
+Development database credentials and persistent
+application state must not be used as test fixtures.
+
+See [Benchmarks](docs/BENCHMARKS.md) for the complete
+verification history and acceptance limitations.
+
 
 ## Continuous Integration
 
-GitHub Actions executes:
+CloudForge uses GitHub Actions for automated verification.
 
-```bash
-./mvnw -B clean verify
-```
+The repository workflow is defined in
+[ci.yml](.github/workflows/ci.yml).
 
-The CI environment uses Java 21 and a temporary
-PostgreSQL test service.
+The verification environment uses Java 21 and real
+PostgreSQL infrastructure for database integration tests.
 
-The workflow executes automated integration tests
-against real PostgreSQL infrastructure.
+Development uses feature branches, pull requests and
+main branch integration.
 
-Text test reports are retained for seven days.
 
-D1.08 remote CI verification is pending.
+### Automated verification stages
+
+The workflow executes on pushes to main and feature
+branches, pull requests targeting main and manual dispatch.
+
+The workflow uses an Ubuntu runner, Microsoft OpenJDK 21,
+Maven dependency caching and an isolated PostgreSQL 17
+service.
+
+Standard automated regression:
+
+    ./mvnw -B clean verify
+
+Distributed command execution acceptance:
+
+    bash scripts/verify-command-e2e.sh
+
+Surefire text reports are uploaded when available and
+retained for seven days.
+
+The verification job has a 30-minute timeout.
+
+Repository permissions are restricted to read-only
+contents access, and checkout credential persistence
+is disabled.
+
+D2.11 passed feature branch, pull request and main
+branch CI verification and was merged through
+pull request #20.
+
+The final D2.12 local engineering acceptance has passed.
+Remote CI verification and final integration remain
+required before Day 02 delivery is complete.
+
+See [Development Progress](docs/DEVELOPMENT_PROGRESS.md)
+for detailed verification and delivery history.
 
 ## Development Roadmap
 
@@ -427,15 +648,24 @@ D1.08 remote CI verification is pending.
 | Java and Maven foundation | Completed |
 | Docker and local infrastructure | Completed |
 | GitHub and CI foundation | Completed |
-| Java fundamentals | Completed |
 | Spring Boot foundation | Completed |
 | PostgreSQL integration | Completed |
 | Core database persistence | Completed |
-| Secure enrollment and authentication | In progress |
-| Node registration and heartbeat APIs | Planned |
-| Node health management | Planned |
-| Node Agent and durable commands | Planned |
-| Workload orchestration | Planned |
+| Secure enrollment and authentication | Completed |
+| Node registration and heartbeat APIs | Completed |
+| Node health management | Completed |
+| Standalone Node Agent | Completed |
+| Durable command schema | Completed |
+| Command lifecycle state machine | Completed |
+| Transactional command creation | Completed |
+| Atomic command claiming | Completed |
+| Command execution and result reporting | Completed |
+| Lease recovery and bounded retries | Completed |
+| Agent disconnection and restart recovery | Completed |
+| Final Day 02 engineering acceptance | Passed |
+| Day 02 documentation and technical handoff | In progress |
+| Final Day 02 GitHub delivery | Pending |
+| Container and workload orchestration | Planned |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -449,9 +679,9 @@ D1.08 remote CI verification is pending.
 | [Architecture Decisions](docs/DECISIONS.md) | Architecture decision records |
 | [Development Progress](docs/DEVELOPMENT_PROGRESS.md) | Development milestones and verification |
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
+| [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project currently documents 24 architecture
-decision records.
+The project documents 157 architecture decision records, including the final Day 02 packaging and test instrumentation decisions.
 
 ## Security and Development Notes
 
@@ -495,7 +725,7 @@ Implemented capabilities:
 - Automated sequential and concurrent correctness tests.
 - Spring Boot dependency injection verification.
 
-### Latest Local Test Baseline
+### Historical Local Test Baseline
 
 | Category | Tests |
 |---|---:|
@@ -506,7 +736,7 @@ Implemented capabilities:
 
 All 155 tests passed with zero failures, errors or skipped tests.
 
-### Current Development Status
+### Development Status at This Checkpoint
 
 - Completed major Day 1 milestones: 8 of 12.
 - Java learning exercises: 16 of 16.
@@ -756,7 +986,7 @@ The CloudForge control plane and database foundation has satisfied the mandatory
 
 ### Development handoff
 
-See [Day 01 Technical Handoff](docs/DAILY_HANDOFF.md) for the complete technical baseline, operating instructions, verification evidence and upcoming development scope.
+See [Current Technical Handoff](docs/DAILY_HANDOFF.md) for the complete technical baseline, operating instructions, verification evidence and upcoming development scope.
 
 CloudForge remains a development-stage infrastructure orchestration platform. Production security hardening, distributed coordination, real workload deployment and scalability benchmarking remain under development.
 ## Development Status - Day 02
@@ -785,23 +1015,41 @@ From the repository root using Windows PowerShell:
 .\mvnw.cmd -B -pl node-agent -am clean verify
 ```
 
+
 ### Run the Node Agent
 
-Start the Control Plane inside WSL using the local
-database configuration described in the technical handoff.
+The current Node Agent operates continuously as an
+independent Java process.
 
-In a separate WSL terminal:
+Start the Control Plane before launching the Agent.
+
+For first-time enrollment, follow the Secure Agent
+Enrollment and Credential Persistence instructions below.
+
+For an already enrolled Agent, run from the repository
+root in Ubuntu WSL2:
 
 ```bash
-cd /mnt/c/SEM-07/Cloud_Project
-
 export CLOUDFORGE_CONTROL_PLANE_URL=http://127.0.0.1:8080
+
+unset CLOUDFORGE_ENROLLMENT_TOKEN
+unset CLOUDFORGE_NODE_NAME
 
 java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar
 ```
 
-The current Agent performs a one-shot health check.
-Successful initialization returns exit code 0.
+When using a custom Agent identity directory, set
+CLOUDFORGE_AGENT_HOME to the same absolute directory
+used during enrollment.
+
+The Agent recovers its persistent identity, initializes
+runtime supervision, sends authenticated heartbeats and
+starts command polling after initial readiness.
+
+Use Ctrl+C to stop the Agent gracefully.
+
+Do not delete its persistent identity directory during
+normal shutdown or restart.
 
 ### Node Agent verification
 
@@ -869,6 +1117,24 @@ Issue a token using the trusted local operator command.
     java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar
     unset CLOUDFORGE_ENROLLMENT_TOKEN
 
+    Run the trusted operator command from a separate terminal
+    configured with the development database environment:
+
+    ```bash
+    java -jar control-plane/target/control-plane-0.1.0-SNAPSHOT.jar \
+        --spring.main.web-application-type=none \
+        --cloudforge.operator.command=issue-enrollment-token \
+        --cloudforge.operator.description=local-agent-enrollment \
+        --cloudforge.operator.lifetime-minutes=15
+    ```
+
+    Keep the issued token private. Supply it to the Agent
+    using the hidden terminal input shown below.
+
+    Do not issue another enrollment token for a normal
+    restart of an existing Agent.
+
+
 #### Restart
 
     unset CLOUDFORGE_ENROLLMENT_TOKEN
@@ -884,11 +1150,12 @@ Issue a token using the trusted local operator command.
 | agent.lock | 0600 |
 | identity.json | 0600 |
 | enrollment.pending | 0600 when present |
+| heartbeat-sequence.json | 0600 |
 
 Never commit credentials, tokens or identity files.
 Do not automatically retry unresolved enrollment.
 
-#### Latest verification
+#### #### Historical D2.02 verification
 
 - 2120 tests across 27 suites passed.
 - Zero failures, errors or skipped tests.
@@ -897,17 +1164,22 @@ Do not automatically retry unresolved enrollment.
 - Restart without another token verified.
 - Duplicate registration absent.
 
-#### Current limitations
+#### Historical checkpoint and current status
 
-The Agent initializes its identity and exits.
-Periodic heartbeats and command processing remain pending.
-The Control Plane may mark inactive nodes UNREACHABLE.
+At the D2.02 checkpoint, the Agent initialized its
+identity and exited.
 
-Remote TLS verification, operator-assisted recovery and
-physical power-loss testing remain pending.
+Continuous authenticated heartbeats were implemented
+in D2.04. Command polling, execution and recovery were
+subsequently implemented through D2.11.
 
-The earlier foundation health-probe instructions describe
-a historical checkpoint rather than current startup behavior.
+The Agent now operates continuously during normal startup.
+
+Production TLS deployment, operator-assisted recovery
+and physical power-loss testing remain future work.
+
+Agent identity files are protected by Linux filesystem
+permissions rather than application-level encryption.
 
 ### Linux Runtime Resource Collection - D2.03
 
@@ -1337,8 +1609,11 @@ bash scripts/verify-command-e2e.sh
 The remaining PostgreSQL connection settings must match the
 local test environment.
 
+
 ### D2.11 local verification
 
+| Verification | Result |
+|---|---:|
 | Complete Linux regression | 9038/9038 |
 | Test suites | 227 |
 | Regression failures | 0 |
@@ -1346,7 +1621,7 @@ local test environment.
 | Regression skipped tests | 0 |
 | Stale test reports | 0 |
 
-| Verification | Result |
+| Distributed verification | Result |
 |---|---:|
 | Real distributed E2E tests | 20/20 |
 | Independent fault proxy tests | 7/7 |
@@ -1365,8 +1640,9 @@ or skipped tests.
 
 All 227 Surefire XML reports were verified as fresh.
 
-Remote GitHub Actions CI verification remains required
-before feature delivery.
+D2.11 passed feature branch, pull request and main
+branch CI verification and was merged through
+pull request #20.
 
 ### Current recovery limitations
 

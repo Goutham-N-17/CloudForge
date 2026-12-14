@@ -1,3 +1,594 @@
+# CloudForge - Day 02 Technical Handoff
+
+**Date:** 2026-12-14 (IST)
+
+**Next sprint:** Day 03 - Container and Workload Orchestration
+
+**Status:** Local engineering acceptance passed.
+Final technical handoff and GitHub delivery remain in progress.
+
+## 1. Delivery Baseline
+
+- Repository: https://github.com/Goutham-N-17/CloudForge
+- Current branch: feature/day-02-final-acceptance.
+- Previous delivered implementation: ece1205.
+- Previous merged pull request: #20.
+- D2.01 through D2.11: completed.
+- D2.12.1 through D2.12.5: completed.
+- Final technical handoff and GitHub delivery: in progress.
+
+The final Day 02 merge commit and main branch CI result
+must be obtained after delivery.
+
+Do not assume that ece1205 is the final Day 02 commit.
+
+## 2. Current Architecture
+
+CloudForge consists of three active Maven modules:
+
+| Module | Responsibility |
+|---|---|
+| common | Shared contracts and utilities |
+| control-plane | Authoritative infrastructure and command management |
+| node-agent | Linux resource collection and command execution |
+
+The Control Plane remains a modular monolith.
+
+The Node Agent is an independently executable Java process.
+
+The Agent initiates communication through REST APIs.
+
+PostgreSQL is authoritative for infrastructure metadata,
+node lifecycle state and durable command state.
+
+The Agent does not directly access PostgreSQL.
+
+Containers-first orchestration remains the approved direction.
+Virtual machine management is deferred.
+
+Hybrid workload reporting remains the approved design:
+lightweight heartbeats, separate workload status reporting
+and periodic full inventory reconciliation.
+
+Full workload reporting and reconciliation are not yet implemented.
+
+## 3. Verified Day 02 Implementation
+
+- Standalone Java Node Agent.
+- Secure enrollment and persistent node credentials.
+- Linux CPU, memory and disk capacity collection.
+- Independent authenticated heartbeat processing.
+- Persistent heartbeat sequence tracking.
+- Durable command and execution-attempt schema.
+- Explicit command lifecycle transitions.
+- Transactional command creation.
+- Atomic command claiming.
+- Lease-based command execution.
+- Authenticated execution result reporting.
+- Bounded retry and lease expiration recovery.
+- Stale execution result rejection.
+- Agent disconnection and restart recovery.
+- Deterministic distributed communication fault injection.
+
+The implemented command executor supports NO_OP.
+
+Real Docker workload execution belongs to Day 03.
+
+## 4. Engineering Acceptance
+
+| Metric | Verified result |
+|---|---:|
+| Production Java files | 175 |
+| Test-source Java files | 232 |
+| Total Java source files | 407 |
+| Passing automated tests | 9038 |
+| Executed test suites | 227 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped tests | 0 |
+| Distributed E2E scenarios | 20/20 |
+| Packaging acceptance checks | 27/27 |
+| Targeted instrumentation tests | 76/76 |
+| Architecture decision records | 157 |
+| Documentation consolidation tasks | 9/9 |
+| Historical documentation checks | 6/6 |
+
+The 20 distributed E2E scenarios are included in the
+complete regression inventory.
+
+Final Linux regression duration: 14 minutes 34 seconds.
+
+Original clean packaging duration: 1 minute 46 seconds.
+
+The complete regression passed with dynamic Java agent
+loading disabled.
+
+Test counts are not code coverage measurements.
+
+## 5. Development Environment
+
+Windows repository:
+
+    C:\SEM-07\Cloud_Project
+
+Ubuntu WSL repository:
+
+    /mnt/c/SEM-07/Cloud_Project
+
+Editor: VS Code.
+
+| Component | Verified environment |
+|---|---|
+| Linux distribution | Ubuntu 24.04.1 LTS |
+| WSL kernel | 6.6.87.2-microsoft-standard-WSL2 |
+| Architecture | x86_64 |
+| Java and javac | 21.0.13.1 |
+| Maven Wrapper distribution | 3.9.16 |
+| Spring Boot | 3.5.16 |
+| Docker client | 29.10.1 |
+| Docker server | 29.10.0 |
+| Docker API | 1.57 |
+| Docker Compose | 5.8.0 |
+| Storage driver | overlay2 |
+| Cgroup driver | systemd |
+| Cgroup version | 2 |
+
+Linux JAVA_HOME:
+
+    /usr/lib/jvm/java-21-openjdk-amd64
+
+Observed Linux resources on 2026-12-14:
+
+- 12 logical CPUs visible to WSL.
+- 7.6 GiB total Linux memory.
+- 6.9 GiB available Linux memory.
+- 2.0 GiB unused swap.
+- 136 GiB available on the Windows workspace filesystem.
+- 944 GiB reported available in the WSL virtual filesystem.
+
+These values are environment snapshots, not guaranteed
+future workload capacity.
+
+The WSL virtual filesystem capacity does not represent
+additional physical storage.
+
+## 6. Docker Runtime Prerequisites
+
+Docker daemon access was verified successfully.
+
+The Docker socket is owned by root:docker with mode 660.
+
+The development user belongs to the docker group.
+
+The observed Docker data directory is:
+
+    /var/snap/docker/common/var-lib-docker
+
+Do not replace or reinstall the existing working Docker
+environment without an identified requirement.
+
+Docker group membership provides powerful host privileges.
+
+Do not expose the Docker socket publicly, weaken its
+permissions or accept unrestricted Docker arguments
+from remote command payloads.
+
+Useful existing local images include:
+
+- hello-world:latest
+- busybox:latest
+- nginx:1.25
+- postgres:17
+
+These images were present locally during inspection.
+
+Day 03 must verify actual container execution separately.
+
+Preserve unrelated containers, images and volumes.
+
+## 7. PostgreSQL Baseline
+
+| Database object | Count |
+|---|---:|
+| Application tables | 6 |
+| Application columns | 84 |
+| Named constraints | 73 |
+| Database indexes | 26 |
+| Successful Flyway migrations | 3 |
+
+Current schema version: V3.
+
+Application tables:
+
+- nodes
+- node_metrics
+- enrollment_tokens
+- node_credentials
+- commands
+- command_attempts
+
+The Flyway metadata table is excluded from these counts.
+
+Development database: cloudforge.
+
+Integration and CI database: cloudforge_test.
+
+PostgreSQL service: postgres.
+
+Container: cloudforge-postgres.
+
+Host address: 127.0.0.1.
+
+Host port: 5433.
+
+Both development and test databases reached schema V3.
+
+Do not modify applied V1, V2 or V3 migrations.
+
+New schema changes require new versioned Flyway migrations.
+
+Do not delete the PostgreSQL volume or reset the development
+database to prepare for Day 03.
+
+## 8. API and Command Engine Contracts
+
+Implemented HTTP endpoints:
+
+| Method | Endpoint |
+|---|---|
+| GET | /api/v1/health |
+| GET | /actuator/health |
+| POST | /api/v1/agents/register |
+| POST | /api/v1/agents/{nodeId}/heartbeat |
+| POST | /api/v1/agents/{nodeId}/commands/claim |
+| POST | /api/v1/agents/{nodeId}/commands/{commandId}/result |
+
+Enrollment uses a short-lived single-use enrollment token.
+
+Subsequent Agent communication uses a per-node
+Bearer credential.
+
+Preserve existing strict JSON validation and authorization.
+
+Command creation remains an internal application service.
+Public administrative command creation is not implemented.
+
+Read API_CONTRACTS.md and production DTOs before introducing
+additional command types.
+
+Preserve the existing command ownership, transaction,
+lease-token and stale-result validation rules.
+
+Do not perform external Docker operations while holding
+Control Plane database locks.
+
+A command claim is not a guarantee of exactly-once execution.
+
+Uncertain external outcomes require appropriate reconciliation
+and must not automatically be treated as safe to retry.
+
+## 9. Node Identity and Restart Continuity
+
+The standalone runtime verified:
+
+- Successful secure enrollment.
+- Persistent node identity.
+- Authenticated heartbeats.
+- READY node state.
+- Command polling readiness.
+- Identity continuity across process restart.
+- Heartbeat sequence continuity.
+- No additional enrollment token consumption on restart.
+
+The last accepted heartbeat before restart was sequence 27.
+
+The first accepted heartbeat after restart was sequence 28.
+
+The final observed accepted sequence was 38.
+
+The registration epoch and identity fingerprint remained unchanged.
+
+The acceptance Agent directory is:
+
+    $HOME/.cloudforge-day02-acceptance-agent
+
+Verified Linux permissions:
+
+| Artifact | Mode |
+|---|---|
+| Agent directory | 700 |
+| identity.json | 600 |
+| heartbeat-sequence.json | 600 |
+| agent.lock | 600 |
+
+Do not print credential files or raw enrollment tokens.
+
+The credential is protected by filesystem permissions,
+not application-level encryption at rest.
+
+A restart must reuse the original Agent directory when
+identity continuity is required.
+
+Do not create unnecessary duplicate node registrations.
+
+The node still requires workload inventory reconciliation.
+
+READY status alone does not establish workload placement
+eligibility.
+
+## 10. Operating Instructions
+
+Use Ubuntu WSL for Linux builds, Docker operations
+and distributed runtime verification.
+
+Use Windows PowerShell for Git delivery operations.
+
+Database readiness:
+
+    docker compose ps
+    docker compose exec -T postgres pg_isready -U cloudforge -d cloudforge
+
+Start the existing database service only when necessary:
+
+    docker compose up -d --wait postgres
+
+Build from the repository root using the Maven Wrapper:
+
+    ./mvnw -B clean package -DskipTests
+
+This clean build command is for intentional rebuilds.
+It removes existing generated build artifacts.
+
+Use the current README operating instructions for loading
+the trusted local database environment, launching the
+Control Plane, issuing enrollment tokens and starting
+or restarting the Node Agent.
+
+Ensure runtime commands use cloudforge and automated
+integration tests use cloudforge_test.
+
+Verify local Control Plane health:
+
+    curl -fsS http://127.0.0.1:8080/api/v1/health
+    curl -fsS http://127.0.0.1:8080/actuator/health
+
+Stop standalone Java processes gracefully before cleanup.
+
+Do not expose the local Control Plane publicly.
+
+## 11. Preserved Executable Artifacts
+
+Control Plane executable:
+
+    control-plane/target/control-plane-0.1.0-SNAPSHOT.jar
+
+Original engineering acceptance SHA-256:
+
+    505cba2d1d72649f6aac28d23d86147ded33d5c1f3abe0f7e1207f0809a522d8
+
+Recovered executable SHA-256:
+
+    cd802b88cc7c2e6d59480f10c4bcf56a77eb11816d8a7668e1963ce206bf1a62
+
+Recovered executable size: 57824181 bytes.
+
+Recovered executable archive entries: 382.
+
+Recovery packaging duration: 29.933 seconds.
+
+Recovery archive acceptance: 7/7 passed.
+
+Recovery build completion: 2026-12-14T10:42:29Z.
+
+The recovered artifact passed archive verification.
+It was not independently subjected to another complete
+regression or standalone runtime acceptance session.
+
+Node Agent executable:
+
+    node-agent/target/node-agent-0.1.0-SNAPSHOT.jar
+
+Verified SHA-256:
+
+    ab2e3ccd26c20c61ffdc3cbb07be342f2dc7befe6af4d19a2ed2438c8ac3c57d
+
+The Node Agent executable remained unchanged during
+Control Plane recovery.
+
+These fingerprints identify local build artifacts and
+do not establish reproducible builds.
+
+## 12. Generated Artifact Discrepancy
+
+The original complete regression generated 454 Surefire
+report files.
+
+A subsequent inspection identified a missing Control Plane
+JAR and a reduced Control Plane report inventory.
+
+Filesystem timestamps and Surefire diagnostic dumps were
+consistent with a subsequent interrupted Maven test run.
+
+The initiating process and exact interruption cause were
+not established.
+
+| Module | Original reports | Remaining reports |
+|---|---:|---:|
+| Common | 6 | 6 |
+| Control Plane | 310 | 16 |
+| Node Agent | 138 | 138 |
+| Total | 454 | 160 |
+
+The remaining Control Plane reports include seven XML
+reports, seven text reports and two diagnostic dumps.
+
+The original complete regression evidence was recorded
+before this discrepancy was detected.
+
+The complete original report collection is no longer
+available locally.
+
+The Control Plane executable was recovered using a scoped
+Maven package invocation with tests skipped and without clean.
+
+The recovery build preserved all 160 remaining report files.
+
+Do not represent these remaining files as the complete
+9038-test regression report collection.
+
+
+### Final Generated-Report Cleanup
+
+The scoped generated-report cleanup was completed
+successfully on 2026-12-14.
+
+| Module | Report files removed | File content bytes removed |
+|---|---:|---:|
+| Common | 6 | 45116 |
+| Control Plane | 16 | 211646 |
+| Node Agent | 138 | 1333831 |
+| Total | 160 | 1590593 |
+
+Report directories removed: 3/3.
+
+Tracked files removed: 0.
+
+Preserved executable fingerprints: 2/2.
+
+PostgreSQL remained operational and accepted connections.
+
+The persisted Agent directory retained permission 700.
+The identity, heartbeat sequence and lock files retained
+permission 600.
+
+No additional regression was executed during cleanup.
+
+Historical engineering acceptance evidence remains
+recorded in BENCHMARKS.md and DEVELOPMENT_PROGRESS.md.
+
+The original raw regression report collection is no
+longer available locally.
+
+
+## 13. Security and Known Limitations
+
+Verified security protections include:
+
+- SecureRandom-based opaque secret generation.
+- SHA-256 server-side secret hashing.
+- Single-use enrollment tokens.
+- Unique credential hashes.
+- At most one active credential per node.
+- Strict authentication and ownership validation.
+- Restrictive Agent filesystem permissions.
+- Loopback-only plaintext HTTP restrictions.
+- Rejection of embedded URL credentials.
+
+The scoped repository scan inspected 433 tracked text files.
+Three potential credential findings were synthetic negative
+test fixtures.
+
+No confirmed credential exposure was identified within
+the reviewed findings.
+
+The scan was heuristic and not a comprehensive security audit.
+
+Remaining implementation and verification boundaries include:
+
+- Real Docker workload execution.
+- Workload placement and resource reservations.
+- Workload status reporting and inventory reconciliation.
+- Public administrative authentication and authorization.
+- Exactly-once external side effects.
+- Automatic operating-system Agent restart.
+- Distributed scheduler leadership.
+- Full Control Plane outage recovery testing.
+- Independent system-level claim acknowledgement loss testing.
+- Database backup and disaster recovery.
+- Production high availability and security hardening.
+
+## 14. Day 03 Development Direction
+
+Review the original development playbook before approving
+the detailed Day 03 implementation scope.
+
+Proposed technical sequence:
+
+1. Inspect existing command executor extension points.
+2. Define workload identity and lifecycle contracts.
+3. Design a restricted Docker runtime abstraction.
+4. Design any necessary workload schema migration.
+5. Introduce validated container lifecycle command types.
+6. Implement controlled Docker container operations.
+7. Introduce resource limits and workload ownership checks.
+8. Persist and report workload execution outcomes.
+9. Design workload inventory reconciliation.
+10. Verify restart, retry and uncertain-outcome behavior.
+11. Complete focused regression and distributed E2E testing.
+12. Document and deliver the implementation through GitHub CI.
+
+This is a proposed implementation sequence, not a claim
+that Day 03 architecture or detailed contracts are approved.
+
+Preserve existing Day 02 behavior and transaction invariants.
+
+Do not implement arbitrary remote shell execution.
+
+Do not artificially clear reconciliationRequired to make
+workload placement succeed.
+
+Do not treat multiple containers on the same host as
+independent physical infrastructure capacity.
+
+## 15. Starting Day 03
+
+Begin only after final Day 02 GitHub delivery is verified.
+
+Synchronize local main with the verified remote main.
+
+Confirm the working tree is clean.
+
+Record the actual final Day 02 commit and CI status.
+
+Read:
+
+- README.md
+- docs/ARCHITECTURE.md
+- docs/API_CONTRACTS.md
+- docs/DATABASE_DESIGN.md
+- docs/DECISIONS.md
+- docs/BENCHMARKS.md
+- docs/DEVELOPMENT_PROGRESS.md
+- docs/DAILY_HANDOFF.md
+- Original CloudForge development playbook
+
+Source code and applied migrations remain authoritative
+for exact implementation details.
+
+Continue using Java 21 and the existing Maven monorepo.
+
+Work through one approved subproblem at a time.
+
+Use exact commands, focused tests and documented
+acceptance evidence.
+
+Suggested next chat title:
+
+    CloudForge - Day 03: Container and Workload Orchestration
+
+---
+
+**Historical checkpoint notice**
+
+The original Day 01 technical handoff follows below.
+
+Its environment snapshots, test counts, implementation status
+and pending tasks describe the earlier Day 01 checkpoint.
+
+The Day 02 handoff above defines the current baseline.
+
+---
+
 # CloudForge — Day 01 Technical Handoff
 
 Date: 2026-12-02 (IST). Next sprint: Day 02 — Node Agent and Command Engine.

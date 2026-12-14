@@ -1467,3 +1467,380 @@ production recovery latency, throughput or scalability
 benchmarks.
 
 No production performance guarantees are established.
+
+
+## D2.12 - Final Day 02 Engineering Acceptance
+
+Verification completed on 2026-12-14 (IST).
+
+This checkpoint records the final executable packaging,
+automated regression, database migration, standalone runtime
+and scoped security verification of the Day 02 implementation.
+
+The verification was performed on the
+`feature/day-02-final-acceptance` branch, based on the
+D2.11 merge commit `ece1205`.
+
+### Verification environment
+
+| Component | Configuration |
+|---|---|
+| Operating system | Ubuntu on WSL2 |
+| Architecture | AMD64 |
+| Java runtime | OpenJDK 21.0.13.1 |
+| Java compiler | 21.0.13.1 |
+| Maven | 3.9.16 |
+| Spring Boot | 3.5.16 |
+| PostgreSQL | 17.12 |
+| Database runtime | Docker Compose |
+| Development database | cloudforge |
+| Isolated test database | cloudforge_test |
+
+### Source and implementation inventory
+
+| Module | Production Java files | Test-source Java files |
+|---|---:|---:|
+| Common | 5 | 3 |
+| Control Plane | 108 | 160 |
+| Node Agent | 62 | 69 |
+| Total | 175 | 232 |
+
+Total Java source files: 407.
+
+The test-source inventory includes five Control Plane
+test-support classes that are not independently executed
+test suites.
+
+### Final executable packaging
+
+Command:
+
+```bash
+./mvnw -B -Dstyle.color=never clean package -DskipTests
+```
+
+
+| Reactor project | Result |
+|---|---|
+| CloudForge parent | SUCCESS |
+| Common | SUCCESS |
+| Control Plane | SUCCESS |
+| Node Agent | SUCCESS |
+
+Total executable packaging duration: 1 minute 46 seconds.
+
+Maven exit code: 0.
+
+Build completed at 2026-12-13T21:27:54Z.
+
+Both executable archives passed integrity verification.
+
+### Node Agent packaging correction
+
+The Maven Shade configuration was updated to:
+
+- Exclude conflicting Java module descriptors.
+- Preserve dependency LICENSE and NOTICE resources.
+- Preserve service provider registrations.
+- Enable the Multi-Release manifest attribute.
+- Preserve the standalone Node Agent entry point.
+- Retain the existing signature metadata exclusions.
+
+The corrected shaded executable passed 27 packaging
+acceptance checks.
+
+The checks covered archive integrity, manifest configuration,
+module descriptor exclusion, license and notice preservation,
+service provider preservation and version-specific classes.
+
+The remaining manifest overlap warning was classified as
+acceptable for the reviewed packaging configuration.
+
+This verification does not constitute a comprehensive
+dependency license compliance certification.
+
+### Mockito instrumentation correction
+
+The Control Plane and Node Agent Maven configurations
+were updated to load Mockito explicitly as a Java agent
+during automated test execution.
+
+Targeted verification was performed with dynamic agent
+loading disabled.
+
+| Test suite | Tests passed |
+|---|---:|
+| CommandClaimServiceTest | 8 |
+| CommandPollingLoopTest | 68 |
+| Total | 76 |
+
+Failures: 0.
+
+Errors: 0.
+
+Skipped tests: 0.
+
+The targeted verification completed successfully without
+Mockito self-attachment or dynamic agent-loading warnings
+in the supplied output.
+
+The remaining JVM class-data-sharing warning was accepted
+for the test environment.
+
+These 76 targeted tests are existing tests and must not
+be added to the complete regression test count.
+
+### Complete Linux regression
+
+The complete regression was performed with the freshly
+packaged Node Agent executable and dynamic Java agent
+loading disabled.
+
+```bash
+export AGENT_JAR="$(realpath node-agent/target/node-agent-0.1.0-SNAPSHOT.jar)"
+
+JDK_JAVA_OPTIONS="${JDK_JAVA_OPTIONS:+$JDK_JAVA_OPTIONS }-XX:-EnableDynamicAgentLoading" \
+./mvnw -B -Dstyle.color=never test \
+    -Dcloudforge.e2e.enabled=true \
+    "-Dcloudforge.e2e.agent.jar=$AGENT_JAR"
+```
+
+| Module | Tests passed | Test suites |
+|---|---:|---:|
+| Common | 189 | 3 |
+| Control Plane | 3793 | 155 |
+| Node Agent | 5056 | 69 |
+| Total | 9038 | 227 |
+
+| Regression acceptance metric | Result |
+|---|---:|
+| Tests executed | 9038 |
+| Tests passed | 9038 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped tests | 0 |
+| Stale XML reports | 0 |
+| Reports outside verification window | 0 |
+| Distributed E2E scenarios passed | 20 |
+| Maven exit code | 0 |
+
+All expected test report inventories were reconciled.
+
+The 20 distributed E2E scenarios are included within
+the 3793 Control Plane tests and are not additional tests.
+
+Regression completed at 2026-12-13T21:44:08Z.
+
+Total Maven regression duration: 14 minutes 34 seconds.
+
+### Regression duration comparison
+
+| Verification checkpoint | Duration |
+|---|---|
+| D2.11 complete Linux regression | 17 minutes 55 seconds |
+| D2.12 complete Linux regression | 14 minutes 34 seconds |
+
+Observed duration reduction: 201 seconds.
+
+Relative duration reduction: approximately 18.70 percent.
+
+These are individual observed development runs.
+The difference must not be attributed exclusively to the
+Mockito instrumentation correction without controlled
+and repeated benchmark measurements.
+
+### Executable artifact fingerprints
+
+Control Plane:
+
+- Artifact: control-plane-0.1.0-SNAPSHOT.jar
+- Observed size: approximately 56 MiB
+- SHA-256:
+
+```text
+505cba2d1d72649f6aac28d23d86147ded33d5c1f3abe0f7e1207f0809a522d8
+```
+
+Node Agent:
+
+- Artifact: node-agent-0.1.0-SNAPSHOT.jar
+- Observed size: approximately 2.6 MiB
+- SHA-256:
+
+```text
+ab2e3ccd26c20c61ffdc3cbb07be342f2dc7befe6af4d19a2ed2438c8ac3c57d
+```
+
+Both executable fingerprints matched after the complete
+automated regression and standalone runtime verification.
+
+These fingerprints identify the verified local artifacts.
+They do not establish reproducible builds across machines.
+
+### Development database migration
+
+The development database was upgraded from schema version
+V1 to V3 through the packaged Control Plane startup.
+
+| Verification | Result |
+|---|---|
+| Existing migration version | V1 |
+| Pending migrations applied | 2 |
+| Final migration version | V3 |
+| Successful migration records | 3 |
+| Failed migration records | 0 |
+| Application tables | 6 |
+| Flyway metadata tables | 1 |
+| Existing application records before migration | 8 |
+| Existing application records after migration | 8 |
+
+Both the development and isolated test databases reached
+the expected V3 migration baseline.
+
+Existing record counts were preserved during migration.
+A field-by-field comparison was not performed.
+
+### Packaged Control Plane runtime
+
+| Measurement | Observed result |
+|---|---|
+| Application startup during migration | 24.049 seconds |
+| Execution of two pending migrations | 102 milliseconds |
+| JPA repositories discovered | 6 |
+| Health endpoint | UP |
+
+Health monitoring and metric retention were temporarily
+disabled during migration verification to isolate the
+existing database record-count comparison.
+
+A subsequent runtime session was started with normal
+scheduler settings enabled.
+
+### Standalone Node Agent runtime
+
+The standalone packaged Node Agent successfully enrolled
+against the development Control Plane.
+
+Verified observations:
+
+- Registration epoch: 1.
+- Configured heartbeat interval: 10 seconds.
+- Initial heartbeat sequence: 1.
+- Initial node readiness: READY.
+- Supported command types: NO_OP.
+- Command polling started after initial readiness.
+- One enrollment token was consumed.
+- One active node credential was persisted.
+- Authenticated credential usage was recorded.
+- Runtime identity directory permissions were 700.
+- Identity, sequence and lock file permissions were 600.
+
+The persistent identity was stored outside the Git
+repository in a dedicated Linux runtime directory.
+
+### Persistent identity restart verification
+
+| Measurement | Result |
+|---|---|
+| Last accepted heartbeat before restart | 27 |
+| First accepted heartbeat after restart | 28 |
+| Final observed accepted heartbeat | 38 |
+| Post-restart accepted heartbeats observed | 11 |
+| Registration epoch | Unchanged |
+| Node identity | Unchanged |
+| Identity file fingerprint | Unchanged |
+| Additional node records | 0 |
+| Additional credential records | 0 |
+| Additional enrollment token records | 0 |
+
+The restarted Agent recovered its existing credentials
+without requiring another enrollment token.
+
+Heartbeat sequence continuity and command-worker readiness
+were restored successfully.
+
+### Graceful runtime shutdown
+
+The Node Agent reported successful termination of its:
+
+- Heartbeat loop.
+- Command polling loop.
+- Runtime supervisor.
+
+The Control Plane reported successful termination of its:
+
+- Tomcat graceful shutdown lifecycle.
+- JPA EntityManagerFactory.
+- HikariCP database connection pool.
+
+No running CloudForge JAR processes or listeners on
+port 8080 were detected in WSL after shutdown.
+
+PostgreSQL remained running and healthy.
+
+### Scoped security verification
+
+| Security verification | Result |
+|---|---:|
+| Tracked text files scanned | 433 |
+| Skipped or unavailable files | 0 |
+| Potential credential findings | 3 |
+| Confirmed test-fixture false positives | 3 |
+| Unresolved scan findings | 0 |
+| Authentication table constraints | 17 |
+| Node credential indexes | 4 |
+
+All three scanner findings were intentional negative-test
+fixtures containing synthetic credentials in URLs.
+
+No specified sensitive runtime filenames were detected
+in the inspected reachable local Git history.
+
+The shared security utilities were verified to implement:
+
+- SecureRandom-based generation of 32 random bytes.
+- Canonical unpadded Base64URL secret encoding.
+- SHA-256 hashing of the UTF-8 encoded secret.
+- Lowercase hexadecimal digest representation.
+- Canonical byte comparison.
+- Best-effort cleanup of temporary byte arrays.
+
+PostgreSQL also enforces unique credential hashes and
+at most one active credential per node.
+
+### Measurement and acceptance limitations
+
+- The measurements describe local development verification,
+  not production performance or capacity benchmarks.
+- Automated test counts do not represent measured code
+  coverage percentages.
+- Complete warning output was not retained for every
+  final build and runtime invocation.
+- The second Control Plane startup log was not fully
+  available for independent review.
+- Node health monitoring was observed during standalone
+  runtime, but metric retention execution was not
+  independently demonstrated in that session.
+- Standalone runtime verification confirmed command polling;
+  actual command execution and recovery were covered by
+  automated distributed E2E scenarios.
+- NO_OP remains the only implemented command type.
+- Exactly-once external side effects are not guaranteed.
+- Full workload reconciliation remains future work.
+- Agent credentials are protected by filesystem permissions,
+  not application-level encryption at rest.
+- Java immutable strings cannot be explicitly erased using
+  temporary byte-array cleanup.
+- The credential scan was heuristic and did not constitute
+  a penetration test or comprehensive Git history
+  secret-content audit.
+
+### Acceptance conclusion
+
+The final Day 02 build, automated regression, database
+migration, packaged application runtime and scoped security
+verification passed within the defined implementation scope.
+
+Documentation consolidation, technical handoff, generated
+report disposition and final GitHub delivery remain separate
+milestone closure activities.

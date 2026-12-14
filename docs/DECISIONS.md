@@ -3131,3 +3131,218 @@ separate verification layers.
 
 Exactly-once external execution and complete network partition
 recovery are not established by this verification strategy.
+
+
+## ADR-156 - Standalone Node Agent Packaging Integrity
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** The Node Agent is distributed locally as a
+standalone shaded Java executable.
+
+The initial shaded archive contained dependency module
+descriptors and overlapping license and notice resources.
+
+Some dependency attribution content was not preserved
+in the resulting executable. Version-specific classes
+were present without the Multi-Release manifest attribute.
+
+**Decision:** Retain Maven Shade Plugin 3.6.1 for standalone
+Node Agent packaging and apply the following configuration:
+
+- Exclude root-level module-info.class entries.
+- Exclude versioned module-info.class entries.
+- Preserve existing signature metadata exclusions.
+- Merge dependency META-INF/LICENSE resources.
+- Merge dependency META-INF/NOTICE resources.
+- Preserve service provider registrations using
+  ServicesResourceTransformer.
+- Preserve the Node Agent Main-Class manifest entry.
+- Enable Multi-Release in the executable manifest.
+- Retain ordinary version-specific dependency classes.
+
+**Rationale:** The Node Agent runs as a standalone
+classpath-based Java executable rather than a combined
+named Java module.
+
+Dependency module descriptors must not incorrectly
+describe the complete shaded executable.
+
+Required dependency attribution content and service
+provider registrations must remain available.
+
+The Multi-Release manifest attribute preserves the
+intended Java version-specific class selection behavior.
+
+**Alternatives considered:**
+
+- Retain the original shaded packaging configuration.
+- Discard overlapping dependency metadata.
+- Suppress Maven Shade warnings without correcting
+  the underlying packaging issues.
+- Replace standalone packaging with separately
+  distributed dependency JARs.
+
+The original configuration and warning suppression
+were rejected because they do not resolve the identified
+metadata and manifest concerns.
+
+Separate dependency distribution was not required for
+the current standalone deployment model.
+
+**Consequence:** The Node Agent remains a standalone
+executable with its existing application entry point.
+
+The corrected archive preserves the reviewed dependency
+license and attribution content.
+
+The remaining manifest overlap warning is accepted
+within the inspected packaging configuration.
+
+Module-path deployment is not supported by this
+standalone shaded executable.
+
+Dependency upgrades must trigger renewed packaging
+integrity and metadata verification.
+
+**Verification:**
+
+- Packaging acceptance checks: 27/27 passed.
+- Executable archive integrity: Passed.
+- Duplicate archive entries: None detected.
+- Module descriptors in shaded archive: 0.
+- Multi-Release manifest attribute: true.
+- Reviewed dependency LICENSE preservation: Passed.
+- Reviewed dependency NOTICE preservation: Passed.
+- Additional dependency license resources: 3/3 preserved.
+- Service provider declarations: 3/3 preserved.
+- Version-specific ordinary classes: 7/7 preserved.
+- Standalone Node Agent runtime acceptance: Passed.
+
+This decision does not establish comprehensive
+third-party license compliance certification.
+
+Detailed measurements are recorded in BENCHMARKS.md.
+
+
+## ADR-157 - Explicit Mockito Java Agent Instrumentation
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** Mockito inline instrumentation previously
+relied on dynamic Java agent attachment during test
+execution.
+
+Java 21 reported warnings concerning dynamic agent
+loading and Mockito self-attachment.
+
+Depending on dynamic attachment introduces avoidable
+compatibility concerns for future Java runtime versions.
+
+**Decision:** Configure explicit Mockito Java agent
+loading for the Control Plane and Node Agent test JVMs.
+
+Use Maven Dependency Plugin's properties goal during
+the initialize lifecycle phase to resolve the existing
+Mockito dependency JAR location.
+
+Configure Maven Surefire with:
+
+    <argLine>-javaagent:"${org.mockito:mockito-core:jar}"</argLine>
+
+Preserve the existing Control Plane test JVM timezone
+configuration.
+
+Do not introduce Mockito instrumentation into the
+Common module, which does not use Mockito.
+
+Retain the existing Java, Mockito and dependency versions.
+
+**Rationale:** Explicit startup instrumentation removes
+the dependency on Mockito dynamically attaching an
+agent after the test JVM has started.
+
+Resolving the dependency location through Maven avoids
+hardcoded machine-specific filesystem paths.
+
+The correction remains isolated to automated test
+execution and does not require production Java
+source modifications.
+
+**Alternatives considered:**
+
+- Continue using dynamic Mockito self-attachment.
+- Explicitly enable dynamic agent loading.
+- Suppress instrumentation-related warnings.
+- Replace the existing Mockito-based tests.
+- Load Mockito explicitly during test JVM startup.
+
+Explicit startup instrumentation was selected to
+address the underlying compatibility concern without
+unnecessary test rewrites.
+
+**Consequence:** Control Plane and Node Agent tests
+load Mockito as a Java agent when their Surefire
+test JVMs start.
+
+Production executable startup does not require
+Mockito instrumentation.
+
+The JVM class-data-sharing warning observed during
+instrumented testing is accepted.
+
+Class-data sharing is not deliberately disabled
+to suppress this warning.
+
+Future code-coverage instrumentation, including
+JaCoCo integration, must compose its Java agent
+arguments with the existing Surefire configuration.
+
+**Verification:**
+
+Targeted regression with dynamic agent loading disabled:
+
+| Test suite | Tests passed |
+|---|---:|
+| CommandClaimServiceTest | 8 |
+| CommandPollingLoopTest | 68 |
+| Total | 76 |
+
+Failures: 0.
+
+Errors: 0.
+
+Skipped tests: 0.
+
+No Mockito self-attachment or dynamic agent-loading
+warnings were observed in the supplied targeted
+verification output.
+
+The complete Linux regression also passed with
+dynamic Java agent loading disabled.
+
+| Module | Tests passed | Test suites |
+|---|---:|---:|
+| Common | 189 | 3 |
+| Control Plane | 3793 | 155 |
+| Node Agent | 5056 | 69 |
+| Total | 9038 | 227 |
+
+Distributed E2E acceptance: 20/20.
+
+The distributed scenarios and targeted instrumentation
+tests are included within the complete regression
+inventory and are not additional test cases.
+
+Complete warning output was not retained for every
+final verification invocation.
+
+The observed regression duration reduction is not
+attributed exclusively to the instrumentation change
+without controlled repeated measurements.
+
+Detailed measurements are recorded in BENCHMARKS.md.

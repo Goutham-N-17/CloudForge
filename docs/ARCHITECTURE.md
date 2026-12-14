@@ -1,56 +1,312 @@
+
 # CloudForge Architecture
 
 ## Architecture Style
 
 CloudForge uses a modular monolith Control Plane with
-independently deployed Node Agents.
+independently deployed Node Agent processes.
+
+The Control Plane owns authoritative infrastructure,
+authentication, node lifecycle and durable command state.
+
+Node Agents initiate communication with the Control
+Plane through REST APIs and periodic command polling.
+
+The current architecture is container-first in its
+planned workload orchestration model. Actual container
+lifecycle management remains future work.
+
+## Current Architecture Baseline
+
+The final Day 02 local engineering acceptance was
+completed on 2026-12-14 (IST).
+
+Day 02 implements the foundational distributed command
+execution infrastructure required for subsequent workload
+orchestration.
+
+Final documentation, technical handoff and GitHub
+delivery remain separate milestone closure activities.
+
+### System Architecture
+
+```mermaid
+flowchart TD
+    OP[Trusted Local Operator]
+    NA[Independent Node Agent]
+
+    subgraph CP[Control Plane - Modular Monolith]
+        API[REST API Boundary]
+        AUTH[Authentication and Enrollment]
+        NODE[Node Lifecycle Management]
+        CMD[Durable Command Engine]
+        SCHED[Background Schedulers]
+        PERSIST[Persistence Layer]
+
+        API --> AUTH
+        API --> NODE
+        API --> CMD
+
+        AUTH --> PERSIST
+        NODE --> PERSIST
+        CMD --> PERSIST
+        SCHED --> NODE
+        SCHED --> CMD
+    end
+
+    OP --> AUTH
+    NA -->|Enrollment and Heartbeats| API
+    NA -->|Command Claims and Results| API
+
+    NA --> ID[Persistent Agent Identity]
+    NA --> RES[Linux Resource Collection]
+    NA --> EXEC[NO_OP Execution]
+
+    PERSIST --> PG[(PostgreSQL)]
+    F[Flyway Migrations] --> PG
+```
 
 ## Implemented Components
 
 ### Common Module
 
-- Shared Java library.
-- NodeStatus enum.
-- Status-based scheduling eligibility.
+The Common module provides shared contracts,
+enumerations and constants used by the Control Plane
+and Node Agent.
+
+Its responsibilities include shared node status,
+command lifecycle and execution-related definitions.
+
+It does not own application persistence or runtime
+orchestration.
 
 ### Control Plane
 
-- Spring Boot 3.5.16.
-- Java 21.
-- Embedded Tomcat HTTP server.
-- Package-by-feature architecture.
-- YAML-based externalized configuration.
+The Control Plane is implemented using Java 21,
+Spring Boot 3.5.16 and PostgreSQL.
+
+Its responsibilities include:
+
+- Centralized node registration.
+- Secure enrollment token issuance and consumption.
+- Node credential issuance, authentication and lifecycle management.
+- Authenticated heartbeat processing.
+- Node health and scheduling eligibility management.
+- Historical resource metric persistence and retention.
+- Transactional command creation.
+- Durable command and execution-attempt persistence.
+- Atomic command claiming.
+- Execution lease issuance and validation.
+- Command result processing.
+- Stale-result rejection.
+- Autonomous lease expiration recovery.
+- Bounded retry scheduling.
+- Centralized HTTP exception handling.
+- Application health monitoring.
 - Graceful application shutdown.
-- Custom health endpoint.
-- Spring Boot Actuator health endpoint.
-- PostgreSQL persistent storage infrastructure.
-- Spring Data JPA and Hibernate.
-- HikariCP connection pooling.
-- Flyway schema management infrastructure.
 
-## Planned Components
+The persistence infrastructure uses Spring Data JPA,
+Hibernate, HikariCP and versioned Flyway migrations.
 
-- Node registration and heartbeat management.
-- Authentication and enrollment.
-- Application database schema, entities and repositories.
-- Durable command management.
-- Workload scheduling.
-- Container orchestration.
-- Gateway and message broker.
+### Node Agent
+
+The Node Agent is an independent Java application
+designed for Linux runtime environments.
+
+Its responsibilities include:
+
+- Validated Control Plane connection configuration.
+- Secure first-time enrollment.
+- Persistent node identity and credentials.
+- Exclusive local Agent instance locking.
+- Linux CPU, memory and storage capacity collection.
+- Periodic authenticated heartbeats.
+- Durable heartbeat sequence management.
+- Readiness-controlled command polling.
+- Command execution and result reporting.
+- Runtime worker supervision.
+- Conservative handling of uncertain communication outcomes.
+- Persistent identity recovery across restarts.
+- Graceful runtime shutdown.
+
+The Node Agent does not directly access PostgreSQL.
+
+### Durable Persistence
+
+PostgreSQL stores authoritative infrastructure state
+using six application tables:
+
+| Table | Responsibility |
+|---|---|
+| nodes | Node identity, capacity and lifecycle state |
+| node_metrics | Historical resource utilization |
+| enrollment_tokens | Single-use enrollment authorization |
+| node_credentials | Revocable node authentication credentials |
+| commands | Durable logical command state |
+| command_attempts | Execution attempts, leases and outcomes |
+
+The schema is managed through immutable Flyway
+migrations V1, V2 and V3.
+
+Both development and isolated test databases have
+been verified at schema version V3.
+
+### Background Schedulers
+
+The Control Plane implements scheduled processing for:
+
+- Node health monitoring.
+- Historical metric retention.
+- Command expiration and execution lease recovery.
+
+Scheduler operations remain subject to their configured
+enablement, transaction boundaries and processing limits.
 
 ## Communication
 
-Node Agents will communicate with the Control Plane
-using REST APIs and agent-initiated polling.
+Node Agents initiate REST communication with the
+Control Plane.
 
-The planned reporting model uses lightweight heartbeats,
-separate workload status updates and periodic full
-inventory reconciliation.
+| Operation | Communication model |
+|---|---|
+| Initial enrollment | Agent-initiated request |
+| Heartbeat reporting | Periodic authenticated request |
+| Command allocation | Agent-initiated polling |
+| Execution result | Authenticated result submission |
+| Lease recovery | Autonomous Control Plane processing |
+
+The Control Plane does not require an inbound
+command-execution listener on the Node Agent.
+
+The approved hybrid workload reporting architecture
+consists of:
+
+- Lightweight node heartbeats.
+- Separate workload status updates.
+- Periodic full workload inventory reconciliation.
+
+Lightweight node heartbeats are implemented.
+The workload-specific reporting and reconciliation
+components remain future work.
+
+## State Ownership and Consistency
+
+| State | Authoritative owner |
+|---|---|
+| Node registration | Control Plane and PostgreSQL |
+| Node credential lifecycle | Control Plane and PostgreSQL |
+| Logical command state | Control Plane and PostgreSQL |
+| Execution-attempt history | Control Plane and PostgreSQL |
+| Execution lease validity | Control Plane |
+| Persisted Agent identity | Node Agent filesystem |
+| Local heartbeat sequence | Node Agent filesystem |
+| Accepted heartbeat sequence | Control Plane and PostgreSQL |
+| Runtime resource observations | Node Agent |
+
+The Control Plane validates incoming requests against
+its authoritative state before accepting lifecycle changes.
+
+Persisted Agent identity allows a replacement process
+to recover existing credentials without repeating
+successful enrollment.
+
+An uncertain HTTP outcome does not establish whether
+the corresponding database transaction committed.
+
+Command recovery is therefore based on durable state,
+lease validity, command expiration and retry policy.
+
+## Security Boundaries
+
+- Enrollment tokens are securely generated, time-limited
+  and intended for single use.
+- Each node uses its own authentication credential.
+- Server-side enrollment and credential storage uses
+  SHA-256 hashes of high-entropy opaque secrets.
+- PostgreSQL enforces at most one active credential
+  per node.
+- Agent identity files use restrictive Linux filesystem
+  permissions.
+- HTTPS is supported by Agent URL configuration.
+- Plain HTTP is restricted to numeric loopback addresses.
+- Embedded URL credentials are rejected.
+- Execution results are subject to ownership, attempt,
+  lifecycle and lease validation.
+- The Node Agent has no direct database access.
+
+The local development configuration is not a
+production security deployment.
+
+## Planned Components
+
+- Container lifecycle management.
+- Workload placement and scheduling.
+- Workload status reporting.
+- Full workload inventory reconciliation.
+- Application deployment and management.
+- Database provisioning.
+- Monitoring dashboards.
+- API gateway and rate limiting.
+- Message broker and event streaming.
+- Load balancing and failover.
+- Storage orchestration and redundancy.
+- Distributed coordination and high availability.
 
 ## Current Limitations
 
-The Control Plane currently provides health endpoints only.
-Database infrastructure is operational. Application schema and agent communication are pending.
+- NO_OP is the only implemented command type.
+- Real container and application orchestration are
+  not yet implemented.
+- Exactly-once external side effects are not guaranteed.
+- Unknown or unsafe execution outcomes require
+  reconciliation.
+- Full workload reconciliation is not implemented.
+- Automatic operating-system-level Agent process
+  restart is not implemented.
+- Full Control Plane outage recovery has not been
+  independently verified through system-level
+  fault injection.
+- Distributed scheduler leader election remains
+  future work.
+- Production TLS deployment and administrative
+  authorization require further development.
+- Agent credential files are protected by filesystem
+  permissions rather than application-level encryption.
+- Production capacity, scalability and high-availability
+  benchmarks remain future work.
+
+## Verification Baseline
+
+| Verification | Result |
+|---|---:|
+| Automated tests passed | 9038 |
+| Automated test suites | 227 |
+| Distributed E2E scenarios | 20/20 |
+| Test failures | 0 |
+| Test errors | 0 |
+| Skipped tests | 0 |
+| Database migrations | 3 |
+| Executable artifact integrity | 2/2 |
+| Standalone runtime acceptance | Passed |
+| Scoped security review | Passed |
+
+Detailed verification measurements and their limitations
+are recorded in [BENCHMARKS.md](BENCHMARKS.md).
+
+---
+
+**Historical architecture checkpoints**
+
+The following sections preserve the chronological
+architecture evolution of CloudForge.
+
+Statements describing planned functionality, pending
+integration, implementation boundaries and verification
+counts refer to their respective development checkpoints.
+
+They must not be interpreted as the current implementation
+status when superseded by a later checkpoint or by the
+current architecture baseline above.
 
 ## PostgreSQL Persistence Architecture - D1.07
 
