@@ -1,5 +1,6 @@
 package com.cloudforge.controlplane.workload.entity;
 
+import com.cloudforge.common.workload.ResourceLimits;
 import com.cloudforge.controlplane.workload.domain.ReservationStatus;
 
 import jakarta.persistence.Column;
@@ -64,25 +65,18 @@ public class ResourceReservation {
     public ResourceReservation(
             UUID workloadId,
             UUID nodeId,
-            int cpuMillicores,
-            long memoryMib,
+            ResourceLimits limits,
             Integer hostPort,
             Instant reservedAt
     ) {
-        if (cpuMillicores <= 0 || memoryMib <= 0) {
-            throw new IllegalArgumentException(
-                    "Reserved resources must be positive"
-            );
-        }
-
         this.id = UUID.randomUUID();
         this.workloadId = Objects.requireNonNull(
                 workloadId,
                 "workloadId"
         );
         this.nodeId = Objects.requireNonNull(nodeId, "nodeId");
-        this.cpuMillicores = cpuMillicores;
-        this.memoryMib = memoryMib;
+        this.cpuMillicores = limits.cpuMillicores();
+        this.memoryMib = limits.memoryMib();
         this.hostPort = hostPort;
         this.status = ReservationStatus.ACTIVE;
         this.reservedAt = Objects.requireNonNull(

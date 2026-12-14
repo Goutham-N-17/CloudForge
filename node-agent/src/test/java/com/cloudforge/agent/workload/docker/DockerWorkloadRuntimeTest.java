@@ -1,8 +1,5 @@
 package com.cloudforge.agent.workload.docker;
 
-import com.cloudforge.agent.workload.ImageReference;
-import com.cloudforge.agent.workload.PortMapping;
-import com.cloudforge.agent.workload.ResourceLimits;
 import com.cloudforge.agent.workload.WorkloadFailureReason;
 import com.cloudforge.agent.workload.WorkloadIdentity;
 import com.cloudforge.agent.workload.WorkloadObservation;
@@ -10,6 +7,9 @@ import com.cloudforge.agent.workload.WorkloadOutcome;
 import com.cloudforge.agent.workload.WorkloadSpec;
 import com.cloudforge.agent.workload.WorkloadUncertaintyReason;
 import com.cloudforge.common.enums.WorkloadState;
+import com.cloudforge.common.workload.ImageReference;
+import com.cloudforge.common.workload.PortMapping;
+import com.cloudforge.common.workload.ResourceLimits;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -439,7 +439,7 @@ class DockerWorkloadRuntimeTest {
         String foreign = """
                 {"id":"abc123","status":"running","exitCode":0,\
                 "startedAt":"now","labels":{"owner":"somebody"},\
-                "networkAttached":true}
+                "limits":{},"networkAttached":true}
                 """;
 
         for (int call = 0; call < 4; call++) {
@@ -479,6 +479,27 @@ class DockerWorkloadRuntimeTest {
         assertEquals(
                 failed(WorkloadFailureReason.WORKLOAD_CONFLICT),
                 runtime.start(changed, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldNotAcceptLimitsChangedOutsideCloudForge()
+            throws Exception {
+
+        String changed = container("running", FIRST_START)
+                .output()
+                .replace(
+                        "\"memoryBytes\":67108864",
+                        "\"memoryBytes\":134217728"
+                );
+
+        docker.on(INSPECT, output(changed));
+
+        assertEquals(
+                failed(WorkloadFailureReason.WORKLOAD_CONFLICT),
+                runtime.start(SPEC, TIMEOUT)
         );
 
         docker.assertFinished();
@@ -834,6 +855,10 @@ class DockerWorkloadRuntimeTest {
                 "com.cloudforge.workload-id":"%s",\
                 "com.cloudforge.generation":"1",\
                 "com.cloudforge.spec-fingerprint":"%s"},\
+                "limits":{"nanoCpus":250000000,\
+                "memoryBytes":67108864,\
+                "memorySwapBytes":67108864,\
+                "processes":256},\
                 "networkAttached":%s,\
                 "requestedPorts":%s,\
                 "publishedPorts":%s}

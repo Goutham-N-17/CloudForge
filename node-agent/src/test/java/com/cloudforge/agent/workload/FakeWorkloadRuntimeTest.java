@@ -1,6 +1,9 @@
 package com.cloudforge.agent.workload;
 
 import com.cloudforge.common.enums.WorkloadState;
+import com.cloudforge.common.workload.ImageReference;
+import com.cloudforge.common.workload.PortMapping;
+import com.cloudforge.common.workload.ResourceLimits;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;

@@ -1,4 +1,4 @@
-package com.cloudforge.agent.workload;
+package com.cloudforge.common.workload;
 
 /**
  * Publishes one TCP container port on the node.

@@ -1,4 +1,4 @@
-package com.cloudforge.agent.workload;
+package com.cloudforge.common.workload;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

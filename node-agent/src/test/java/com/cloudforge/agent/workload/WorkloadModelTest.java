@@ -1,6 +1,9 @@
 package com.cloudforge.agent.workload;
 
 import com.cloudforge.common.enums.WorkloadState;
+import com.cloudforge.common.workload.ImageReference;
+import com.cloudforge.common.workload.PortMapping;
+import com.cloudforge.common.workload.ResourceLimits;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -35,7 +38,7 @@ class WorkloadModelTest {
             new ResourceLimits(250, 64);
 
     // ========================================================
-    // A. Identity, limits and ports
+    // A. Identity
     // ========================================================
 
     @ParameterizedTest
@@ -69,39 +72,6 @@ class WorkloadModelTest {
                         1
                 )
         );
-    }
-
-    @ParameterizedTest
-    @CsvSource({"0, 64", "-1, 64", "250, 0", "250, -1"})
-    void shouldRejectNonPositiveLimits(int cpu, long memory) {
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new ResourceLimits(cpu, memory)
-        );
-    }
-
-    @ParameterizedTest
-    @CsvSource({
-            "0, 80",
-            "-1, 80",
-            "65536, 80",
-            "8080, 0",
-            "8080, -1",
-            "8080, 65536"
-    })
-    void shouldRejectPortsOutOfRange(int host, int container) {
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> new PortMapping(host, container)
-        );
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {1, 65_535})
-    void shouldAcceptPortBoundaries(int port) {
-        PortMapping mapping = new PortMapping(port, port);
-        assertEquals(port, mapping.hostPort());
-        assertEquals(port, mapping.containerPort());
     }
 
     // ========================================================

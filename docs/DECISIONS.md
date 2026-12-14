@@ -3626,3 +3626,52 @@ invalid state.
 **Consequence:** Node capacity is a sum over several rows and
 still requires the node row lock. History tables grow without
 a retention rule, which must be added before long-term use.
+
+
+## ADR-167 - Resource Units and Capacity Model
+
+**Status:** Accepted, reservation in D3.06
+
+**Date:** 2026-12-14
+
+**Context:** The Control Plane promises resources and Docker
+enforces them. Both must use the same numbers.
+
+**Decision:** Use CPU millicores and memory MiB everywhere, as
+node registration already does. Keep the validated image,
+limit and port types in the common module, so both
+applications apply one set of rules.
+
+| Value | Minimum | Maximum |
+|---|---:|---:|
+| CPU | 10 millicores | 1,024,000 millicores |
+| Memory | 6 MiB | 16,777,216 MiB |
+
+The minimums are the smallest values Docker accepts. The
+maximums only reject implausible input. There are no default
+limits, so every request states its resources.
+
+Convert exactly, without floating point: one millicore is
+1,000,000 Docker nano CPUs and one MiB is 1,048,576 bytes.
+
+Compare the limits reported by Docker with the specification
+before a container is accepted or started. A container with
+different limits is a WORKLOAD_CONFLICT.
+
+Capacity is calculated as follows:
+
+    allocatable = registered capacity - host headroom
+    available   = allocatable - active reservations
+
+Reported utilization is never used for placement, because an
+idle container may use its full limit later. A stopped
+workload holds no reservation. A workload with an unknown
+state keeps its reservation.
+
+**Rationale:** A limit changed with docker update leaves the
+fingerprint label unchanged, so the label alone cannot prove
+that the requested limits apply.
+
+**Consequence:** A restart command carries no specification
+and does not compare limits. Two Agents on one host register
+its capacity twice, so this setup is suitable for tests only.

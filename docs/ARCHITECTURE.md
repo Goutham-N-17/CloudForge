@@ -252,13 +252,15 @@ A start request performs these steps within one time budget:
 
 An existing container is used only if its node, workload and
 generation labels match. Starting it also requires a matching
-specification fingerprint.
+specification fingerprint and the requested limits, as
+reported by Docker.
 
 The adapter keeps no workload state in memory. A repeated
 start, a replacement attempt or a restarted Agent therefore
 finds and continues with the same container.
 
-See ADR-160 to ADR-164 for the underlying decisions.
+See ADR-160 to ADR-164 and ADR-167 for the underlying
+decisions.
 
 ## State Ownership and Consistency
 

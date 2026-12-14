@@ -1,8 +1,12 @@
 package com.cloudforge.controlplane.deployment.entity;
 
+import com.cloudforge.common.workload.ImageReference;
+import com.cloudforge.common.workload.PortMapping;
+import com.cloudforge.common.workload.ResourceLimits;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Instant;
 
@@ -22,7 +26,7 @@ class ReleaseTest {
     @Test
     void shouldKeepContainerSpecification() {
 
-        Release release = release(3, 250, 64, 18080, 80);
+        Release release = release(3, new PortMapping(18080, 80));
 
         assertNotNull(release.getId());
         assertEquals(3, release.getReleaseNumber());
@@ -36,55 +40,31 @@ class ReleaseTest {
     @Test
     void shouldAllowReleaseWithoutPublishedPort() {
 
-        Release release = release(1, 250, 64, null, null);
+        Release release = release(1, null);
 
         assertNull(release.getHostPort());
         assertNull(release.getContainerPort());
     }
 
     @ParameterizedTest
-    @CsvSource({
-            "0,  250, 64, 18080, 80",
-            "-1, 250, 64, 18080, 80",
-            "1,  0,   64, 18080, 80",
-            "1,  250, 0,  18080, 80",
-            "1,  250, 64, ,      80",
-            "1,  250, 64, 18080, "
-    })
-    void shouldRejectInvalidSpecification(
-            int releaseNumber,
-            int cpuMillicores,
-            long memoryMib,
-            Integer hostPort,
-            Integer containerPort
-    ) {
+    @ValueSource(ints = {0, -1})
+    void shouldRejectNonPositiveReleaseNumber(int number) {
         assertThrows(
                 IllegalArgumentException.class,
-                () -> release(
-                        releaseNumber,
-                        cpuMillicores,
-                        memoryMib,
-                        hostPort,
-                        containerPort
-                )
+                () -> release(number, null)
         );
     }
 
     private static Release release(
             int releaseNumber,
-            int cpuMillicores,
-            long memoryMib,
-            Integer hostPort,
-            Integer containerPort
+            PortMapping port
     ) {
         return new Release(
                 APPLICATION,
                 releaseNumber,
-                "nginx:alpine",
-                cpuMillicores,
-                memoryMib,
-                hostPort,
-                containerPort,
+                new ImageReference("nginx:alpine"),
+                new ResourceLimits(250, 64),
+                port,
                 NOW
         );
     }
