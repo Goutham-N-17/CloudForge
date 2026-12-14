@@ -145,12 +145,18 @@ using six application tables:
 | node_credentials | Revocable node authentication credentials |
 | commands | Durable logical command state |
 | command_attempts | Execution attempts, leases and outcomes |
+| projects, applications | Named deployable applications |
+| releases | Immutable container specifications |
+| deployments | Accepted deployment requests |
+| workloads | Placement, desired and observed state |
+| resource_reservations | Reserved node capacity and ports |
+| workload_events | History of observed state changes |
 
 The schema is managed through immutable Flyway
-migrations V1, V2 and V3.
+migrations V1 to V4.
 
-Both development and isolated test databases have
-been verified at schema version V3.
+The isolated test database has been verified at schema
+version V4. No service uses the workload tables yet.
 
 ### Background Schedulers
 
@@ -267,6 +273,9 @@ See ADR-160 to ADR-164 for the underlying decisions.
 | Local heartbeat sequence | Node Agent filesystem |
 | Accepted heartbeat sequence | Control Plane and PostgreSQL |
 | Runtime resource observations | Node Agent |
+| Desired workload state and placement | Control Plane and PostgreSQL |
+| Resource reservations | Control Plane and PostgreSQL |
+| Actual container state | Docker on the node |
 
 The Control Plane validates incoming requests against
 its authoritative state before accepting lifecycle changes.

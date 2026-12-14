@@ -4,7 +4,7 @@ import com.cloudforge.agent.json.AgentJson;
 
 import com.cloudforge.agent.workload.WorkloadIdentity;
 import com.cloudforge.agent.workload.WorkloadObservation;
-import com.cloudforge.agent.workload.WorkloadState;
+import com.cloudforge.common.enums.WorkloadState;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;

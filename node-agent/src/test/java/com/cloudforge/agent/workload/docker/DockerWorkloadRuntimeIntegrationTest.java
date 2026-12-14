@@ -10,8 +10,8 @@ import com.cloudforge.agent.workload.WorkloadOutcome;
 import com.cloudforge.agent.workload.WorkloadRuntime;
 import com.cloudforge.agent.workload.WorkloadRuntimeContract;
 import com.cloudforge.agent.workload.WorkloadSpec;
-import com.cloudforge.agent.workload.WorkloadState;
 import com.cloudforge.agent.workload.WorkloadUncertaintyReason;
+import com.cloudforge.common.enums.WorkloadState;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;

@@ -3486,8 +3486,8 @@ synchronization have been verified.
 | D3.00 Baseline inspection and architecture review | Complete |
 | D3.01 Workload runtime abstraction | Complete |
 | D3.02 Docker runtime adapter | Complete |
-| D3.03 Stable workload identity and idempotency | Implemented |
-| D3.04 Application and workload database models | Pending |
+| D3.03 Stable workload identity and idempotency | Complete |
+| D3.04 Application and workload database models | Implemented |
 | D3.05 Resource specification and enforcement | Pending |
 | D3.06 Transactional capacity reservations | Pending |
 | D3.07 Capacity-aware node scheduler | Pending |
@@ -3641,3 +3641,37 @@ container is visible or the name is free again.
 | Separate real Docker run, Docker 29.10.0 | 22/22 |
 | Separate real Docker run, Docker 29.4.1 | 22/22 |
 | Maven clean verify duration | 2 min 34 s |
+
+
+D3.03 was merged through pull request #24.
+
+## D3.04 - Application and Workload Database Models
+
+Added migration V4 with seven tables, two columns on existing
+tables and the matching JPA entities and repositories.
+
+WorkloadState moved from the node-agent module to the common
+module, because both applications now use it.
+
+| Verified rule | Result |
+|---|---|
+| V4 on an empty database | Four migrations applied |
+| V4 on an existing V3 database | Node and command preserved |
+| Invalid rows | Rejected by the expected constraint |
+| Rolled-back transaction | No rows left |
+
+No service uses the new tables yet. The development database
+was not changed by this task.
+
+| Verification | Result |
+|---|---:|
+| New tests | 63 |
+| Maven clean verify tests | 9301 |
+| Passed during clean verify | 9259 |
+| Skipped by design during clean verify | 42 |
+| Failures and errors | 0 |
+| Test suites | 240 |
+| Separate distributed E2E run | 20/20 |
+| Separate real Docker run, Docker 29.10.0 | 22/22 |
+| Separate real Docker run, Docker 29.4.1 | 22/22 |
+| Maven clean verify duration | 2 min 33 s |

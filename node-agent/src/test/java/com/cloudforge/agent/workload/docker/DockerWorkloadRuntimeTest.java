@@ -8,8 +8,8 @@ import com.cloudforge.agent.workload.WorkloadIdentity;
 import com.cloudforge.agent.workload.WorkloadObservation;
 import com.cloudforge.agent.workload.WorkloadOutcome;
 import com.cloudforge.agent.workload.WorkloadSpec;
-import com.cloudforge.agent.workload.WorkloadState;
 import com.cloudforge.agent.workload.WorkloadUncertaintyReason;
+import com.cloudforge.common.enums.WorkloadState;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

@@ -1,5 +1,7 @@
 package com.cloudforge.agent.workload;
 
+import com.cloudforge.common.enums.WorkloadState;
+
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
