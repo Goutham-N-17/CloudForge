@@ -1,6 +1,9 @@
 package com.cloudforge.controlplane.workload.repository;
 
 import com.cloudforge.common.enums.WorkloadState;
+import com.cloudforge.common.workload.ImageReference;
+import com.cloudforge.common.workload.PortMapping;
+import com.cloudforge.common.workload.ResourceLimits;
 import com.cloudforge.controlplane.deployment.entity.Application;
 import com.cloudforge.controlplane.deployment.entity.Deployment;
 import com.cloudforge.controlplane.deployment.entity.Project;
@@ -53,6 +56,9 @@ class WorkloadPersistenceTest {
 
     private static final Instant NOW =
             Instant.parse("2026-12-14T10:00:00.123456Z");
+
+    private static final ResourceLimits LIMITS =
+            new ResourceLimits(250, 64);
 
     private static final String FINGERPRINT = "a".repeat(64);
 
@@ -115,11 +121,9 @@ class WorkloadPersistenceTest {
         release = new Release(
                 application,
                 1,
-                "nginx:alpine",
-                250,
-                64,
-                18080,
-                80,
+                new ImageReference("nginx:alpine"),
+                LIMITS,
+                new PortMapping(18080, 80),
                 NOW
         );
         deployment = new Deployment(
@@ -132,8 +136,7 @@ class WorkloadPersistenceTest {
         reservation = new ResourceReservation(
                 workload.getId(),
                 nodeId,
-                250,
-                64,
+                LIMITS,
                 18080,
                 NOW
         );
@@ -223,10 +226,8 @@ class WorkloadPersistenceTest {
         entityManager.persist(new Release(
                 loadedApplication,
                 2,
-                "nginx:1.27",
-                500,
-                128,
-                null,
+                new ImageReference("nginx:1.27"),
+                LIMITS,
                 null,
                 NOW
         ));
@@ -327,8 +328,7 @@ class WorkloadPersistenceTest {
         ResourceReservation next = new ResourceReservation(
                 workload.getId(),
                 nodeId,
-                250,
-                64,
+                LIMITS,
                 18080,
                 NOW.plusSeconds(120)
         );
@@ -369,8 +369,7 @@ class WorkloadPersistenceTest {
         entityManager.persist(new ResourceReservation(
                 otherWorkload.getId(),
                 otherNodeId,
-                250,
-                64,
+                LIMITS,
                 18080,
                 NOW
         ));
@@ -610,8 +609,7 @@ class WorkloadPersistenceTest {
                 new ResourceReservation(
                         otherWorkload.getId(),
                         nodeId,
-                        1,
-                        1,
+                        LIMITS,
                         18080,
                         NOW
                 )

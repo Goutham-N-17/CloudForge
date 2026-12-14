@@ -1,10 +1,10 @@
 package com.cloudforge.agent.workload.docker;
 
-import com.cloudforge.agent.workload.ImageReference;
-import com.cloudforge.agent.workload.PortMapping;
-import com.cloudforge.agent.workload.ResourceLimits;
 import com.cloudforge.agent.workload.WorkloadIdentity;
 import com.cloudforge.agent.workload.WorkloadSpec;
+import com.cloudforge.common.workload.ImageReference;
+import com.cloudforge.common.workload.PortMapping;
+import com.cloudforge.common.workload.ResourceLimits;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -99,7 +99,7 @@ class DockerContainerDefinitionTest {
 
     @ParameterizedTest
     @CsvSource({
-            "1, 0.001",
+            "10, 0.010",
             "250, 0.250",
             "1000, 1.000",
             "1500, 1.500",
@@ -213,7 +213,36 @@ class DockerContainerDefinitionTest {
     }
 
     // ========================================================
-    // D. Helpers
+    // D. Applied limits
+    // ========================================================
+
+    @ParameterizedTest
+    @CsvSource({
+            "10, 6, 10000000, 6291456",
+            "250, 64, 250000000, 67108864",
+            "1024000, 16777216, 1024000000000, 17592186044416"
+    })
+    void shouldConvertLimitsToDockerUnits(
+            int millicores,
+            long memoryMib,
+            long nanoCpus,
+            long memoryBytes
+    ) {
+        assertEquals(
+                new DockerContainer.Limits(
+                        nanoCpus,
+                        memoryBytes,
+                        memoryBytes,
+                        256L
+                ),
+                DockerContainerDefinition.appliedLimits(
+                        new ResourceLimits(millicores, memoryMib)
+                )
+        );
+    }
+
+    // ========================================================
+    // E. Helpers
     // ========================================================
 
     private static WorkloadSpec spec(

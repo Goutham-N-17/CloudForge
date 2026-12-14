@@ -1,8 +1,9 @@
 package com.cloudforge.agent.workload.docker;
 
-import com.cloudforge.agent.workload.PortMapping;
 import com.cloudforge.agent.workload.WorkloadIdentity;
 import com.cloudforge.agent.workload.WorkloadSpec;
+import com.cloudforge.common.workload.PortMapping;
+import com.cloudforge.common.workload.ResourceLimits;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -42,6 +43,10 @@ final class DockerContainerDefinition {
     private static final String PUBLISH_ADDRESS = "127.0.0.1";
 
     private static final int PROCESS_LIMIT = 256;
+
+    private static final long NANO_CPUS_PER_MILLICORE = 1_000_000;
+
+    private static final long BYTES_PER_MIB = 1_048_576;
 
     private DockerContainerDefinition() {
     }
@@ -201,5 +206,40 @@ final class DockerContainerDefinition {
      */
     private static String cpus(int millicores) {
         return BigDecimal.valueOf(millicores, 3).toPlainString();
+    }
+
+    // ========================================================
+    // C. Comparison with an existing container
+    // ========================================================
+
+    /**
+     * Returns whether a container has the configuration of this
+     * specification, including the limits Docker applies.
+     *
+     * Limits can be changed outside CloudForge while the
+     * fingerprint label stays the same.
+     */
+    static boolean matches(
+            WorkloadSpec spec,
+            DockerContainer container
+    ) {
+        return fingerprint(spec).equals(
+                container.labels().get(FINGERPRINT_LABEL)
+        ) && appliedLimits(spec.limits()).equals(
+                container.limits()
+        );
+    }
+
+    static DockerContainer.Limits appliedLimits(
+            ResourceLimits limits
+    ) {
+        long memoryBytes = limits.memoryMib() * BYTES_PER_MIB;
+
+        return new DockerContainer.Limits(
+                limits.cpuMillicores() * NANO_CPUS_PER_MILLICORE,
+                memoryBytes,
+                memoryBytes,
+                (long) PROCESS_LIMIT
+        );
     }
 }

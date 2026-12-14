@@ -1,10 +1,9 @@
 package com.cloudforge.controlplane.workload.entity;
 
+import com.cloudforge.common.workload.ResourceLimits;
 import com.cloudforge.controlplane.workload.domain.ReservationStatus;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -23,7 +22,7 @@ class ResourceReservationTest {
     @Test
     void shouldStartActive() {
 
-        ResourceReservation reservation = reservation(250, 64);
+        ResourceReservation reservation = reservation();
 
         assertEquals(
                 ReservationStatus.ACTIVE,
@@ -36,7 +35,7 @@ class ResourceReservationTest {
     @Test
     void shouldReleaseExactlyOnce() {
 
-        ResourceReservation reservation = reservation(250, 64);
+        ResourceReservation reservation = reservation();
 
         assertTrue(reservation.release(NOW.plusSeconds(60)));
         assertFalse(reservation.release(NOW.plusSeconds(90)));
@@ -54,7 +53,7 @@ class ResourceReservationTest {
     @Test
     void shouldRejectReleaseBeforeReservation() {
 
-        ResourceReservation reservation = reservation(250, 64);
+        ResourceReservation reservation = reservation();
 
         assertThrows(
                 IllegalArgumentException.class,
@@ -67,27 +66,11 @@ class ResourceReservationTest {
         );
     }
 
-    @ParameterizedTest
-    @CsvSource({"0, 64", "-1, 64", "250, 0", "250, -1"})
-    void shouldRejectNonPositiveResources(
-            int cpuMillicores,
-            long memoryMib
-    ) {
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> reservation(cpuMillicores, memoryMib)
-        );
-    }
-
-    private static ResourceReservation reservation(
-            int cpuMillicores,
-            long memoryMib
-    ) {
+    private static ResourceReservation reservation() {
         return new ResourceReservation(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
-                cpuMillicores,
-                memoryMib,
+                new ResourceLimits(250, 64),
                 18080,
                 NOW
         );

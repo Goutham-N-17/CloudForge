@@ -1,6 +1,7 @@
 package com.cloudforge.agent.workload;
 
 import com.cloudforge.common.enums.WorkloadState;
+import com.cloudforge.common.workload.ResourceLimits;
 
 import org.junit.jupiter.api.Test;
 

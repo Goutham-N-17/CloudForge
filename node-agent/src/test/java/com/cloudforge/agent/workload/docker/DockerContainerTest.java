@@ -29,6 +29,14 @@ class DockerContainerTest {
     private static final Map<String, String> HTTP_BINDING =
             Map.of("HostIp", "127.0.0.1", "HostPort", "18080");
 
+    private static final DockerContainer.Limits LIMITS =
+            new DockerContainer.Limits(
+                    250_000_000L,
+                    67_108_864L,
+                    67_108_864L,
+                    256L
+            );
+
     private static final WorkloadIdentity IDENTITY =
             new WorkloadIdentity(
                     UUID.randomUUID(),
@@ -49,6 +57,7 @@ class DockerContainerTest {
                         0,
                         STARTED_AT,
                         Map.of("key", "value"),
+                        LIMITS,
                         true,
                         Map.of("80/tcp", List.of(HTTP_BINDING)),
                         Map.of("80/tcp", List.of(HTTP_BINDING))
@@ -58,6 +67,10 @@ class DockerContainerTest {
                         "exitCode":0,\
                         "startedAt":"2026-07-17T10:00:00.123456789Z",\
                         "labels":{"key":"value"},\
+                        "limits":{"nanoCpus":250000000,\
+                        "memoryBytes":67108864,\
+                        "memorySwapBytes":67108864,\
+                        "processes":256},\
                         "networkAttached":true,\
                         "requestedPorts":{"80/tcp":[\
                         {"HostIp":"127.0.0.1","HostPort":"18080"}]},\
@@ -76,6 +89,7 @@ class DockerContainerTest {
                         0,
                         "now",
                         Map.of(),
+                        LIMITS,
                         true,
                         Map.of(),
                         Map.of()
@@ -83,7 +97,12 @@ class DockerContainerTest {
                 DockerContainer.parse("""
                         {"id":"abc123","status":"running",\
                         "exitCode":0,"startedAt":"now",\
-                        "labels":null,"networkAttached":true,\
+                        "labels":null,\
+                        "limits":{"nanoCpus":250000000,\
+                        "memoryBytes":67108864,\
+                        "memorySwapBytes":67108864,\
+                        "processes":256},\
+                        "networkAttached":true,\
                         "requestedPorts":null,\
                         "publishedPorts":null}
                         """)
@@ -99,18 +118,22 @@ class DockerContainerTest {
             "{\"id\":\"abc123\"",
             "{\"id\":\"abc123\"}",
             "{\"id\":\"\",\"status\":\"running\",\"exitCode\":0,"
-                    + "\"startedAt\":\"now\",\"labels\":{},"
+                    + "\"startedAt\":\"now\",\"labels\":{},\"limits\":{},"
                     + "\"networkAttached\":true}",
             "{\"id\":\"a\",\"status\":\"running\",\"exitCode\":\"0\","
-                    + "\"startedAt\":\"now\",\"labels\":{},"
+                    + "\"startedAt\":\"now\",\"labels\":{},\"limits\":{},"
                     + "\"networkAttached\":true}",
             "{\"id\":\"a\",\"status\":\"running\","
+                    + "\"startedAt\":\"now\",\"labels\":{},\"limits\":{},"
+                    + "\"networkAttached\":true}",
+            "{\"id\":\"a\",\"status\":\"running\",\"exitCode\":0,"
+                    + "\"startedAt\":\"now\",\"labels\":{},"
+                    + "\"limits\":{}}",
+            "{\"id\":\"a\",\"status\":\"running\",\"exitCode\":0,"
                     + "\"startedAt\":\"now\",\"labels\":{},"
                     + "\"networkAttached\":true}",
             "{\"id\":\"a\",\"status\":\"running\",\"exitCode\":0,"
-                    + "\"startedAt\":\"now\",\"labels\":{}}",
-            "{\"id\":\"a\",\"status\":\"running\",\"exitCode\":0,"
-                    + "\"startedAt\":\"now\",\"labels\":{},"
+                    + "\"startedAt\":\"now\",\"labels\":{},\"limits\":{},"
                     + "\"networkAttached\":true} extra"
     })
     void shouldRejectIncompleteOrUnexpectedOutput(String output) {
@@ -190,6 +213,7 @@ class DockerContainerTest {
                 137,
                 STARTED_AT,
                 Map.of(),
+                LIMITS,
                 true,
                 Map.of(),
                 Map.of()
@@ -206,6 +230,7 @@ class DockerContainerTest {
                 0,
                 STARTED_AT,
                 Map.of(),
+                LIMITS,
                 true,
                 requested,
                 published

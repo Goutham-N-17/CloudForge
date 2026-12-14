@@ -21,6 +21,7 @@ import java.util.Optional;
  * @param exitCode last process exit code
  * @param startedAt last start time, used only for comparison
  * @param labels container labels
+ * @param limits resource limits Docker applies
  * @param networkAttached whether the container has a network
  * @param requestedPorts port bindings requested at creation
  * @param publishedPorts port bindings currently in effect
@@ -31,10 +32,22 @@ record DockerContainer(
         Integer exitCode,
         String startedAt,
         Map<String, String> labels,
+        Limits limits,
         Boolean networkAttached,
         Map<String, List<Map<String, String>>> requestedPorts,
         Map<String, List<Map<String, String>>> publishedPorts
 ) {
+
+    /**
+     * Resource limits in the units of the Docker Engine.
+     */
+    record Limits(
+            Long nanoCpus,
+            Long memoryBytes,
+            Long memorySwapBytes,
+            Long processes
+    ) {
+    }
 
     /**
      * Docker template selecting exactly the fields above.
@@ -45,6 +58,14 @@ record DockerContainer(
                     + ",\"exitCode\":{{json .State.ExitCode}}"
                     + ",\"startedAt\":{{json .State.StartedAt}}"
                     + ",\"labels\":{{json .Config.Labels}}"
+                    + ",\"limits\":{"
+                    + "\"nanoCpus\":{{json .HostConfig.NanoCpus}}"
+                    + ",\"memoryBytes\":"
+                    + "{{json .HostConfig.Memory}}"
+                    + ",\"memorySwapBytes\":"
+                    + "{{json .HostConfig.MemorySwap}}"
+                    + ",\"processes\":"
+                    + "{{json .HostConfig.PidsLimit}}}"
                     + ",\"networkAttached\":"
                     + "{{if .NetworkSettings.Networks}}true"
                     + "{{else}}false{{end}}"
@@ -62,6 +83,7 @@ record DockerContainer(
                 || status == null
                 || exitCode == null
                 || startedAt == null
+                || limits == null
                 || networkAttached == null) {
             throw new IllegalArgumentException(
                     "Container details are incomplete"

@@ -3487,8 +3487,8 @@ synchronization have been verified.
 | D3.01 Workload runtime abstraction | Complete |
 | D3.02 Docker runtime adapter | Complete |
 | D3.03 Stable workload identity and idempotency | Complete |
-| D3.04 Application and workload database models | Implemented |
-| D3.05 Resource specification and enforcement | Pending |
+| D3.04 Application and workload database models | Complete |
+| D3.05 Resource specification and enforcement | Implemented |
 | D3.06 Transactional capacity reservations | Pending |
 | D3.07 Capacity-aware node scheduler | Pending |
 | D3.08 Deployment API and command integration | Pending |
@@ -3675,3 +3675,36 @@ was not changed by this task.
 | Separate real Docker run, Docker 29.10.0 | 22/22 |
 | Separate real Docker run, Docker 29.4.1 | 22/22 |
 | Maven clean verify duration | 2 min 33 s |
+
+
+D3.04 was merged through pull request #25.
+
+## D3.05 - Resource Specification and Enforcement
+
+Moved the validated image, limit and port types to the common
+module. Releases and reservations in the Control Plane now use
+the same rules as the Agent.
+
+The Docker adapter compares the applied CPU, memory, swap and
+process limits with the specification before it accepts or
+starts a container.
+
+| Real Docker scenario | Observed result |
+|---|---|
+| Limits inside a running container | Match the request |
+| Smallest accepted limits | Applied exactly |
+| More CPUs than the node has | Rejected, no container created |
+| Memory changed with docker update | Reported as a conflict |
+
+| Verification | Result |
+|---|---:|
+| New real Docker tests | 3 |
+| Maven clean verify tests | 9310 |
+| Passed during clean verify | 9265 |
+| Skipped by design during clean verify | 45 |
+| Failures and errors | 0 |
+| Test suites | 242 |
+| Separate distributed E2E run | 20/20 |
+| Separate real Docker run, Docker 29.10.0 | 25/25 |
+| Separate real Docker run, Docker 29.4.1 | 25/25 |
+| Maven clean verify duration | 2 min 29 s |

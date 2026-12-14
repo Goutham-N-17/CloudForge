@@ -1,5 +1,9 @@
 package com.cloudforge.controlplane.deployment.entity;
 
+import com.cloudforge.common.workload.ImageReference;
+import com.cloudforge.common.workload.PortMapping;
+import com.cloudforge.common.workload.ResourceLimits;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -55,34 +59,22 @@ public class Release {
     }
 
     /**
-     * Creates a release. Ports are either both present or both
-     * null when the container publishes no port.
+     * Creates a release.
+     *
+     * @param port published port, or null when the container is
+     *             not reachable from the node
      */
     public Release(
             Application application,
             int releaseNumber,
-            String image,
-            int cpuMillicores,
-            long memoryMib,
-            Integer hostPort,
-            Integer containerPort,
+            ImageReference image,
+            ResourceLimits limits,
+            PortMapping port,
             Instant createdAt
     ) {
         if (releaseNumber <= 0) {
             throw new IllegalArgumentException(
                     "Release number must be positive"
-            );
-        }
-
-        if (cpuMillicores <= 0 || memoryMib <= 0) {
-            throw new IllegalArgumentException(
-                    "Release resources must be positive"
-            );
-        }
-
-        if ((hostPort == null) != (containerPort == null)) {
-            throw new IllegalArgumentException(
-                    "A published port requires both port numbers"
             );
         }
 
@@ -92,11 +84,12 @@ public class Release {
                 "application"
         );
         this.releaseNumber = releaseNumber;
-        this.image = Objects.requireNonNull(image, "image");
-        this.cpuMillicores = cpuMillicores;
-        this.memoryMib = memoryMib;
-        this.hostPort = hostPort;
-        this.containerPort = containerPort;
+        this.image = image.value();
+        this.cpuMillicores = limits.cpuMillicores();
+        this.memoryMib = limits.memoryMib();
+        this.hostPort = port == null ? null : port.hostPort();
+        this.containerPort =
+                port == null ? null : port.containerPort();
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
     }
 

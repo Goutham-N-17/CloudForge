@@ -1,6 +1,5 @@
 package com.cloudforge.agent.workload.docker;
 
-import com.cloudforge.agent.workload.ImageReference;
 import com.cloudforge.agent.workload.WorkloadFailureReason;
 import com.cloudforge.agent.workload.WorkloadIdentity;
 import com.cloudforge.agent.workload.WorkloadObservation;
@@ -9,6 +8,7 @@ import com.cloudforge.agent.workload.WorkloadRuntime;
 import com.cloudforge.agent.workload.WorkloadSpec;
 import com.cloudforge.agent.workload.WorkloadUncertaintyReason;
 import com.cloudforge.common.enums.WorkloadState;
+import com.cloudforge.common.workload.ImageReference;
 
 import java.time.Duration;
 import java.util.List;
@@ -211,12 +211,10 @@ public final class DockerWorkloadRuntime
             Deadline deadline
     ) throws InterruptedException {
 
-        String fingerprint = found.container().labels().get(
-                DockerContainerDefinition.FINGERPRINT_LABEL
-        );
-
-        if (!DockerContainerDefinition.fingerprint(spec)
-                .equals(fingerprint)) {
+        if (!DockerContainerDefinition.matches(
+                spec,
+                found.container()
+        )) {
             return failed(WorkloadFailureReason.WORKLOAD_CONFLICT);
         }
 

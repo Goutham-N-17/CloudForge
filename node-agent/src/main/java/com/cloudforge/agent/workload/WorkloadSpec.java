@@ -1,5 +1,9 @@
 package com.cloudforge.agent.workload;
 
+import com.cloudforge.common.workload.ImageReference;
+import com.cloudforge.common.workload.PortMapping;
+import com.cloudforge.common.workload.ResourceLimits;
+
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;

@@ -1,8 +1,5 @@
 package com.cloudforge.agent.workload.docker;
 
-import com.cloudforge.agent.workload.ImageReference;
-import com.cloudforge.agent.workload.PortMapping;
-import com.cloudforge.agent.workload.ResourceLimits;
 import com.cloudforge.agent.workload.WorkloadFailureReason;
 import com.cloudforge.agent.workload.WorkloadIdentity;
 import com.cloudforge.agent.workload.WorkloadObservation;
@@ -12,6 +9,9 @@ import com.cloudforge.agent.workload.WorkloadRuntimeContract;
 import com.cloudforge.agent.workload.WorkloadSpec;
 import com.cloudforge.agent.workload.WorkloadUncertaintyReason;
 import com.cloudforge.common.enums.WorkloadState;
+import com.cloudforge.common.workload.ImageReference;
+import com.cloudforge.common.workload.PortMapping;
+import com.cloudforge.common.workload.ResourceLimits;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -153,9 +153,86 @@ class DockerWorkloadRuntimeIntegrationTest
         );
     }
 
+    @Test
+    void shouldApplySmallestAcceptedLimits() throws Exception {
+
+        WorkloadSpec smallest = spec(
+                new ResourceLimits(
+                        ResourceLimits.MIN_CPU_MILLICORES,
+                        ResourceLimits.MIN_MEMORY_MIB
+                )
+        );
+
+        // The server may not fit into this little memory. Only
+        // the accepted configuration matters here.
+        runtime.start(smallest, TIMEOUT);
+
+        assertEquals(
+                "10000000 6291456 6291456 256",
+                docker(
+                        "container", "inspect", "--format",
+                        "{{.HostConfig.NanoCpus}}"
+                                + " {{.HostConfig.Memory}}"
+                                + " {{.HostConfig.MemorySwap}}"
+                                + " {{.HostConfig.PidsLimit}}",
+                        containerName(smallest)
+                ).strip()
+        );
+    }
+
+    @Test
+    void shouldNotAcceptLimitsChangedOutsideCloudForge()
+            throws Exception {
+
+        WorkloadSpec spec = newSpec();
+
+        WorkloadObservation running =
+                observed(runtime.start(spec, TIMEOUT));
+
+        docker(
+                "container", "update",
+                "--memory", "96m", "--memory-swap", "96m",
+                containerName(spec)
+        );
+
+        assertFailed(
+                WorkloadFailureReason.WORKLOAD_CONFLICT,
+                runtime.start(spec, TIMEOUT)
+        );
+
+        assertEquals(
+                running,
+                observed(runtime.inspect(spec.identity(), TIMEOUT))
+        );
+    }
+
     // ========================================================
     // B. Definitive failures
     // ========================================================
+
+    @Test
+    void shouldRejectMoreCpusThanTheNodeHas() throws Exception {
+
+        WorkloadSpec oversized = spec(
+                new ResourceLimits(
+                        ResourceLimits.MAX_CPU_MILLICORES,
+                        64
+                )
+        );
+
+        assertFailed(
+                WorkloadFailureReason.RUNTIME_ERROR,
+                runtime.start(oversized, TIMEOUT)
+        );
+
+        assertEquals(
+                WorkloadState.ABSENT,
+                observed(runtime.inspect(
+                        oversized.identity(),
+                        TIMEOUT
+                )).state()
+        );
+    }
 
     @Test
     void shouldRecoverAfterPortConflict() throws Exception {
@@ -515,6 +592,22 @@ class DockerWorkloadRuntimeIntegrationTest
             ImageReference image,
             int hostPort
     ) {
+        return spec(
+                image,
+                new ResourceLimits(250, 64),
+                hostPort
+        );
+    }
+
+    private static WorkloadSpec spec(ResourceLimits limits) {
+        return spec(IMAGE, limits, freePort());
+    }
+
+    private static WorkloadSpec spec(
+            ImageReference image,
+            ResourceLimits limits,
+            int hostPort
+    ) {
         return new WorkloadSpec(
                 new WorkloadIdentity(
                         TEST_NODE_ID,
@@ -522,7 +615,7 @@ class DockerWorkloadRuntimeIntegrationTest
                         1
                 ),
                 image,
-                new ResourceLimits(250, 64),
+                limits,
                 List.of(new PortMapping(hostPort, 80))
         );
     }
