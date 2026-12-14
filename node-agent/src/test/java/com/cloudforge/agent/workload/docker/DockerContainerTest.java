@@ -9,11 +9,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Parsing and interpretation of container inspection output.
@@ -22,6 +25,9 @@ class DockerContainerTest {
 
     private static final String STARTED_AT =
             "2026-07-17T10:00:00.123456789Z";
+
+    private static final Map<String, String> HTTP_BINDING =
+            Map.of("HostIp", "127.0.0.1", "HostPort", "18080");
 
     private static final WorkloadIdentity IDENTITY =
             new WorkloadIdentity(
@@ -42,26 +48,45 @@ class DockerContainerTest {
                         "running",
                         0,
                         STARTED_AT,
-                        Map.of("key", "value")
+                        Map.of("key", "value"),
+                        true,
+                        Map.of("80/tcp", List.of(HTTP_BINDING)),
+                        Map.of("80/tcp", List.of(HTTP_BINDING))
                 )),
                 DockerContainer.parse("""
                         {"id":"abc123","status":"running",\
                         "exitCode":0,\
                         "startedAt":"2026-07-17T10:00:00.123456789Z",\
-                        "labels":{"key":"value"}}
+                        "labels":{"key":"value"},\
+                        "networkAttached":true,\
+                        "requestedPorts":{"80/tcp":[\
+                        {"HostIp":"127.0.0.1","HostPort":"18080"}]},\
+                        "publishedPorts":{"80/tcp":[\
+                        {"HostIp":"127.0.0.1","HostPort":"18080"}]}}
                         """)
         );
     }
 
     @Test
-    void shouldTreatMissingLabelsAsEmpty() {
+    void shouldTreatNullCollectionsAsEmpty() {
         assertEquals(
-                Optional.of(Map.of()),
+                Optional.of(new DockerContainer(
+                        "abc123",
+                        "running",
+                        0,
+                        "now",
+                        Map.of(),
+                        true,
+                        Map.of(),
+                        Map.of()
+                )),
                 DockerContainer.parse("""
                         {"id":"abc123","status":"running",\
                         "exitCode":0,"startedAt":"now",\
-                        "labels":null}
-                        """).map(DockerContainer::labels)
+                        "labels":null,"networkAttached":true,\
+                        "requestedPorts":null,\
+                        "publishedPorts":null}
+                        """)
         );
     }
 
@@ -74,13 +99,19 @@ class DockerContainerTest {
             "{\"id\":\"abc123\"",
             "{\"id\":\"abc123\"}",
             "{\"id\":\"\",\"status\":\"running\",\"exitCode\":0,"
-                    + "\"startedAt\":\"now\",\"labels\":{}}",
+                    + "\"startedAt\":\"now\",\"labels\":{},"
+                    + "\"networkAttached\":true}",
             "{\"id\":\"a\",\"status\":\"running\",\"exitCode\":\"0\","
-                    + "\"startedAt\":\"now\",\"labels\":{}}",
+                    + "\"startedAt\":\"now\",\"labels\":{},"
+                    + "\"networkAttached\":true}",
             "{\"id\":\"a\",\"status\":\"running\","
+                    + "\"startedAt\":\"now\",\"labels\":{},"
+                    + "\"networkAttached\":true}",
+            "{\"id\":\"a\",\"status\":\"running\",\"exitCode\":0,"
                     + "\"startedAt\":\"now\",\"labels\":{}}",
             "{\"id\":\"a\",\"status\":\"running\",\"exitCode\":0,"
-                    + "\"startedAt\":\"now\",\"labels\":{}} extra"
+                    + "\"startedAt\":\"now\",\"labels\":{},"
+                    + "\"networkAttached\":true} extra"
     })
     void shouldRejectIncompleteOrUnexpectedOutput(String output) {
         assertEquals(
@@ -126,13 +157,58 @@ class DockerContainerTest {
         );
     }
 
+    // ========================================================
+    // C. Published ports
+    // ========================================================
+
+    @Test
+    void shouldRequireEveryRequestedPortToBePublished() {
+
+        Map<String, List<Map<String, String>>> http =
+                Map.of("80/tcp", List.of(HTTP_BINDING));
+
+        Map<String, List<Map<String, String>>> otherHostPort =
+                Map.of("80/tcp", List.of(Map.of(
+                        "HostIp", "127.0.0.1",
+                        "HostPort", "18081"
+                )));
+
+        assertTrue(container(Map.of(), Map.of())
+                .hasRequestedPorts());
+        assertTrue(container(http, http).hasRequestedPorts());
+
+        assertFalse(container(http, Map.of())
+                .hasRequestedPorts());
+        assertFalse(container(http, otherHostPort)
+                .hasRequestedPorts());
+    }
+
     private static DockerContainer container(String status) {
         return new DockerContainer(
                 "abc123",
                 status,
                 137,
                 STARTED_AT,
+                Map.of(),
+                true,
+                Map.of(),
                 Map.of()
+        );
+    }
+
+    private static DockerContainer container(
+            Map<String, List<Map<String, String>>> requested,
+            Map<String, List<Map<String, String>>> published
+    ) {
+        return new DockerContainer(
+                "abc123",
+                "running",
+                0,
+                STARTED_AT,
+                Map.of(),
+                true,
+                requested,
+                published
         );
     }
 }

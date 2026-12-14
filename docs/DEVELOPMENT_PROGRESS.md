@@ -3579,21 +3579,28 @@ only supported command type.
 
 | Verification | Result |
 |---|---:|
-| New unit tests | 77 |
+| New unit tests | 81 |
 | New real Docker tests | 18 |
-| Maven clean verify tests | 9227 |
-| Passed during clean verify | 9189 |
+| Maven clean verify tests | 9231 |
+| Passed during clean verify | 9193 |
 | Skipped by design during clean verify | 38 |
 | Failures and errors | 0 |
 | Test suites | 235 |
 | Separate distributed E2E run | 20/20 |
 | Separate real Docker run | 18/18 |
-| Maven clean verify duration | 2 min 59 s |
+| Maven clean verify duration | 2 min 51 s |
 
 The skipped tests are the 20 distributed E2E and 18 real
 Docker tests, which run through their own scripts.
 
-The real Docker run used nginx:alpine on Docker Engine 29.10
-in Ubuntu WSL. It confirmed an HTTP response, the CPU, memory,
-swap and process limits inside the container, and unchanged
-unrelated containers and volumes.
+The first CI run found a defect that did not occur locally.
+Docker 29.4 permanently detached a container from its network
+after a port conflict, but reported its next start as
+successful. The adapter now reconnects such a container and
+verifies that its requested ports are in effect.
+
+The real Docker run was therefore executed with nginx:alpine
+on Docker Engine 29.10.0 and 29.4.1 in Ubuntu WSL. It
+confirmed an HTTP response, the CPU, memory, swap and process
+limits inside the container, and unchanged unrelated
+containers and volumes.

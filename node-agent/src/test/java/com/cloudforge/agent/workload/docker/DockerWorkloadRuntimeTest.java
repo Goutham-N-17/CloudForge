@@ -55,6 +55,9 @@ class DockerWorkloadRuntimeTest {
     private static final String SECOND_START =
             "2026-07-17T10:05:00Z";
 
+    private static final String REQUESTED_PORTS = """
+            {"80/tcp":[{"HostIp":"127.0.0.1","HostPort":"18080"}]}""";
+
     private static final String INSPECT = "container inspect";
 
     private static final String CREATE = "container create";
@@ -64,6 +67,8 @@ class DockerWorkloadRuntimeTest {
     private static final String STOP = "container stop";
 
     private static final String RESTART = "container restart";
+
+    private static final String CONNECT = "network connect";
 
     private static final String IMAGE_INSPECT = "image inspect";
 
@@ -200,6 +205,78 @@ class DockerWorkloadRuntimeTest {
         docker.assertFinished();
     }
 
+    /**
+     * Docker 29.4 detaches the container when its first start
+     * fails, and reports every later start as successful.
+     */
+    @Test
+    void shouldReconnectNetworkLostByEarlierPortConflict()
+            throws Exception {
+
+        docker.on(INSPECT, detached("created", FIRST_START))
+                .on(CONNECT, success())
+                .on(START, success())
+                .on(INSPECT, container("running", SECOND_START));
+
+        assertEquals(
+                succeeded(WorkloadState.RUNNING),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        assertEquals(
+                List.of(
+                        "network", "connect", "bridge",
+                        "cloudforge-" + IDENTITY.workloadId()
+                ),
+                docker.calls.get(1)
+        );
+
+        docker.on(INSPECT, detached("running", FIRST_START))
+                .on(CONNECT, success())
+                .on(RESTART, success())
+                .on(INSPECT, container("running", SECOND_START));
+
+        assertEquals(
+                succeeded(WorkloadState.RUNNING),
+                runtime.restart(IDENTITY, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldNotAcceptRunningContainerWithoutItsPorts()
+            throws Exception {
+
+        // The repair fails, but Docker still starts the process.
+        docker.on(INSPECT, detached("created", FIRST_START))
+                .on(CONNECT, error("network bridge not found"))
+                .on(START, success())
+                .on(INSPECT, detached("running", SECOND_START));
+
+        assertEquals(
+                failed(WorkloadFailureReason.RUNTIME_ERROR),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.on(INSPECT, detached("running", SECOND_START));
+
+        assertEquals(
+                failed(WorkloadFailureReason.RUNTIME_ERROR),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.on(INSPECT, detached("created", FIRST_START))
+                .on(CONNECT, DockerCommandResult.timeout());
+
+        assertEquals(
+                uncertain(WorkloadUncertaintyReason.TIMED_OUT),
+                runtime.start(SPEC, TIMEOUT)
+        );
+
+        docker.assertFinished();
+    }
+
     @Test
     void shouldReportWorkloadThatDoesNotStayRunning()
             throws Exception {
@@ -300,7 +377,8 @@ class DockerWorkloadRuntimeTest {
 
         String foreign = """
                 {"id":"abc123","status":"running","exitCode":0,\
-                "startedAt":"now","labels":{"owner":"somebody"}}
+                "startedAt":"now","labels":{"owner":"somebody"},\
+                "networkAttached":true}
                 """;
 
         for (int call = 0; call < 4; call++) {
@@ -656,6 +734,30 @@ class DockerWorkloadRuntimeTest {
             String status,
             String startedAt
     ) {
+        return container(
+                status,
+                startedAt,
+                true,
+                status.equals("running")
+                        ? REQUESTED_PORTS
+                        : "{}"
+        );
+    }
+
+    /** A container that lost its network and its ports. */
+    private static DockerCommandResult detached(
+            String status,
+            String startedAt
+    ) {
+        return container(status, startedAt, false, "{}");
+    }
+
+    private static DockerCommandResult container(
+            String status,
+            String startedAt,
+            boolean networkAttached,
+            String publishedPorts
+    ) {
         return output("""
                 {"id":"abc123","status":"%s","exitCode":0,\
                 "startedAt":"%s","labels":{\
@@ -663,13 +765,19 @@ class DockerWorkloadRuntimeTest {
                 "com.cloudforge.node-id":"%s",\
                 "com.cloudforge.workload-id":"%s",\
                 "com.cloudforge.generation":"1",\
-                "com.cloudforge.spec-fingerprint":"%s"}}
+                "com.cloudforge.spec-fingerprint":"%s"},\
+                "networkAttached":%s,\
+                "requestedPorts":%s,\
+                "publishedPorts":%s}
                 """.formatted(
                 status,
                 startedAt,
                 IDENTITY.nodeId(),
                 IDENTITY.workloadId(),
-                DockerContainerDefinition.fingerprint(SPEC)
+                DockerContainerDefinition.fingerprint(SPEC),
+                networkAttached,
+                REQUESTED_PORTS,
+                publishedPorts
         ));
     }
 

@@ -3477,8 +3477,13 @@ an absent container.
 Report a failed inspection as RUNTIME_UNAVAILABLE before any
 change was requested, and as CONNECTION_LOST afterwards.
 
-Accept a start or restart only if the container is running
-and its start time changed.
+Accept a start or restart only if the container is running,
+its start time changed and every requested port is in effect.
+
+Reconnect a container that lost its network before starting
+it. Docker 29.4.1 detaches a container permanently when its
+start fails because of a port conflict. It then reports later
+starts as successful, although no port is reachable.
 
 Report paused, restarting, removing and dead containers, and
 incomplete or truncated inspection output, as
@@ -3487,7 +3492,7 @@ UNVERIFIABLE_RESPONSE.
 **Rationale:** A container that started despite a lost
 response is reported as running instead of failed.
 
-**Consequence:** Each operation needs between one and seven
+**Consequence:** Each operation needs between one and eight
 Docker commands, which share a single time budget.
 
 A container that exits after its final inspection is still

@@ -9,6 +9,7 @@ import com.cloudforge.agent.workload.WorkloadState;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -20,13 +21,19 @@ import java.util.Optional;
  * @param exitCode last process exit code
  * @param startedAt last start time, used only for comparison
  * @param labels container labels
+ * @param networkAttached whether the container has a network
+ * @param requestedPorts port bindings requested at creation
+ * @param publishedPorts port bindings currently in effect
  */
 record DockerContainer(
         String id,
         String status,
         Integer exitCode,
         String startedAt,
-        Map<String, String> labels
+        Map<String, String> labels,
+        Boolean networkAttached,
+        Map<String, List<Map<String, String>>> requestedPorts,
+        Map<String, List<Map<String, String>>> publishedPorts
 ) {
 
     /**
@@ -37,7 +44,14 @@ record DockerContainer(
                     + ",\"status\":{{json .State.Status}}"
                     + ",\"exitCode\":{{json .State.ExitCode}}"
                     + ",\"startedAt\":{{json .State.StartedAt}}"
-                    + ",\"labels\":{{json .Config.Labels}}}";
+                    + ",\"labels\":{{json .Config.Labels}}"
+                    + ",\"networkAttached\":"
+                    + "{{if .NetworkSettings.Networks}}true"
+                    + "{{else}}false{{end}}"
+                    + ",\"requestedPorts\":"
+                    + "{{json .HostConfig.PortBindings}}"
+                    + ",\"publishedPorts\":"
+                    + "{{json .NetworkSettings.Ports}}}";
 
     private static final ObjectMapper MAPPER =
             AgentJson.createMapper();
@@ -47,14 +61,37 @@ record DockerContainer(
         if (id == null || id.isBlank()
                 || status == null
                 || exitCode == null
-                || startedAt == null) {
+                || startedAt == null
+                || networkAttached == null) {
             throw new IllegalArgumentException(
                     "Container details are incomplete"
             );
         }
 
-        // Docker reports null for a container without labels.
+        // Docker may report null instead of an empty object.
         labels = labels == null ? Map.of() : Map.copyOf(labels);
+
+        requestedPorts = requestedPorts == null
+                ? Map.of()
+                : requestedPorts;
+
+        publishedPorts = publishedPorts == null
+                ? Map.of()
+                : publishedPorts;
+    }
+
+    /**
+     * Returns whether every requested port is in effect.
+     *
+     * A container can run without its network, in which case
+     * it is not reachable on any port.
+     */
+    boolean hasRequestedPorts() {
+        return requestedPorts.entrySet()
+                .stream()
+                .allMatch(requested -> requested.getValue().equals(
+                        publishedPorts.get(requested.getKey())
+                ));
     }
 
     /**

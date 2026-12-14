@@ -42,6 +42,9 @@ public final class DockerWorkloadRuntime
     private static final Duration STOP_RESERVE =
             Duration.ofSeconds(5);
 
+    /** Containers are created without another network. */
+    private static final String DEFAULT_NETWORK = "bridge";
+
     private static final int MAX_LOGGED_MESSAGE_LENGTH = 500;
 
     private final DockerCommandRunner docker;
@@ -191,7 +194,9 @@ public final class DockerWorkloadRuntime
         }
 
         if (found.isRunning()) {
-            return succeeded(found.observation());
+            return found.container().hasRequestedPorts()
+                    ? succeeded(found.observation())
+                    : failed(WorkloadFailureReason.RUNTIME_ERROR);
         }
 
         return launch(
@@ -298,8 +303,9 @@ public final class DockerWorkloadRuntime
     /**
      * Starts or restarts a container and verifies the result.
      *
-     * Success requires a running container whose start time
-     * changed, which proves that the process is a new one.
+     * Success requires a running container with its requested
+     * ports and a changed start time, which proves that the
+     * process is a new one.
      */
     private WorkloadOutcome launch(
             WorkloadIdentity identity,
@@ -307,6 +313,16 @@ public final class DockerWorkloadRuntime
             List<String> arguments,
             Deadline deadline
     ) throws InterruptedException {
+
+        if (!before.container().networkAttached()) {
+
+            DockerCommandResult repair =
+                    reconnectNetwork(identity, deadline);
+
+            if (repair.timedOut()) {
+                return timedOut();
+            }
+        }
 
         DockerCommandResult result = run(arguments, deadline);
 
@@ -333,15 +349,42 @@ public final class DockerWorkloadRuntime
                     );
                 }
 
-                yield after.container().startedAt().equals(
-                        before.container().startedAt()
-                )
-                        ? failed(
+                boolean launched = !after.container()
+                        .startedAt()
+                        .equals(before.container().startedAt());
+
+                yield launched
+                        && after.container().hasRequestedPorts()
+                        ? succeeded(after.observation())
+                        : failed(
                                 WorkloadFailureReason.RUNTIME_ERROR
-                        )
-                        : succeeded(after.observation());
+                        );
             }
         };
+    }
+
+    /**
+     * Restores the network of a container that lost it.
+     *
+     * Some Docker versions detach a container permanently when
+     * its start fails because of a port conflict. Later starts
+     * succeed, but the container is not reachable. The result
+     * of this repair is verified after the start.
+     */
+    private DockerCommandResult reconnectNetwork(
+            WorkloadIdentity identity,
+            Deadline deadline
+    ) throws InterruptedException {
+        return run(
+                List.of(
+                        "network", "connect",
+                        DEFAULT_NETWORK,
+                        DockerContainerDefinition.containerName(
+                                identity
+                        )
+                ),
+                deadline
+        );
     }
 
     private static boolean isPortUnavailable(
