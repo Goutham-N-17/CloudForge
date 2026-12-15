@@ -395,4 +395,60 @@ class CommandTest {
                 )
         );
     }
+
+    // H. Workload commands
+
+    @Test
+    void shouldCreateCommandForWorkload() {
+
+        UUID workloadId = UUID.randomUUID();
+
+        Command command = workloadCommand(
+                workloadId,
+                CommandType.WORKLOAD_STOP
+        );
+
+        assertEquals(NODE_ID, command.getNodeId());
+        assertEquals(workloadId, command.getWorkloadId());
+        assertEquals(CommandStatus.PENDING, command.getStatus());
+        assertEquals(NOW, command.getAvailableAt());
+        assertEquals(
+                NOW.plusSeconds(1200),
+                command.getExpiresAt()
+        );
+        assertNull(validCommand().getWorkloadId());
+    }
+
+    @Test
+    void shouldNameWorkloadOnlyInWorkloadCommands() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> workloadCommand(
+                        null,
+                        CommandType.WORKLOAD_START
+                )
+        );
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> workloadCommand(
+                        UUID.randomUUID(),
+                        CommandType.NO_OP
+                )
+        );
+    }
+
+    private static Command workloadCommand(
+            UUID workloadId,
+            CommandType type
+    ) {
+        return Command.createForWorkload(
+                NODE_ID,
+                workloadId,
+                type,
+                JsonNodeFactory.instance.objectNode(),
+                IDEMPOTENCY_KEY,
+                NOW
+        );
+    }
 }

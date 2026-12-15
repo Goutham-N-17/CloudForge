@@ -25,7 +25,7 @@ public final class ResourceName {
                 && FORMAT.matcher(name).matches();
     }
 
-    static String require(String name) {
+    public static String require(String name) {
 
         if (!isValid(name)) {
             throw new IllegalArgumentException(

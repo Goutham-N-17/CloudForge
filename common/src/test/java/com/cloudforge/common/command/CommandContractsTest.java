@@ -19,14 +19,28 @@ class CommandContractsTest {
     // Command type contract
 
     @Test
-    void shouldSupportOnlyNoOpInVersionOne() {
+    void shouldDefineSupportedCommandTypes() {
 
         assertArrayEquals(
                 new CommandType[]{
-                        CommandType.NO_OP
+                        CommandType.NO_OP,
+                        CommandType.WORKLOAD_START,
+                        CommandType.WORKLOAD_STOP,
+                        CommandType.WORKLOAD_RESTART
                 },
                 CommandType.values()
         );
+    }
+
+    @Test
+    void shouldTargetWorkloadsExceptForNoOp() {
+
+        for (CommandType type : CommandType.values()) {
+            assertEquals(
+                    type != CommandType.NO_OP,
+                    type.targetsWorkload()
+            );
+        }
     }
 
     // Command lifecycle contract

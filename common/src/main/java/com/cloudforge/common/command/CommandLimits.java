@@ -67,6 +67,12 @@ public final class CommandLimits {
 
     public static final Duration DEFAULT_COMMAND_VALIDITY = Duration.ofMinutes(5);
 
+    /**
+     * Validity of commands that act on a container. Covers
+     * several attempts that may each download an image.
+     */
+    public static final Duration WORKLOAD_COMMAND_VALIDITY = Duration.ofMinutes(20);
+
     private CommandLimits() {
     }
 

@@ -105,3 +105,7 @@ cloudforge:
       initial-delay-ms: 5000
       batch-size: 100
       max-batches-per-cycle: 10
+
+  workload:
+    headroom-cpu-millicores: ${CLOUDFORGE_WORKLOAD_HEADROOM_CPU_MILLICORES:500}
+    headroom-memory-mib: ${CLOUDFORGE_WORKLOAD_HEADROOM_MEMORY_MIB:512}

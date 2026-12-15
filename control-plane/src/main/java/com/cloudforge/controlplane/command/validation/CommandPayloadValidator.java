@@ -2,6 +2,8 @@ package com.cloudforge.controlplane.command.validation;
 
 import com.cloudforge.common.command.CommandLimits;
 import com.cloudforge.common.enums.CommandType;
+import com.cloudforge.common.workload.WorkloadStartPayload;
+import com.cloudforge.common.workload.WorkloadTargetPayload;
 
 import com.cloudforge.controlplane.command.dto.CommandCreationRequest;
 
@@ -92,6 +94,17 @@ public final class CommandPayloadValidator {
         switch (commandType) {
 
             case NO_OP -> validateNoOp(payload);
+
+            case WORKLOAD_START -> validateWorkloadPayload(
+                    payload,
+                    WorkloadStartPayload.class
+            );
+
+            case WORKLOAD_STOP, WORKLOAD_RESTART ->
+                    validateWorkloadPayload(
+                            payload,
+                            WorkloadTargetPayload.class
+                    );
         }
 
         validateSerializedSize(payload);
@@ -158,6 +171,27 @@ public final class CommandPayloadValidator {
 
             throw new IllegalArgumentException(
                     "NO_OP message contains invalid Unicode"
+            );
+        }
+    }
+
+    /**
+     * Workload payloads are valid if they can be read, because
+     * the payload types check their own values.
+     */
+    private void validateWorkloadPayload(
+            JsonNode payload,
+            Class<?> payloadType
+    ) {
+
+        try {
+
+            objectMapper.treeToValue(payload, payloadType);
+
+        } catch (JsonProcessingException exception) {
+
+            throw new IllegalArgumentException(
+                    "Workload command payload is invalid"
             );
         }
     }

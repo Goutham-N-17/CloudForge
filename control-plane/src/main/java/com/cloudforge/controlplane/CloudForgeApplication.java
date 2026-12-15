@@ -11,13 +11,15 @@ import com.cloudforge.controlplane.config.NodeProperties;
 import com.cloudforge.controlplane.config.SecurityProperties;
 import com.cloudforge.controlplane.config.HealthMonitorProperties;
 import com.cloudforge.controlplane.config.MetricRetentionProperties;
+import com.cloudforge.controlplane.config.WorkloadProperties;
 
 @SpringBootApplication
 @EnableConfigurationProperties({
         SecurityProperties.class,
         NodeProperties.class,
         HealthMonitorProperties.class,
-        MetricRetentionProperties.class
+        MetricRetentionProperties.class,
+        WorkloadProperties.class
 })
 public class CloudForgeApplication {
 
