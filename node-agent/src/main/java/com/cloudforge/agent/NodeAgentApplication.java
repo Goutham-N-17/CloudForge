@@ -249,6 +249,19 @@ public final class NodeAgentApplication {
                                 AtomicReference<AgentRuntimeSupervisor> supervisorReference = new AtomicReference<>();
 
                                 // ========================================================
+                                // Workload status reporting
+                                // ========================================================
+
+                                WorkloadStatusReporter statusReporter = new WorkloadStatusReporter(
+                                                identity,
+                                                workloadRuntime,
+                                                sequenceStore::reserveNext,
+                                                client::reportWorkloadStatus,
+                                                client::reportWorkloadInventory,
+                                                reportTrigger::await,
+                                                System.out::println);
+
+                                // ========================================================
                                 // Heartbeat worker
                                 // ========================================================
 
@@ -275,19 +288,18 @@ public final class NodeAgentApplication {
                                                                 supervisorReference.get()
                                                                                 .signalReady();
                                                         }
+
+                                                        // Registration and a recovery from
+                                                        // UNREACHABLE require an inventory.
+                                                        if (response.reconciliationRequired()) {
+
+                                                                statusReporter.requestInventory();
+                                                        }
                                                 });
 
                                 // ========================================================
                                 // Independent worker supervision
                                 // ========================================================
-
-                                WorkloadStatusReporter statusReporter = new WorkloadStatusReporter(
-                                                identity,
-                                                workloadRuntime,
-                                                sequenceStore::reserveNext,
-                                                client::reportWorkloadStatus,
-                                                reportTrigger::await,
-                                                System.out::println);
 
                                 AgentRuntimeSupervisor supervisor = new AgentRuntimeSupervisor(
 

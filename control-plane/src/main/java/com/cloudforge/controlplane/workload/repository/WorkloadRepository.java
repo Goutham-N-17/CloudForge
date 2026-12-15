@@ -21,6 +21,21 @@ public interface WorkloadRepository
     List<Workload> findAllByNodeIdOrderById(UUID nodeId);
 
     /**
+     * Locks all workloads of a node in ID order. The node row
+     * must be locked first.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT w
+            FROM Workload w
+            WHERE w.nodeId = :nodeId
+            ORDER BY w.id
+            """)
+    List<Workload> findAllByNodeIdForUpdate(
+            @Param("nodeId") UUID nodeId
+    );
+
+    /**
      * Locks a workload row. The node row must be locked first.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

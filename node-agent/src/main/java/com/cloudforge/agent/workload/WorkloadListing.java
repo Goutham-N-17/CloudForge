@@ -9,7 +9,7 @@ import java.util.Objects;
 public sealed interface WorkloadListing {
 
     /**
-     * Every workload container of the node, in two groups.
+     * Every container with the labels of the node.
      *
      * @param observations workloads whose state could be read
      * @param undetermined workloads whose container exists but
@@ -17,19 +17,35 @@ public sealed interface WorkloadListing {
      *                     passing state such as paused or being
      *                     removed, or several containers for one
      *                     workload. They are not absent.
+     * @param unidentified containers with the labels of the node
+     *                     but without a valid workload identity
      */
     record Listed(
             List<WorkloadObservation> observations,
-            List<WorkloadIdentity> undetermined
+            List<WorkloadIdentity> undetermined,
+            int unidentified
     ) implements WorkloadListing {
 
         public Listed {
             observations = List.copyOf(observations);
             undetermined = List.copyOf(undetermined);
+
+            if (unidentified < 0) {
+                throw new IllegalArgumentException(
+                        "Unidentified containers cannot be negative"
+                );
+            }
+        }
+
+        public Listed(
+                List<WorkloadObservation> observations,
+                List<WorkloadIdentity> undetermined
+        ) {
+            this(observations, undetermined, 0);
         }
 
         public Listed(List<WorkloadObservation> observations) {
-            this(observations, List.of());
+            this(observations, List.of(), 0);
         }
     }
 

@@ -72,4 +72,15 @@ public interface ResourceReservationRepository
     Set<UUID> findNodeIdsByActiveHostPort(
             @Param("hostPort") Integer hostPort
     );
+
+    @Query("""
+            SELECT r.workloadId
+            FROM ResourceReservation r
+            WHERE r.nodeId = :nodeId
+              AND r.status = com.cloudforge.controlplane.workload
+                    .domain.ReservationStatus.ACTIVE
+            """)
+    Set<UUID> findActiveWorkloadIdsByNodeId(
+            @Param("nodeId") UUID nodeId
+    );
 }

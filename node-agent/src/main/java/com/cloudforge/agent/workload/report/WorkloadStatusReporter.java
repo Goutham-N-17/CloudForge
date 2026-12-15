@@ -1,5 +1,7 @@
 package com.cloudforge.agent.workload.report;
 
+import com.cloudforge.agent.dto.AgentWorkloadInventoryRequest;
+import com.cloudforge.agent.dto.AgentWorkloadInventoryResponse;
 import com.cloudforge.agent.dto.AgentWorkloadStatusRequest;
 import com.cloudforge.agent.dto.AgentWorkloadStatusResponse;
 import com.cloudforge.agent.heartbeat.HeartbeatRetryPolicy;
@@ -21,14 +23,20 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 /**
  * Reports the container states of this node, independently of
  * heartbeats and command execution.
  *
- * One thread sends all reports, so a later reading always
- * carries a higher sequence than an earlier one. A failed
- * report is not repeated: the next one reads the runtime again.
+ * One thread sends all reports and inventories, so a later
+ * reading always carries a higher sequence than an earlier one.
+ * A failed report is not repeated: the next one reads the
+ * runtime again.
+ *
+ * An inventory replaces the regular report when it is due: at
+ * start, every five minutes, and when the Control Plane asks for
+ * reconciliation, but not more than every 30 seconds.
  */
 public final class WorkloadStatusReporter {
 
@@ -38,11 +46,25 @@ public final class WorkloadStatusReporter {
 
     static final Duration LIST_TIMEOUT = Duration.ofSeconds(30);
 
+    /** Longest time between two inventories. */
+    static final Duration INVENTORY_INTERVAL = Duration.ofMinutes(5);
+
+    /** Shortest time between two requested inventories. */
+    static final Duration INVENTORY_SPACING = Duration.ofSeconds(30);
+
     @FunctionalInterface
     public interface StatusClient {
         AgentWorkloadStatusResponse send(
                 AgentIdentity identity,
                 AgentWorkloadStatusRequest request
+        ) throws WorkloadReportException, InterruptedException;
+    }
+
+    @FunctionalInterface
+    public interface InventoryClient {
+        AgentWorkloadInventoryResponse send(
+                AgentIdentity identity,
+                AgentWorkloadInventoryRequest request
         ) throws WorkloadReportException, InterruptedException;
     }
 
@@ -64,6 +86,8 @@ public final class WorkloadStatusReporter {
 
     private final StatusClient client;
 
+    private final InventoryClient inventoryClient;
+
     private final Waiter waiter;
 
     private final Consumer<String> logger;
@@ -71,23 +95,66 @@ public final class WorkloadStatusReporter {
     private final HeartbeatRetryPolicy retryPolicy =
             new HeartbeatRetryPolicy();
 
+    private final LongSupplier nanoTime;
+
     /** Workloads that the last complete report saw on the node. */
     private final Map<UUID, WorkloadIdentity> present = new HashMap<>();
+
+    /** Set by the heartbeat thread, read by the reporting thread. */
+    private volatile boolean inventoryRequested = true;
+
+    private boolean inventoryDone;
+
+    private long lastInventory;
 
     public WorkloadStatusReporter(
             AgentIdentity identity,
             WorkloadRuntime runtime,
             SequenceAllocator sequenceAllocator,
             StatusClient client,
+            InventoryClient inventoryClient,
             Waiter waiter,
             Consumer<String> logger
+    ) {
+        this(
+                identity,
+                runtime,
+                sequenceAllocator,
+                client,
+                inventoryClient,
+                waiter,
+                logger,
+                System::nanoTime
+        );
+    }
+
+    WorkloadStatusReporter(
+            AgentIdentity identity,
+            WorkloadRuntime runtime,
+            SequenceAllocator sequenceAllocator,
+            StatusClient client,
+            InventoryClient inventoryClient,
+            Waiter waiter,
+            Consumer<String> logger,
+            LongSupplier nanoTime
     ) {
         this.identity = Objects.requireNonNull(identity);
         this.runtime = Objects.requireNonNull(runtime);
         this.sequenceAllocator = Objects.requireNonNull(sequenceAllocator);
         this.client = Objects.requireNonNull(client);
+        this.inventoryClient = Objects.requireNonNull(inventoryClient);
         this.waiter = Objects.requireNonNull(waiter);
         this.logger = Objects.requireNonNull(logger);
+        this.nanoTime = Objects.requireNonNull(nanoTime);
+    }
+
+    /**
+     * Asks for an inventory, for example because the Control
+     * Plane reports that the node requires reconciliation.
+     * Does not block.
+     */
+    public void requestInventory() {
+        inventoryRequested = true;
     }
 
     /**
@@ -143,6 +210,10 @@ public final class WorkloadStatusReporter {
 
         WorkloadListing.Listed found = (WorkloadListing.Listed) listing;
 
+        if (isInventoryDue()) {
+            return sendInventory(found);
+        }
+
         List<WorkloadObservation> observations =
                 new ArrayList<>(found.observations());
 
@@ -187,6 +258,119 @@ public final class WorkloadStatusReporter {
                 ));
         found.undetermined().forEach(identity ->
                 present.put(identity.workloadId(), identity));
+
+        return true;
+    }
+
+    private boolean isInventoryDue() {
+
+        if (!inventoryDone) {
+            return true;
+        }
+
+        long since = nanoTime.getAsLong() - lastInventory;
+
+        return since >= INVENTORY_INTERVAL.toNanos()
+                || (inventoryRequested
+                        && since >= INVENTORY_SPACING.toNanos());
+    }
+
+    /**
+     * Sends the complete listing as an inventory.
+     *
+     * @return whether the inventory was acknowledged
+     */
+    private boolean sendInventory(WorkloadListing.Listed found)
+            throws IOException, InterruptedException {
+
+        // A request that arrives from now on asks for the next one.
+        inventoryRequested = false;
+
+        int containers = found.observations().size()
+                + found.undetermined().size();
+
+        if (containers > AgentWorkloadInventoryRequest.MAX_CONTAINERS) {
+
+            // Not retried before the next interval; the node then
+            // stays unreconciled, which keeps it safe.
+            inventoryDone = true;
+            lastInventory = nanoTime.getAsLong();
+
+            logger.accept(
+                    "Workload inventory not sent; reason=TOO_MANY_CONTAINERS"
+                            + "; containers=" + containers
+            );
+            return true;
+        }
+
+        long sequence = sequenceAllocator.reserveNext(identity);
+
+        AgentWorkloadInventoryRequest request =
+                new AgentWorkloadInventoryRequest(
+                        identity.registrationEpoch(),
+                        sequence,
+                        found.observations()
+                                .stream()
+                                .map(AgentWorkloadStatusRequest
+                                        .Observation::of)
+                                .toList(),
+                        found.undetermined()
+                                .stream()
+                                .map(AgentWorkloadInventoryRequest
+                                        .Undetermined::of)
+                                .toList(),
+                        found.unidentified()
+                );
+
+        AgentWorkloadInventoryResponse response;
+
+        try {
+            response = inventoryClient.send(identity, request);
+        } catch (WorkloadReportException exception) {
+
+            inventoryRequested = true;
+
+            if (!exception.isTemporary()) {
+                logger.accept(
+                        "Terminal workload inventory failure: "
+                                + exception.reason()
+                );
+                throw exception;
+            }
+
+            logger.accept(
+                    "Workload inventory failed: " + exception.reason()
+                            + "; sequence=" + sequence
+            );
+            return false;
+        }
+
+        inventoryDone = true;
+        lastInventory = nanoTime.getAsLong();
+
+        // The inventory named every container of the node.
+        present.clear();
+        found.observations().forEach(observation -> present.put(
+                observation.identity().workloadId(),
+                observation.identity()
+        ));
+        found.undetermined().forEach(identity ->
+                present.put(identity.workloadId(), identity));
+
+        logger.accept(
+                "Workload inventory accepted"
+                        + "; sequence=" + response.acceptedSequence()
+                        + "; reconciliationRequired="
+                        + response.reconciliationRequired()
+                        + "; matching=" + response.matching()
+                        + "; missing=" + response.missing()
+                        + "; mismatched=" + response.mismatched()
+                        + "; uncertain=" + response.uncertain()
+                        + "; unexpected=" + response.unexpected()
+                        + "; untracked=" + response.untracked()
+                        + "; resolvedCommands="
+                        + response.resolvedCommands()
+        );
 
         return true;
     }

@@ -3967,3 +3967,106 @@ observation remains and its time shows its age.
 
 **Consequence:** A paused container keeps its last reported
 state until it runs again or disappears.
+
+
+## ADR-176 - Workload Inventories
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** A status report names only containers that the
+Agent sees, and ABSENT only for those the same Agent process saw
+before. After a registration, an Agent restart or a time as
+UNREACHABLE, the Control Plane cannot tell which containers
+exist on the node.
+
+**Decision:** The Agent sends its complete listing as an
+inventory, POST /api/v1/agents/{nodeId}/workloads/inventory.
+It names every container with a state, every workload whose
+container has no reportable state, and the number of
+containers with the labels of the node but without a valid
+workload identity. A workload of the node that the inventory
+does not name has no container.
+
+The Agent sends an inventory at start, every five minutes and
+when a heartbeat answer says that the node requires
+reconciliation, but not more than every 30 seconds. The
+inventory replaces the regular report of that cycle. One
+inventory names up to 500 containers and is never split.
+
+Inventories follow the epoch and sequence rules of ADR-174 and
+share last_report_sequence with status reports.
+
+**Rationale:** Only a complete listing proves that a container
+is absent. A shared sequence keeps reports and inventories in
+the order in which the Agent read the runtime.
+
+**Consequence:** A node with more than 500 CloudForge
+containers sends no inventory; the Agent logs
+TOO_MANY_CONTAINERS and the node stays unreconciled.
+
+
+## ADR-177 - Comparing an Inventory with the Desired State
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** An inventory can show a missing container, a
+stopped container that should run, an older generation or a
+container that belongs to no workload.
+
+**Decision:** The Control Plane compares each workload of the
+node with the inventory and counts it as matching, missing,
+mismatched or uncertain. A container of no workload of this
+node is counted as unexpected.
+
+It records the observations, ABSENT for a missing container,
+and writes a workload event for each change. It creates no
+container, stops none and removes none. A missing workload
+keeps its reservation. A container of another generation is
+counted, not recorded. A workload without a reportable state
+keeps its last observation.
+
+**Rationale:** An automatic start could create a second
+container for a workload whose state is unknown, and an
+automatic removal could destroy containers that CloudForge does
+not own.
+
+**Consequence:** A missing or mismatched workload stays so
+until the operator restarts or stops it.
+
+
+## ADR-178 - Completing Reconciliation
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** A node requires reconciliation after registration
+and after it was unreachable, and receives no new start while
+it does. A restart without result stays RECONCILING and blocks
+further operations on its deployment.
+
+**Decision:** An accepted inventory completes reconciliation
+when it finds no untracked container: no running or
+undetermined container without an active reservation, and no
+container without a valid workload identity.
+
+An inventory never requires reconciliation again. Only
+registration and a recovery from UNREACHABLE do.
+
+Every WORKLOAD_RESTART of the node in RECONCILING becomes
+FAILED with an accepted inventory. The inventory shows the
+state that the restart left behind, and the deployment accepts
+a new operation.
+
+**Rationale:** An untracked container uses resources that no
+reservation accounts for, so new workloads could overload the
+node. An inventory that required reconciliation again could
+race with a stop result committed after the listing was read.
+
+**Consequence:** A container that appears after reconciliation
+is counted in the next inventories but does not stop new
+starts on the node.

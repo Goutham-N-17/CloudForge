@@ -875,16 +875,43 @@ class DockerWorkloadRuntimeTest {
     }
 
     @Test
-    void shouldIgnoreContainerOfOtherNode() throws Exception {
+    void shouldCountContainerOfOtherNodeAsUnidentified()
+            throws Exception {
 
         docker.on(LIST, output(FIRST_ID))
                 .on(INSPECT, listed(FIRST_ID, IDENTITY.workloadId(),
                         "running", 0));
 
         assertEquals(
-                new WorkloadListing.Listed(List.of()),
+                new WorkloadListing.Listed(List.of(), List.of(), 1),
                 runtime.list(UUID.randomUUID(), TIMEOUT)
         );
+    }
+
+    /**
+     * Such a container may use resources of the node, so it is
+     * counted although it belongs to no workload.
+     */
+    @Test
+    void shouldCountContainerWithoutWorkloadIdentity() throws Exception {
+
+        String broken = listed(SECOND_ID, IDENTITY.workloadId(),
+                "running", 0)
+                .output()
+                .replace("\"com.cloudforge.generation\":\"1\"",
+                        "\"com.cloudforge.generation\":\"one\"");
+
+        docker.on(LIST, output(FIRST_ID + "\n" + SECOND_ID))
+                .on(INSPECT, listed(FIRST_ID, IDENTITY.workloadId(),
+                        "exited", 0))
+                .on(INSPECT, output(broken));
+
+        WorkloadListing.Listed listing = (WorkloadListing.Listed)
+                runtime.list(IDENTITY.nodeId(), TIMEOUT);
+
+        assertEquals(1, listing.observations().size());
+        assertEquals(List.of(), listing.undetermined());
+        assertEquals(1, listing.unidentified());
     }
 
     @Test

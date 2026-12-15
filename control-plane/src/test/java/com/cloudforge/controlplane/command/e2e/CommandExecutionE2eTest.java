@@ -157,6 +157,20 @@ class CommandExecutionE2eTest
                                 Files.isRegularFile(
                                                 agent.agentHome().resolve("identity.json")));
 
+                // A registered node requires reconciliation until the
+                // first inventory finds no untracked container.
+                agent.await(
+                                () -> !loadNode().isReconciliationRequired(),
+                                Duration.ofSeconds(45));
+
+                assertTrue(
+                                agent.outputContains(
+                                                "Workload inventory accepted"));
+
+                assertTrue(
+                                agent.outputContains(
+                                                "reconciliationRequired=false"));
+
                 stopAgentGracefully();
 
                 assertFalse(agent.isAlive());

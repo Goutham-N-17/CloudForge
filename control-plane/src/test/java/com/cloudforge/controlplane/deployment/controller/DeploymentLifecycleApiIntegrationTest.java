@@ -10,12 +10,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -373,6 +378,60 @@ class DeploymentLifecycleApiIntegrationTest
         claim(nodeId, credential)
                 .andExpect(status().isNoContent());
         assertThat(activeReservations(nodeId)).isEqualTo(1);
+    }
+
+    @Test
+    void shouldResolveUnansweredRestartThroughInventory()
+            throws Exception {
+
+        UUID deployment = deployed("web");
+        complete(nodeId, credential, "WORKLOAD_START", "RUNNING");
+        operate("restart", deployment, UUID.randomUUID());
+        expireLease(claimed(nodeId, credential, "WORKLOAD_RESTART"));
+
+        operate("stop", deployment, UUID.randomUUID())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code")
+                        .value("OPERATION_IN_PROGRESS"));
+
+        Map<String, Object> container = new LinkedHashMap<>();
+        container.put("workloadId",
+                deployment(deployment).get("workloadId"));
+        container.put("generation", 1);
+        container.put("state", "RUNNING");
+        container.put("runtimeId", "c".repeat(64));
+        container.put("exitCode", null);
+
+        Map<String, Object> inventory = new LinkedHashMap<>();
+        inventory.put("registrationEpoch", 1);
+        inventory.put("sequence", 1);
+        inventory.put("containers", List.of(container));
+        inventory.put("undetermined", List.of());
+        inventory.put("unidentifiedContainers", 0);
+
+        mvc.perform(post(
+                        "/api/v1/agents/{node}/workloads/inventory",
+                        nodeId
+                )
+                        .header(
+                                HttpHeaders.AUTHORIZATION,
+                                "Bearer " + credential
+                        )
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(inventory)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matching").value(1))
+                .andExpect(jsonPath("$.resolvedCommands").value(1));
+
+        // The restart may or may not have happened.
+        assertOperation(
+                deployment, "WORKLOAD_RESTART", "FAILED", "RUNNING"
+        );
+
+        operate("stop", deployment, UUID.randomUUID())
+                .andExpect(status().isAccepted());
+        complete(nodeId, credential, "WORKLOAD_STOP", "EXITED");
+        assertThat(activeReservations(nodeId)).isZero();
     }
 
     /**

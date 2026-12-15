@@ -14,6 +14,9 @@ import com.cloudforge.agent.json.HeartbeatResponseReader;
 import com.cloudforge.agent.dto.AgentWorkloadStatusRequest;
 import com.cloudforge.agent.dto.AgentWorkloadStatusResponse;
 import com.cloudforge.agent.json.WorkloadStatusResponseReader;
+import com.cloudforge.agent.dto.AgentWorkloadInventoryRequest;
+import com.cloudforge.agent.dto.AgentWorkloadInventoryResponse;
+import com.cloudforge.agent.json.WorkloadInventoryResponseReader;
 import com.cloudforge.agent.workload.report.WorkloadReportException;
 import com.cloudforge.agent.workload.report.WorkloadReportFailureReason;
 import com.cloudforge.agent.command.CommandClaimException;
@@ -69,7 +72,11 @@ public final class ControlPlaneClient {
 
         private static final int MAXIMUM_WORKLOAD_STATUS_RESPONSE_BYTES = 32 * 1024;
 
+        private static final int MAXIMUM_WORKLOAD_INVENTORY_RESPONSE_BYTES = 4 * 1024;
+
         private final WorkloadStatusResponseReader workloadStatusResponseReader = new WorkloadStatusResponseReader();
+
+        private final WorkloadInventoryResponseReader workloadInventoryResponseReader = new WorkloadInventoryResponseReader();
 
         private final HeartbeatResponseReader heartbeatResponseReader = new HeartbeatResponseReader();
 
@@ -381,6 +388,102 @@ public final class ControlPlaneClient {
                 }
 
                 return statusResponse;
+        }
+
+        /**
+         * Sends a workload inventory. The inventory is never
+         * repeated after a failure.
+         */
+        public AgentWorkloadInventoryResponse reportWorkloadInventory(
+                        AgentIdentity identity,
+                        AgentWorkloadInventoryRequest inventoryRequest)
+                        throws WorkloadReportException, InterruptedException {
+
+                HttpRequest request;
+
+                try {
+
+                        if (!identity.matchesControlPlane(
+                                        config.controlPlaneUrl())
+                                        || identity.registrationEpoch() != inventoryRequest.registrationEpoch()) {
+
+                                throw new IllegalArgumentException(
+                                                "Inventory identity mismatch");
+                        }
+
+                        request = HttpRequest.newBuilder()
+                                        .uri(config.controlPlaneUrl().resolve(
+                                                        "/api/v1/agents/"
+                                                                        + identity.nodeId()
+                                                                        + "/workloads/inventory"))
+                                        .timeout(config.requestTimeout())
+                                        .header("Accept", "application/json")
+                                        .header("Content-Type", "application/json")
+                                        .header(
+                                                        "Authorization",
+                                                        "Bearer " + identity.credential())
+                                        .POST(HttpRequest.BodyPublishers.ofString(
+                                                        objectMapper.writeValueAsString(
+                                                                        inventoryRequest),
+                                                        StandardCharsets.UTF_8))
+                                        .build();
+
+                } catch (IOException | RuntimeException exception) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.REQUEST_PREPARATION_FAILED);
+                }
+
+                HttpResponse<byte[]> response;
+
+                try {
+
+                        response = httpExecutor.execute(
+                                        request,
+                                        config.requestTimeout(),
+                                        MAXIMUM_WORKLOAD_INVENTORY_RESPONSE_BYTES);
+
+                } catch (HttpTimeoutException exception) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.REQUEST_TIMEOUT);
+
+                } catch (IOException exception) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.TRANSPORT_FAILURE);
+                }
+
+                requireSuccessfulReport(response.statusCode());
+
+                if (!hasSupportedJsonContentType(response.headers())) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.INVALID_CONTENT_TYPE);
+                }
+
+                AgentWorkloadInventoryResponse inventoryResponse;
+
+                try {
+
+                        inventoryResponse = workloadInventoryResponseReader.read(
+                                        StrictUtf8Decoder.decode(response.body()));
+
+                } catch (IOException exception) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.INVALID_RESPONSE);
+                }
+
+                if (!identity.nodeId().equals(inventoryResponse.nodeId())
+                                || identity.registrationEpoch() != inventoryResponse.registrationEpoch()
+                                || inventoryRequest.sequence() != inventoryResponse.acceptedSequence()) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.RESPONSE_IDENTITY_MISMATCH);
+                }
+
+                return inventoryResponse;
         }
 
         private static void requireSuccessfulReport(

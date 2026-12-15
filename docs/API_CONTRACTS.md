@@ -37,12 +37,13 @@ for public production exposure.
 | POST | /api/v1/agents/{nodeId}/commands/claim | Claim an eligible command |
 | POST | /api/v1/agents/{nodeId}/commands/{commandId}/result | Report an execution result |
 | POST | /api/v1/agents/{nodeId}/workloads/status | Report workload states |
+| POST | /api/v1/agents/{nodeId}/workloads/inventory | Report every container of the node |
 | POST | /api/v1/deployments | Deploy a container |
 | GET | /api/v1/deployments/{deploymentId} | Read a deployment |
 | POST | /api/v1/deployments/{deploymentId}/stop | Stop a deployment |
 | POST | /api/v1/deployments/{deploymentId}/restart | Restart a deployment |
 
-The ten application-defined endpoints are implemented
+The eleven application-defined endpoints are implemented
 across six production REST controllers.
 
 Spring Boot Actuator provides its health endpoint
@@ -57,7 +58,7 @@ separately from these application controllers.
 | CommandClaimController | Atomic command allocation |
 | CommandResultController | Execution result reporting |
 | DeploymentController | Deployment requests of operators |
-| WorkloadStatusController | Workload status reports of Agents |
+| WorkloadStatusController | Workload status reports and inventories of Agents |
 
 ### GET /api/v1/health
 
@@ -1851,7 +1852,7 @@ A rejected request stores nothing.
 ```
 
 observedState and observedAt stay null until the Agent has
-reported the workload, see D3.09. errorCode is the reason of a failed attempt, for example
+reported the workload, see D3.09 and D3.10. errorCode is the reason of a failed attempt, for example
 IMAGE_PULL_FAILED or PORT_CONFLICT.
 
 The POST endpoints return this body as well. An unknown
@@ -1965,3 +1966,85 @@ Results keep the order of the request.
 
 A rejected report changes nothing. An accepted report uses its
 sequence even if every workload in it was ignored.
+
+## D3.10 - Workload Inventories
+
+### POST /api/v1/agents/{nodeId}/workloads/inventory
+
+Authenticated with the node credential:
+
+    Authorization: Bearer <node credential>
+
+Request:
+
+```json
+{
+  "registrationEpoch": 1,
+  "sequence": 57,
+  "containers": [
+    {
+      "workloadId": "6f0c2a54-8d1e-4c8a-9a51-3f4b2d7e9c10",
+      "generation": 1,
+      "state": "RUNNING",
+      "runtimeId": "<64 lowercase hexadecimal characters>",
+      "exitCode": null
+    }
+  ],
+  "undetermined": [
+    {
+      "workloadId": "9b2d4f61-0c3e-4a7b-8f15-2e6a9c0d1b34",
+      "generation": 1
+    }
+  ],
+  "unidentifiedContainers": 0
+}
+```
+
+| Field | Rule |
+|---|---|
+| registrationEpoch | Current registration epoch of the node |
+| sequence | Above the last accepted report or inventory sequence |
+| containers | Containers with a state: CREATED, RUNNING or EXITED |
+| undetermined | Containers without a reportable state, such as paused ones |
+| containers and undetermined | At most 500 together, each workload at most once |
+| unidentifiedContainers | Containers with the node labels but without a valid workload identity, not negative |
+
+The fields of a container follow the rules of D3.09. A
+workload of the node that the inventory does not name has no
+container.
+
+Response 200, with Cache-Control: no-store:
+
+```json
+{
+  "nodeId": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+  "registrationEpoch": 1,
+  "acceptedSequence": 57,
+  "reconciliationRequired": false,
+  "matching": 1,
+  "missing": 0,
+  "mismatched": 0,
+  "uncertain": 1,
+  "unexpected": 0,
+  "untracked": 0,
+  "resolvedCommands": 0
+}
+```
+
+| Count | Meaning |
+|---|---|
+| matching | Workload whose container, or its absence, agrees with the desired state |
+| missing | Desired RUNNING without a container, recorded as ABSENT |
+| mismatched | Container that disagrees with the desired state or has another generation |
+| uncertain | Container without a reportable state, last observation kept |
+| unexpected | Container of no workload of this node |
+| untracked | Running or undetermined container without an active reservation, and unidentified containers |
+| resolvedCommands | Restarts without result that the inventory ended as FAILED |
+
+reconciliationRequired is the state of the node after the
+inventory. It becomes false when untracked is 0. An inventory
+never sets it. The Control Plane starts, stops and removes no
+container because of an inventory.
+
+The error responses are those of D3.09. A rejected inventory
+changes nothing.

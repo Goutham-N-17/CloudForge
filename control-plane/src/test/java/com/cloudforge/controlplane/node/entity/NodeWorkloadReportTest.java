@@ -6,7 +6,9 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NodeWorkloadReportTest {
 
@@ -80,5 +82,33 @@ class NodeWorkloadReportTest {
                 () -> node.acceptWorkloadReport(1L, null)
         );
         assertEquals(0L, node.getLastReportSequence());
+    }
+
+    // ========================================================
+    // Reconciliation
+    // ========================================================
+
+    @Test
+    void shouldCompleteReconciliationOnce() {
+
+        assertTrue(node.isReconciliationRequired());
+
+        assertTrue(node.completeReconciliation(RECEIVED_AT));
+        assertFalse(node.isReconciliationRequired());
+        assertEquals(RECEIVED_AT, node.getUpdatedAt());
+
+        assertFalse(node.completeReconciliation(
+                RECEIVED_AT.plusSeconds(15)));
+        assertEquals(RECEIVED_AT, node.getUpdatedAt());
+    }
+
+    @Test
+    void shouldRequireCompletionTime() {
+
+        assertThrows(
+                NullPointerException.class,
+                () -> node.completeReconciliation(null)
+        );
+        assertTrue(node.isReconciliationRequired());
     }
 }
