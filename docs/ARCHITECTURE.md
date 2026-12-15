@@ -401,6 +401,23 @@ command result path. The Agent reads Docker before it sends
 the inventory, so no lock is held during Docker calls. See
 ADR-176 to ADR-178.
 
+### Workload Lifecycle Verification
+
+WorkloadLifecycleE2eTest runs the Control Plane with an HTTP
+server and starts packaged Agents as separate processes on the
+Docker engine of the host:
+
+| Scenario | Path checked |
+|---|---|
+| Deploy, restart and stop nginx | API, scheduler, commands, Docker, HTTP answer, reservation release |
+| Container removed with docker rm | Status report records ABSENT |
+| Two deployments, two Agents | Placement on both nodes, each container labelled with its node |
+| Agent stopped until the node is UNREACHABLE | Inventory reconciles the node, new deployment accepted |
+| Unauthorized, oversized, repeated and concurrent requests | 401, 409 or the same deployment, no extra container |
+
+The tests run in scripts/verify-command-e2e.sh together with
+the command E2E tests. See ADR-179.
+
 ## State Ownership and Consistency
 
 | State | Authoritative owner |

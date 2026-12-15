@@ -3493,8 +3493,8 @@ synchronization have been verified.
 | D3.07 Capacity-aware node scheduler | Completed |
 | D3.08 Deployment API and command integration | Completed |
 | D3.09 Workload lifecycle and status reporting | Completed |
-| D3.10 Inventory reconciliation and recovery | Implemented |
-| D3.11 Real container lifecycle and distributed E2E | Pending |
+| D3.10 Inventory reconciliation and recovery | Completed |
+| D3.11 Real container lifecycle and distributed E2E | Implemented |
 | D3.12 Final acceptance, packaging and handoff | Pending |
 
 ## D3.00 - Baseline Inspection
@@ -3915,3 +3915,45 @@ The first feature branch CI run failed in the status worker supervisor test adde
 |---|---:|
 | Status worker supervisor test repeated on one CPU | 2003 passed, 0 failures |
 | Common and Agent suites, five runs on two CPUs | 5 x 5602 run, 0 failures |
+
+
+D3.10 was merged through pull request #31.
+
+## D3.11 - Real Container Lifecycle and Distributed E2E
+
+The distributed E2E gate now deploys real nginx containers
+through the operator API to packaged Agents on the Docker
+engine of the host. It runs 25 tests: the 20 command tests and
+5 workload tests.
+
+| Workload E2E scenario | Observed result |
+|---|---|
+| Deploy nginx with a published port | Start succeeded, observed RUNNING, HTTP 200 |
+| Restart through the API | Restart succeeded, HTTP 200 again |
+| Stop through the API | Observed EXITED, reservation released, port closed |
+| Container removed with docker rm | Observed ABSENT, desired state and reservation kept |
+| Two deployments with two Agents | One container on each node, labelled with its node |
+| Agent stopped until the node is UNREACHABLE | Restarted Agent reconciles the node with matching=1 |
+| Deployment after that reconciliation | Placed on the node and started |
+| Missing or wrong operator token | 401, nothing stored |
+| CPU request equal to the registered capacity | 409 NO_SUITABLE_NODE |
+| Same idempotency key twice | 201, then 200 with the same deployment |
+| Four concurrent deployments for one host port | One 201, three 409 |
+| Containers after these requests | Two, one for each accepted deployment |
+
+A restart of the Control Plane process is not part of these
+tests, because the Control Plane runs inside the test process.
+
+| Verification | Result |
+|---|---:|
+| New distributed E2E tests | 5 |
+| Maven clean verify tests | 9608 |
+| Passed during clean verify | 9555 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 269 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common and Agent suites, five runs on two CPUs | 5 x 5602 run, 0 failures |
+| Maven clean verify duration | 3 min 05 s |
