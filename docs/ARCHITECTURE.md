@@ -418,6 +418,12 @@ Docker engine of the host:
 The tests run in scripts/verify-command-e2e.sh together with
 the command E2E tests. See ADR-179.
 
+The Control Plane runs inside the test process, so these tests
+cannot restart it. scripts/demo-workload-lifecycle.sh stops and
+starts the packaged Control Plane while a deployment runs and
+requires the deployment to stay RUNNING, an accepted Agent
+heartbeat and exactly one container. See ADR-180.
+
 ## State Ownership and Consistency
 
 | State | Authoritative owner |
@@ -513,15 +519,16 @@ production security deployment.
 
 | Verification | Result |
 |---|---:|
-| Automated tests passed | 9038 |
-| Automated test suites | 227 |
-| Distributed E2E scenarios | 20/20 |
+| Automated tests passed | 9608 |
+| Automated test suites | 269 |
+| Distributed E2E tests | 25/25 |
+| Real Docker runtime tests | 28/28 |
 | Test failures | 0 |
 | Test errors | 0 |
 | Skipped tests | 0 |
-| Database migrations | 3 |
+| Database migrations | 4 |
 | Executable artifact integrity | 2/2 |
-| Standalone runtime acceptance | Passed |
+| Workload lifecycle demonstration | 3/3 runs |
 | Scoped security review | Passed |
 
 Detailed verification measurements and their limitations
@@ -2479,7 +2486,9 @@ Database observations independently verify durable result state.
 
 ### Verification boundaries
 
-The complete distributed E2E suite contains twenty scenarios.
+The complete distributed E2E suite contains twenty-five
+tests: twenty command tests and, since D3.11, five workload
+tests.
 
 Seven independent proxy tests verify HTTP forwarding,
 interception, concurrent heartbeat traffic and cleanup.

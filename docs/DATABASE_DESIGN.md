@@ -1195,3 +1195,14 @@ No migration was needed.
 The migration is applied to an isolated PostgreSQL schema, once
 from an empty database and once on top of V3 with an existing
 node and command. The development database was not used.
+
+### Migration of the development database
+
+D3.12 applied V4 to a pg_dump copy of the development
+database in a temporary PostgreSQL container, through the
+packaged Control Plane. The six earlier tables kept their 18
+rows, the seven new tables were empty and the migration
+history listed V1 to V4 as successful.
+
+The development database itself was only read. It remains
+at V3 until the next Control Plane start applies V4.

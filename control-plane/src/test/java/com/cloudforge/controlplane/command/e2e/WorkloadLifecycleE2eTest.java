@@ -272,8 +272,11 @@ class WorkloadLifecycleE2eTest {
                         && !reconciliationRequired(nodeId),
                 STATE_TIMEOUT);
 
+        // The Agent logs the inventory answer after PostgreSQL
+        // already shows the reconciled node.
+        restarted.awaitOutput("reconciliationRequired=false; matching=1",
+                Duration.ofSeconds(10));
         assertTrue(restarted.outputContains("Workload inventory accepted"));
-        assertTrue(restarted.outputContains("matching=1"));
         assertEquals("RUNNING",
                 deployment(deploymentId).get("observedState").asText());
 

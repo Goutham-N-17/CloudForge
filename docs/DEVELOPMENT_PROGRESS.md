@@ -3494,8 +3494,8 @@ synchronization have been verified.
 | D3.08 Deployment API and command integration | Completed |
 | D3.09 Workload lifecycle and status reporting | Completed |
 | D3.10 Inventory reconciliation and recovery | Completed |
-| D3.11 Real container lifecycle and distributed E2E | Implemented |
-| D3.12 Final acceptance, packaging and handoff | Pending |
+| D3.11 Real container lifecycle and distributed E2E | Completed |
+| D3.12 Final acceptance, packaging and handoff | Implemented |
 
 ## D3.00 - Baseline Inspection
 
@@ -3957,3 +3957,84 @@ tests, because the Control Plane runs inside the test process.
 | Separate real Docker run, Docker 29.4.1 | 28/28 |
 | Common and Agent suites, five runs on two CPUs | 5 x 5602 run, 0 failures |
 | Maven clean verify duration | 3 min 05 s |
+
+
+D3.11 was merged through pull request #32.
+
+## D3.12 - Final Acceptance, Packaging and Handoff
+
+The final Day 03 source was packaged, passed the complete
+regression with every test enabled, migrated a copy of the
+development database and ran the workload lifecycle
+demonstration three times.
+
+scripts/demo-workload-lifecycle.sh starts the packaged Control
+Plane and one Agent and deploys nginx:alpine. It restarts the
+Control Plane and checks that the deployment, its container and
+the Agent connection survive, then restarts and stops the
+container.
+
+| Acceptance check | Result |
+|---|---|
+| Complete regression with E2E and Docker tests | 9608 passed, 0 skipped |
+| Test suites | 269 |
+| Distributed E2E tests | 25/25 |
+| Real Docker runtime tests | 28/28 |
+| Executable artifact integrity | 2/2 |
+| Copy of the development database migrated to V4 | Passed, row counts preserved |
+| Workload lifecycle demonstration | 3/3 runs |
+| Tokens in demonstration output and logs | 0 |
+| Scoped security review | Passed |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 9608 |
+| Passed during clean verify | 9555 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 269 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common and Agent suites, five runs on two CPUs | 5 x 5602 run, 0 failures |
+| Distributed E2E gate, three runs | 3 x 25 run, 0 failures |
+| Maven clean verify duration | 2 min 32 s |
+
+The first E2E run of these gates failed: two E2E tests read
+the Agent log as soon as PostgreSQL showed the reconciled node,
+before the Agent had logged the inventory answer. Both now wait
+for the log line, and AgentProcessHarness offers awaitOutput
+for this. With the log line delayed by two seconds, the earlier
+tests failed and the corrected tests passed.
+
+### Day 03 Completion Gate
+
+| Gate | Evidence |
+|---|---|
+| Real container deployment works through the API | D3.11 E2E tests and the demonstration |
+| No duplicate containers in tests | D3.03 identity tests, D3.11 concurrent requests, one container after the Control Plane restart |
+| No over-allocation in tests | D3.06 reservation tests, D3.11 oversized and concurrent requests |
+| State survives restart | Agent restart in the D3.11 E2E tests, Control Plane restart in the demonstration |
+
+### Day 03 Totals
+
+| Metric | End of Day 02 | End of Day 03 |
+|---|---:|---:|
+| Automated tests | 9038 | 9608 |
+| Test suites | 227 | 269 |
+| Production Java files | 175 | 265 |
+| Test-source Java files | 232 | 278 |
+| Database migrations | 3 | 4 |
+| Application database tables | 6 | 13 |
+| Distributed E2E tests | 20 | 25 |
+| Architecture decision records | 157 | 180 |
+
+Day 03 was delivered through pull requests #22 to #32 and the
+D3.12 pull request.
+
+### Day 04 Prerequisites
+
+- D3.12 merged and its main branch CI passed.
+- Local main synchronized with the remote main and clean.
+- An approved Day 04 design for the load balancer and rate
+  limiter: gateway scope, module placement and contracts.
