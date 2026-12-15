@@ -2,6 +2,7 @@ package com.cloudforge.agent.workload.docker;
 
 import com.cloudforge.agent.workload.WorkloadFailureReason;
 import com.cloudforge.agent.workload.WorkloadIdentity;
+import com.cloudforge.agent.workload.WorkloadListing;
 import com.cloudforge.agent.workload.WorkloadObservation;
 import com.cloudforge.agent.workload.WorkloadOutcome;
 import com.cloudforge.agent.workload.WorkloadRuntime;
@@ -11,11 +12,17 @@ import com.cloudforge.common.enums.WorkloadState;
 import com.cloudforge.common.workload.ImageReference;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -51,6 +58,9 @@ public final class DockerWorkloadRuntime
             Duration.ofMillis(100);
 
     private static final int MAX_LOGGED_MESSAGE_LENGTH = 500;
+
+    private static final Pattern CONTAINER_ID =
+            Pattern.compile("[0-9a-f]{64}");
 
     private final DockerCommandRunner docker;
 
@@ -319,6 +329,148 @@ public final class DockerWorkloadRuntime
                 identity,
                 find(identity, Deadline.after(timeout), false)
         );
+    }
+
+    @Override
+    public WorkloadListing list(
+            UUID nodeId,
+            Duration timeout
+    ) throws InterruptedException {
+
+        Objects.requireNonNull(nodeId, "Node ID is required");
+        Deadline deadline = Deadline.after(timeout);
+
+        List<String> arguments = new ArrayList<>(List.of(
+                "container", "ls",
+                "--all", "--no-trunc", "--quiet"
+        ));
+        arguments.addAll(DockerContainerDefinition.nodeFilters(nodeId));
+
+        DockerCommandResult ids = run(arguments, deadline);
+
+        if (ids.timedOut()) {
+            return unavailable(WorkloadListing.Problem.TIMED_OUT);
+        }
+
+        if (!ids.succeeded()) {
+            return unavailable(
+                    WorkloadListing.Problem.RUNTIME_UNAVAILABLE
+            );
+        }
+
+        List<String> containerIds =
+                ids.output().lines().filter(line -> !line.isBlank()).toList();
+
+        if (ids.truncated()
+                || !containerIds.stream()
+                        .allMatch(id -> CONTAINER_ID.matcher(id).matches())) {
+            return unavailable(
+                    WorkloadListing.Problem.UNVERIFIABLE_RESPONSE
+            );
+        }
+
+        Map<UUID, List<ListedContainer>> byWorkload =
+                new LinkedHashMap<>();
+
+        for (String containerId : containerIds) {
+
+            DockerCommandResult result = runQuietly(
+                    List.of(
+                            "container", "inspect",
+                            "--format", DockerContainer.INSPECT_FORMAT,
+                            containerId
+                    ),
+                    deadline
+            );
+
+            if (result.timedOut()) {
+                return unavailable(WorkloadListing.Problem.TIMED_OUT);
+            }
+
+            if (!result.succeeded()) {
+
+                // Removed after it was listed.
+                if (result.errorOutput()
+                        .toLowerCase(Locale.ROOT)
+                        .contains("no such container")) {
+                    continue;
+                }
+
+                logFailure("container inspect", result);
+
+                return unavailable(
+                        WorkloadListing.Problem.RUNTIME_UNAVAILABLE
+                );
+            }
+
+            // A container that cannot be read could be any of the
+            // workloads, so none of them may be called absent.
+            Optional<DockerContainer> container = result.truncated()
+                    ? Optional.empty()
+                    : DockerContainer.parse(result.output())
+                            .filter(parsed ->
+                                    parsed.id().equals(containerId));
+
+            if (container.isEmpty()) {
+                return unavailable(
+                        WorkloadListing.Problem.UNVERIFIABLE_RESPONSE
+                );
+            }
+
+            // Labels that name no workload of this node.
+            DockerContainerDefinition
+                    .identityOf(nodeId, container.get().labels())
+                    .ifPresent(identity -> byWorkload
+                            .computeIfAbsent(
+                                    identity.workloadId(),
+                                    key -> new ArrayList<>()
+                            )
+                            .add(new ListedContainer(
+                                    identity,
+                                    container.get().observe(identity)
+                            )));
+        }
+
+        List<WorkloadObservation> observations = new ArrayList<>();
+        List<WorkloadIdentity> undetermined = new ArrayList<>();
+
+        byWorkload.forEach((workloadId, found) -> {
+
+            if (found.size() > 1) {
+                logger.accept(
+                        "Workload state undetermined"
+                                + "; reason=SEVERAL_CONTAINERS"
+                                + "; workloadId=" + workloadId
+                );
+                undetermined.add(found.stream()
+                        .map(ListedContainer::identity)
+                        .max(Comparator.comparingLong(
+                                WorkloadIdentity::generation))
+                        .orElseThrow());
+                return;
+            }
+
+            ListedContainer only = found.get(0);
+
+            only.observation().ifPresentOrElse(
+                    observations::add,
+                    () -> undetermined.add(only.identity())
+            );
+        });
+
+        return new WorkloadListing.Listed(observations, undetermined);
+    }
+
+    private record ListedContainer(
+            WorkloadIdentity identity,
+            Optional<WorkloadObservation> observation
+    ) {
+    }
+
+    private static WorkloadListing unavailable(
+            WorkloadListing.Problem problem
+    ) {
+        return new WorkloadListing.Unavailable(problem);
     }
 
     // ========================================================

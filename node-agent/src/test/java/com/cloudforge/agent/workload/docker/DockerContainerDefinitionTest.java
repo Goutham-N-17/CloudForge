@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -160,6 +161,71 @@ class DockerContainerDefinitionTest {
                 IDENTITY,
                 different
         ));
+    }
+
+    @Test
+    void shouldListOnlyManagedContainersOfTheNode() {
+
+        assertEquals(
+                List.of(
+                        "--filter", "label=com.cloudforge.managed=true",
+                        "--filter",
+                        "label=com.cloudforge.node-id=" + NODE_ID
+                ),
+                DockerContainerDefinition.nodeFilters(NODE_ID)
+        );
+    }
+
+    @Test
+    void shouldReadIdentityFromLabels() {
+
+        Map<String, String> labels = ownedLabels();
+        labels.put("maintainer", "unrelated");
+
+        assertEquals(
+                Optional.of(IDENTITY),
+                DockerContainerDefinition.identityOf(NODE_ID, labels)
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "com.cloudforge.node-id, 11111111-1111-4111-8111-111111111112",
+            "com.cloudforge.managed, false",
+            "com.cloudforge.workload-id, not-a-workload",
+            "com.cloudforge.workload-id, 22222222-2222-4222-8222-22222222222",
+            "com.cloudforge.workload-id, 22222222-2222-4222-8222-22222222222A",
+            "com.cloudforge.generation, 0",
+            "com.cloudforge.generation, 03",
+            "com.cloudforge.generation, three"
+    })
+    void shouldNotReadIdentityFromOtherLabels(String label, String value) {
+
+        Map<String, String> labels = ownedLabels();
+        labels.put(label, value);
+
+        assertEquals(
+                Optional.empty(),
+                DockerContainerDefinition.identityOf(NODE_ID, labels)
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "com.cloudforge.managed",
+            "com.cloudforge.node-id",
+            "com.cloudforge.workload-id",
+            "com.cloudforge.generation"
+    })
+    void shouldNotReadIdentityWithoutEveryLabel(String label) {
+
+        Map<String, String> labels = ownedLabels();
+        labels.remove(label);
+
+        assertEquals(
+                Optional.empty(),
+                DockerContainerDefinition.identityOf(NODE_ID, labels)
+        );
     }
 
     // ========================================================

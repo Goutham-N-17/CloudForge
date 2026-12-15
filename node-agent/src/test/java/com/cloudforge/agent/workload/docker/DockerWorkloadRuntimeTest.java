@@ -2,6 +2,7 @@ package com.cloudforge.agent.workload.docker;
 
 import com.cloudforge.agent.workload.WorkloadFailureReason;
 import com.cloudforge.agent.workload.WorkloadIdentity;
+import com.cloudforge.agent.workload.WorkloadListing;
 import com.cloudforge.agent.workload.WorkloadObservation;
 import com.cloudforge.agent.workload.WorkloadOutcome;
 import com.cloudforge.agent.workload.WorkloadSpec;
@@ -73,6 +74,12 @@ class DockerWorkloadRuntimeTest {
     private static final String IMAGE_INSPECT = "image inspect";
 
     private static final String PULL = "image pull";
+
+    private static final String LIST = "container ls";
+
+    private static final String FIRST_ID = "1".repeat(64);
+
+    private static final String SECOND_ID = "2".repeat(64);
 
     private final ScriptedDocker docker = new ScriptedDocker();
 
@@ -763,7 +770,176 @@ class DockerWorkloadRuntimeTest {
     }
 
     // ========================================================
-    // H. Scripted responses
+    // H. Listing
+    // ========================================================
+
+    @Test
+    void shouldListWorkloadsOfTheNode() throws Exception {
+
+        UUID other = UUID.randomUUID();
+
+        docker.on(LIST, output(FIRST_ID + "\n" + SECOND_ID + "\n"))
+                .on(INSPECT, listed(FIRST_ID, IDENTITY.workloadId(),
+                        "running", 0))
+                .on(INSPECT, listed(SECOND_ID, other, "exited", 137));
+
+        assertEquals(
+                new WorkloadListing.Listed(List.of(
+                        new WorkloadObservation(IDENTITY,
+                                WorkloadState.RUNNING, FIRST_ID, null),
+                        new WorkloadObservation(
+                                new WorkloadIdentity(
+                                        IDENTITY.nodeId(), other, 1),
+                                WorkloadState.EXITED, SECOND_ID, 137)
+                )),
+                runtime.list(IDENTITY.nodeId(), TIMEOUT)
+        );
+
+        docker.assertFinished();
+
+        List<String> expected = new ArrayList<>(List.of(
+                "container", "ls", "--all", "--no-trunc", "--quiet"));
+        expected.addAll(
+                DockerContainerDefinition.nodeFilters(IDENTITY.nodeId()));
+
+        assertEquals(expected, docker.calls.get(0));
+        assertEquals(FIRST_ID, docker.calls.get(1).get(4));
+    }
+
+    @Test
+    void shouldListNothingWithoutContainers() throws Exception {
+
+        docker.on(LIST, output(""));
+
+        assertEquals(
+                new WorkloadListing.Listed(List.of()),
+                runtime.list(IDENTITY.nodeId(), TIMEOUT)
+        );
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldSkipContainerRemovedAfterListing() throws Exception {
+
+        docker.on(LIST, output(FIRST_ID + "\n" + SECOND_ID))
+                .on(INSPECT, error("Error response from daemon:"
+                        + " No such container: " + FIRST_ID))
+                .on(INSPECT, listed(SECOND_ID, IDENTITY.workloadId(),
+                        "created", 0));
+
+        assertEquals(
+                new WorkloadListing.Listed(List.of(
+                        new WorkloadObservation(IDENTITY,
+                                WorkloadState.CREATED, SECOND_ID, null))),
+                runtime.list(IDENTITY.nodeId(), TIMEOUT)
+        );
+    }
+
+    /**
+     * Such a container exists, so its workload is not absent.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"paused", "restarting", "removing", "dead"})
+    void shouldNotReportPassingState(String status) throws Exception {
+
+        docker.on(LIST, output(FIRST_ID))
+                .on(INSPECT, listed(FIRST_ID, IDENTITY.workloadId(),
+                        status, 0));
+
+        assertEquals(
+                new WorkloadListing.Listed(List.of(), List.of(IDENTITY)),
+                runtime.list(IDENTITY.nodeId(), TIMEOUT)
+        );
+    }
+
+    @Test
+    void shouldNotChooseBetweenContainersOfOneWorkload()
+            throws Exception {
+
+        docker.on(LIST, output(FIRST_ID + "\n" + SECOND_ID))
+                .on(INSPECT, listed(FIRST_ID, IDENTITY.workloadId(),
+                        "running", 0))
+                .on(INSPECT, listed(SECOND_ID, IDENTITY.workloadId(),
+                        "exited", 0));
+
+        assertEquals(
+                new WorkloadListing.Listed(List.of(), List.of(IDENTITY)),
+                runtime.list(IDENTITY.nodeId(), TIMEOUT)
+        );
+        assertEquals(
+                List.of("Workload state undetermined"
+                        + "; reason=SEVERAL_CONTAINERS; workloadId="
+                        + IDENTITY.workloadId()),
+                messages
+        );
+    }
+
+    @Test
+    void shouldIgnoreContainerOfOtherNode() throws Exception {
+
+        docker.on(LIST, output(FIRST_ID))
+                .on(INSPECT, listed(FIRST_ID, IDENTITY.workloadId(),
+                        "running", 0));
+
+        assertEquals(
+                new WorkloadListing.Listed(List.of()),
+                runtime.list(UUID.randomUUID(), TIMEOUT)
+        );
+    }
+
+    @Test
+    void shouldNotGuessFromUnreadableListing() throws Exception {
+
+        docker.on(LIST, output(FIRST_ID + "\nabc123"))
+                .on(LIST, DockerCommandResult.completed(
+                        0, FIRST_ID, "", true))
+                .on(LIST, output(FIRST_ID))
+                .on(INSPECT, output("{"))
+                .on(LIST, output(FIRST_ID))
+                .on(INSPECT, listed(SECOND_ID, IDENTITY.workloadId(),
+                        "running", 0))
+                .on(LIST, output(FIRST_ID))
+                .on(INSPECT, DockerCommandResult.completed(
+                        0, "{", "", true));
+
+        for (int attempt = 0; attempt < 5; attempt++) {
+            assertEquals(
+                    new WorkloadListing.Unavailable(
+                            WorkloadListing.Problem
+                                    .UNVERIFIABLE_RESPONSE),
+                    runtime.list(IDENTITY.nodeId(), TIMEOUT)
+            );
+        }
+
+        docker.assertFinished();
+    }
+
+    @Test
+    void shouldReportUnavailableDockerWhileListing() throws Exception {
+
+        docker.on(LIST, connectionError())
+                .on(LIST, DockerCommandResult.timeout())
+                .on(LIST, output(FIRST_ID))
+                .on(INSPECT, connectionError())
+                .on(LIST, output(FIRST_ID))
+                .on(INSPECT, DockerCommandResult.timeout());
+
+        for (WorkloadListing.Problem problem : List.of(
+                WorkloadListing.Problem.RUNTIME_UNAVAILABLE,
+                WorkloadListing.Problem.TIMED_OUT,
+                WorkloadListing.Problem.RUNTIME_UNAVAILABLE,
+                WorkloadListing.Problem.TIMED_OUT)) {
+            assertEquals(
+                    new WorkloadListing.Unavailable(problem),
+                    runtime.list(IDENTITY.nodeId(), TIMEOUT)
+            );
+        }
+
+        docker.assertFinished();
+    }
+
+    // ========================================================
+    // I. Scripted responses
     // ========================================================
 
     private static WorkloadOutcome succeeded(WorkloadState state) {
@@ -871,6 +1047,37 @@ class DockerWorkloadRuntimeTest {
                 networkAttached,
                 REQUESTED_PORTS,
                 publishedPorts
+        ));
+    }
+
+    /** A listed container of a workload of this node. */
+    private static DockerCommandResult listed(
+            String containerId,
+            UUID workloadId,
+            String status,
+            int exitCode
+    ) {
+        return output("""
+                {"id":"%s","status":"%s","exitCode":%d,\
+                "startedAt":"%s","labels":{\
+                "com.cloudforge.managed":"true",\
+                "com.cloudforge.node-id":"%s",\
+                "com.cloudforge.workload-id":"%s",\
+                "com.cloudforge.generation":"1"},\
+                "limits":{"nanoCpus":250000000,\
+                "memoryBytes":67108864,\
+                "memorySwapBytes":67108864,\
+                "processes":256},\
+                "networkAttached":true,\
+                "requestedPorts":{},\
+                "publishedPorts":{}}
+                """.formatted(
+                containerId,
+                status,
+                exitCode,
+                FIRST_START,
+                IDENTITY.nodeId(),
+                workloadId
         ));
     }
 

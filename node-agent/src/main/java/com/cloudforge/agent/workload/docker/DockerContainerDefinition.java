@@ -14,6 +14,8 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Maps a workload to its Docker name, labels and options.
@@ -57,6 +59,49 @@ final class DockerContainerDefinition {
 
     static String containerName(WorkloadIdentity identity) {
         return NAME_PREFIX + identity.workloadId();
+    }
+
+    /**
+     * Docker filters selecting the managed containers of a node.
+     */
+    static List<String> nodeFilters(UUID nodeId) {
+        return List.of(
+                "--filter", "label=" + MANAGED_LABEL + "=true",
+                "--filter", "label=" + NODE_ID_LABEL + "=" + nodeId
+        );
+    }
+
+    /**
+     * Reads the workload identity from container labels.
+     *
+     * Returns empty unless the labels name this node and a
+     * valid workload ID and generation.
+     */
+    static Optional<WorkloadIdentity> identityOf(
+            UUID nodeId,
+            Map<String, String> labels
+    ) {
+        try {
+            String workloadId = labels.get(WORKLOAD_ID_LABEL);
+            UUID parsedId = UUID.fromString(workloadId);
+
+            if (!parsedId.toString().equals(workloadId)) {
+                return Optional.empty();
+            }
+
+            WorkloadIdentity identity = new WorkloadIdentity(
+                    nodeId,
+                    parsedId,
+                    Long.parseLong(labels.get(GENERATION_LABEL))
+            );
+
+            return isOwnedBy(identity, labels)
+                    ? Optional.of(identity)
+                    : Optional.empty();
+
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
     }
 
     /**

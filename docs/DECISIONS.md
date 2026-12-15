@@ -3889,3 +3889,81 @@ because attempt, lease token and content identify it.
 **Consequence:** An Agent whose clock is behind the Control
 Plane rejects its assignments and logs the reason. Clocks must
 be synchronized.
+
+
+## ADR-174 - Workload Status Reports
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** The Control Plane knows the desired state of each
+workload, but a command result describes one moment only. A
+container can stop, restart or disappear later without any
+command.
+
+**Decision:** The Agent reports container states in a separate
+request, POST /api/v1/agents/{nodeId}/workloads/status, from
+its own thread. It reports every 15 seconds and soon after each
+start, stop or restart. One report names up to 100 workloads;
+more workloads use several reports.
+
+A report takes its sequence from the persisted counter of the
+heartbeats, so all messages of a node carry one increasing
+sequence. The Control Plane accepts a report only for the
+current registration epoch and with a sequence above the last
+accepted report. A failed report is not sent again: the next
+one reads the runtime again and uses a new sequence.
+
+The Control Plane answers each workload with RECORDED,
+UNCHANGED, STALE_GENERATION or UNKNOWN_WORKLOAD. A workload of
+another node gets the same answer as an unknown one. Only a
+changed state, container ID or exit code writes a workload
+event. The observation time is the time the Control Plane
+received the report.
+
+The observed state comes only from these reports, never from
+command results.
+
+**Rationale:** A separate request keeps heartbeats small and
+independent of Docker. Sharing the heartbeat counter needs no
+new file on the node, and one reporting thread keeps readings
+in order.
+
+**Consequence:** While the Agent and Docker respond, an
+observation is about 15 seconds old at most. Containers that
+disappeared while the Agent was not running are not reported
+as absent; the inventory of D3.10 finds them.
+
+
+## ADR-175 - Reading Workload State on the Node
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** Docker also shows containers that are paused,
+restarting, being removed or dead, and the list can change
+while the Agent reads it. A wrong ABSENT could later lead to a
+second container for the same workload.
+
+**Decision:** List only containers with the CloudForge label
+and the label of this node, inspect each one and take the
+workload identity from its labels. Report created, running and
+exited containers.
+
+A container in another state, or several containers for one
+workload, leave the workload undetermined: it is not reported
+and keeps its last observation.
+
+Report ABSENT only for a workload that an earlier report of the
+same Agent process contained and whose container a complete
+listing no longer finds. If Docker cannot be reached, does not
+answer in time or returns a container that cannot be read, send
+no report.
+
+**Rationale:** Reporting nothing is safe, because the last
+observation remains and its time shows its age.
+
+**Consequence:** A paused container keeps its last reported
+state until it runs again or disappears.

@@ -2,6 +2,7 @@ package com.cloudforge.agent.workload.docker;
 
 import com.cloudforge.agent.workload.WorkloadFailureReason;
 import com.cloudforge.agent.workload.WorkloadIdentity;
+import com.cloudforge.agent.workload.WorkloadListing;
 import com.cloudforge.agent.workload.WorkloadObservation;
 import com.cloudforge.agent.workload.WorkloadOutcome;
 import com.cloudforge.agent.workload.WorkloadRuntime;
@@ -44,6 +45,7 @@ import static com.cloudforge.agent.workload.WorkloadRuntimeContract.assertFailed
 import static com.cloudforge.agent.workload.WorkloadRuntimeContract.observed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -327,6 +329,57 @@ class DockerWorkloadRuntimeIntegrationTest
 
         assertTrue(before.contains("running"));
         assertEquals(before, describeContainer(name));
+    }
+
+    /**
+     * Containers without a reportable state are named, so their
+     * workloads are not taken for absent.
+     */
+    @Test
+    void shouldListPausedAndDuplicatedWorkloadsAsUndetermined()
+            throws Exception {
+
+        WorkloadSpec paused = newSpec();
+        WorkloadSpec duplicated = newSpec();
+        WorkloadSpec running = newSpec();
+
+        for (WorkloadSpec spec : List.of(paused, duplicated, running)) {
+            observed(runtime.start(spec, TIMEOUT));
+        }
+
+        docker("container", "pause", containerName(paused));
+
+        // A second container that carries the same identity.
+        WorkloadIdentity copy = duplicated.identity();
+        docker(
+                "container", "create",
+                "--label", DockerContainerDefinition.MANAGED_LABEL
+                        + "=true",
+                "--label", DockerContainerDefinition.NODE_ID_LABEL
+                        + "=" + copy.nodeId(),
+                "--label", DockerContainerDefinition.WORKLOAD_ID_LABEL
+                        + "=" + copy.workloadId(),
+                "--label", DockerContainerDefinition.GENERATION_LABEL
+                        + "=" + copy.generation(),
+                IMAGE.value()
+        );
+
+        WorkloadListing.Listed listed = assertInstanceOf(
+                WorkloadListing.Listed.class,
+                runtime.list(TEST_NODE_ID, TIMEOUT)
+        );
+
+        assertEquals(
+                List.of(running.identity()),
+                listed.observations()
+                        .stream()
+                        .map(WorkloadObservation::identity)
+                        .toList()
+        );
+        assertEquals(
+                Set.of(paused.identity(), duplicated.identity()),
+                Set.copyOf(listed.undetermined())
+        );
     }
 
     // ========================================================

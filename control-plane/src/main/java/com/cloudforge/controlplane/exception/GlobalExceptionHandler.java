@@ -13,6 +13,7 @@ import com.cloudforge.controlplane.node.exception.NodeRegistrationException;
 import com.cloudforge.controlplane.node.exception.NodeHeartbeatException;
 import com.cloudforge.controlplane.workload.exception.PlacementException;
 import com.cloudforge.controlplane.workload.exception.UnschedulableWorkloadException;
+import com.cloudforge.controlplane.workload.exception.WorkloadReportException;
 import com.cloudforge.controlplane.command.exception.CommandClaimException;
 import com.cloudforge.controlplane.command.domain.CommandResultRejectedException;
 import com.cloudforge.controlplane.command.validation.CommandResultValidationException;
@@ -188,6 +189,40 @@ public class GlobalExceptionHandler {
                                         HttpStatus.CONFLICT,
                                         "OPERATION_IN_PROGRESS",
                                         "The previous operation has not finished",
+                                        request);
+                };
+        }
+
+        // ==========================================
+        // Workload status reports
+        // ==========================================
+
+        @ExceptionHandler(WorkloadReportException.class)
+        public ResponseEntity<ApiErrorResponse> handleWorkloadReport(
+                        WorkloadReportException exception,
+                        HttpServletRequest request) {
+
+                return switch (exception.getReason()) {
+
+                        case INVALID_REQUEST ->
+                                validationError(request);
+
+                        case REGISTRATION_EPOCH_MISMATCH -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "REGISTRATION_EPOCH_MISMATCH",
+                                        "Node registration epoch does not match",
+                                        request);
+
+                        case STALE_REPORT -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "STALE_REPORT",
+                                        "Report sequence is stale or duplicated",
+                                        request);
+
+                        case NODE_NOT_ELIGIBLE -> buildResponse(
+                                        HttpStatus.FORBIDDEN,
+                                        "ACCESS_DENIED",
+                                        "Node access denied",
                                         request);
                 };
         }

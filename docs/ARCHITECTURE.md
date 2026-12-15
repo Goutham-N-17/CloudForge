@@ -206,7 +206,8 @@ The com.cloudforge.agent.workload package defines:
 
 | Type | Responsibility |
 |---|---|
-| WorkloadRuntime | Start, stop, restart and inspect operations |
+| WorkloadRuntime | Start, stop, restart, inspect and list operations |
+| WorkloadListing | Workloads of a node, or why they could not be read |
 | WorkloadSpec | Validated desired container configuration |
 | WorkloadIdentity | Node, workload and generation identity |
 | WorkloadObservation | Container state read from the runtime |
@@ -321,6 +322,43 @@ ADR-169.
 
 See ADR-170 to ADR-173.
 
+### Workload Status Reporting
+
+The Agent reports container states independently of heartbeats
+and commands:
+
+| Type | Responsibility |
+|---|---|
+| WorkloadStatusReporter | Lists, compares and reports from its own thread |
+| ReportingWorkloadRuntime | Requests a report after each start, stop or restart |
+| ReportTrigger | Combines requests that arrive between two reports |
+| WorkloadStatusController | Receives reports, see API_CONTRACTS.md |
+| WorkloadStatusService | Checks and stores observations |
+
+    Node Agent                                Control Plane
+       | every 15 s or after a change              |
+       | list labelled containers                  |
+       | inspect each container                    |
+       | reserve next sequence                     |
+       |-- POST .../workloads/status ------------->|
+       |                                           | lock node
+       |                                           | check epoch and sequence
+       |                                           | lock workloads by ID
+       |                                           | store changes and events
+       |<-- outcome per workload ------------------|
+
+| Situation on the node | Report |
+|---|---|
+| Container created, running or exited | Its state |
+| Container reported before, now missing | ABSENT |
+| Container paused, restarting, being removed or dead | Nothing |
+| Several containers for one workload | Nothing |
+| Docker unavailable or answer unreadable | No report |
+
+A temporary failure is followed by a new reading after 2 to 30
+seconds. A rejected credential or request ends the Agent, as it
+does for heartbeats. See ADR-174 and ADR-175.
+
 ## State Ownership and Consistency
 
 | State | Authoritative owner |
@@ -337,6 +375,7 @@ See ADR-170 to ADR-173.
 | Desired workload state and placement | Control Plane and PostgreSQL |
 | Resource reservations | Control Plane and PostgreSQL |
 | Actual container state | Docker on the node |
+| Last observed container state | Control Plane, from Agent reports |
 
 The Control Plane validates incoming requests against
 its authoritative state before accepting lifecycle changes.
@@ -376,7 +415,6 @@ production security deployment.
 
 ## Planned Components
 
-- Workload status reporting.
 - Full workload inventory reconciliation.
 - Replacement of a deployment by a newer release.
 - Database provisioning.

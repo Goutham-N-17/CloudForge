@@ -1177,6 +1177,12 @@ A new workload has no observed state. The container ID is
 stored only as part of an observation. The workload ID remains
 the stable identity.
 
+Since D3.09 the observations come from the workload status
+reports of the Agent. The node row keeps the last accepted
+report sequence in last_report_sequence. An observation that
+changes the state, container ID or exit code also writes a
+workload_events row with source STATUS_REPORT; see ADR-174.
+
 ### Verification
 
 The migration is applied to an isolated PostgreSQL schema, once

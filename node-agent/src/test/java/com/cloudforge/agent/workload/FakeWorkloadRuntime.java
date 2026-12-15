@@ -150,6 +150,45 @@ final class FakeWorkloadRuntime implements WorkloadRuntime {
         });
     }
 
+    @Override
+    public synchronized WorkloadListing list(
+            UUID nodeId,
+            Duration timeout
+    ) throws InterruptedException {
+
+        Objects.requireNonNull(nodeId, "Node ID is required");
+
+        if (timeout.isZero() || timeout.isNegative()) {
+            throw new IllegalArgumentException(
+                    "Operation timeout must be positive"
+            );
+        }
+
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException(
+                    "Workload operation interrupted"
+            );
+        }
+
+        if (nextFailure != null) {
+            nextFailure = null;
+            return new WorkloadListing.Unavailable(
+                    WorkloadListing.Problem.RUNTIME_UNAVAILABLE
+            );
+        }
+
+        return new WorkloadListing.Listed(containers.values()
+                .stream()
+                .filter(container -> container.spec()
+                        .identity()
+                        .nodeId()
+                        .equals(nodeId))
+                .map(container -> succeeded(container))
+                .map(outcome -> ((WorkloadOutcome.Succeeded) outcome)
+                        .observation())
+                .toList());
+    }
+
     // ========================================================
     // C. Shared rules
     // ========================================================

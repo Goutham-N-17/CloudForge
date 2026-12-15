@@ -1,6 +1,7 @@
 package com.cloudforge.agent.workload;
 
 import java.time.Duration;
+import java.util.UUID;
 
 /**
  * Manages workload containers on the local node.
@@ -64,6 +65,18 @@ public interface WorkloadRuntime {
      */
     WorkloadOutcome inspect(
             WorkloadIdentity identity,
+            Duration timeout
+    ) throws InterruptedException;
+
+    /**
+     * Reads the state of every workload container that carries
+     * the labels of this node, without changing anything.
+     *
+     * A workload ID found on more than one container is left
+     * out, because neither container can be trusted.
+     */
+    WorkloadListing list(
+            UUID nodeId,
             Duration timeout
     ) throws InterruptedException;
 }

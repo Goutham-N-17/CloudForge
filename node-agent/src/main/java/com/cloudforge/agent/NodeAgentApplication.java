@@ -35,6 +35,10 @@ import com.cloudforge.agent.runtime.AgentRuntimeSupervisor;
 
 import com.cloudforge.agent.workload.WorkloadRuntime;
 import com.cloudforge.agent.workload.docker.DockerWorkloadRuntime;
+import com.cloudforge.agent.workload.report.ReportTrigger;
+import com.cloudforge.agent.workload.report.ReportingWorkloadRuntime;
+import com.cloudforge.agent.workload.report.WorkloadReportException;
+import com.cloudforge.agent.workload.report.WorkloadStatusReporter;
 
 import com.cloudforge.common.enums.CommandType;
 import com.cloudforge.common.enums.NodeStatus;
@@ -202,8 +206,11 @@ public final class NodeAgentApplication {
                                 NoOpCommandExecutor noOpExecutor = new NoOpCommandExecutor(
                                                 payloadValidator);
 
-                                WorkloadRuntime workloadRuntime = new DockerWorkloadRuntime(
-                                                System.out::println);
+                                ReportTrigger reportTrigger = new ReportTrigger();
+
+                                WorkloadRuntime workloadRuntime = new ReportingWorkloadRuntime(
+                                                new DockerWorkloadRuntime(System.out::println),
+                                                reportTrigger::request);
 
                                 Clock clock = Clock.systemUTC();
 
@@ -274,11 +281,21 @@ public final class NodeAgentApplication {
                                 // Independent worker supervision
                                 // ========================================================
 
+                                WorkloadStatusReporter statusReporter = new WorkloadStatusReporter(
+                                                identity,
+                                                workloadRuntime,
+                                                sequenceStore::reserveNext,
+                                                client::reportWorkloadStatus,
+                                                reportTrigger::await,
+                                                System.out::println);
+
                                 AgentRuntimeSupervisor supervisor = new AgentRuntimeSupervisor(
 
                                                 heartbeatLoop::run,
 
                                                 commandPollingLoop::run,
+
+                                                statusReporter::run,
 
                                                 System.out::println);
 
@@ -338,6 +355,14 @@ public final class NodeAgentApplication {
                                                         + exception.isSubmissionOutcomeUncertain());
 
                         return 1;
+                } catch (WorkloadReportException exception) {
+
+                        System.err.println(
+                                        "Agent workload reporting terminated: "
+                                                        + exception.reason().name());
+
+                        return 1;
+
                 } catch (IllegalArgumentException exception) {
 
                         System.err.println(

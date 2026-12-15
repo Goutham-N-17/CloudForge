@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Behavior every WorkloadRuntime implementation must satisfy.
@@ -339,7 +340,38 @@ public interface WorkloadRuntimeContract {
     }
 
     // ========================================================
-    // E. Assertions
+    // E. Listing
+    // ========================================================
+
+    @Test
+    default void shouldListOnlyWorkloadsOfTheNode()
+            throws InterruptedException {
+
+        WorkloadSpec spec = newSpec();
+        UUID nodeId = spec.identity().nodeId();
+
+        WorkloadObservation started =
+                observed(runtime().start(spec, TIMEOUT));
+
+        WorkloadListing.Listed listed = assertInstanceOf(
+                WorkloadListing.Listed.class,
+                runtime().list(nodeId, TIMEOUT)
+        );
+
+        assertTrue(listed.observations().contains(started));
+        assertTrue(listed.observations()
+                .stream()
+                .allMatch(observation -> observation.identity()
+                        .nodeId()
+                        .equals(nodeId)));
+        assertEquals(
+                new WorkloadListing.Listed(List.of()),
+                runtime().list(UUID.randomUUID(), TIMEOUT)
+        );
+    }
+
+    // ========================================================
+    // F. Assertions
     // ========================================================
 
     static WorkloadObservation observed(

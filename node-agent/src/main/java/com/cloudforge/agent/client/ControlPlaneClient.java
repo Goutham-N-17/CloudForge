@@ -11,6 +11,11 @@ import com.cloudforge.agent.identity.AgentIdentity;
 import com.cloudforge.agent.heartbeat.HeartbeatException;
 import com.cloudforge.agent.heartbeat.HeartbeatFailureReason;
 import com.cloudforge.agent.json.HeartbeatResponseReader;
+import com.cloudforge.agent.dto.AgentWorkloadStatusRequest;
+import com.cloudforge.agent.dto.AgentWorkloadStatusResponse;
+import com.cloudforge.agent.json.WorkloadStatusResponseReader;
+import com.cloudforge.agent.workload.report.WorkloadReportException;
+import com.cloudforge.agent.workload.report.WorkloadReportFailureReason;
 import com.cloudforge.agent.command.CommandClaimException;
 import com.cloudforge.agent.command.CommandClaimFailureReason;
 import com.cloudforge.agent.command.CommandResultException;
@@ -41,6 +46,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 public final class ControlPlaneClient {
@@ -60,6 +66,10 @@ public final class ControlPlaneClient {
         private static final int MAXIMUM_REGISTRATION_RESPONSE_BYTES = 16 * 1024;
 
         private static final int MAXIMUM_HEARTBEAT_RESPONSE_BYTES = 16 * 1024;
+
+        private static final int MAXIMUM_WORKLOAD_STATUS_RESPONSE_BYTES = 32 * 1024;
+
+        private final WorkloadStatusResponseReader workloadStatusResponseReader = new WorkloadStatusResponseReader();
 
         private final HeartbeatResponseReader heartbeatResponseReader = new HeartbeatResponseReader();
 
@@ -264,6 +274,148 @@ public final class ControlPlaneClient {
                 }
 
                 return heartbeatResponse;
+        }
+
+        /**
+         * Sends a workload status report. The report is never
+         * repeated after a failure.
+         */
+        public AgentWorkloadStatusResponse reportWorkloadStatus(
+                        AgentIdentity identity,
+                        AgentWorkloadStatusRequest statusRequest)
+                        throws WorkloadReportException, InterruptedException {
+
+                HttpRequest request;
+
+                try {
+
+                        if (!identity.matchesControlPlane(
+                                        config.controlPlaneUrl())
+                                        || identity.registrationEpoch() != statusRequest.registrationEpoch()) {
+
+                                throw new IllegalArgumentException(
+                                                "Report identity mismatch");
+                        }
+
+                        request = HttpRequest.newBuilder()
+                                        .uri(config.controlPlaneUrl().resolve(
+                                                        "/api/v1/agents/"
+                                                                        + identity.nodeId()
+                                                                        + "/workloads/status"))
+                                        .timeout(config.requestTimeout())
+                                        .header("Accept", "application/json")
+                                        .header("Content-Type", "application/json")
+                                        .header(
+                                                        "Authorization",
+                                                        "Bearer " + identity.credential())
+                                        .POST(HttpRequest.BodyPublishers.ofString(
+                                                        objectMapper.writeValueAsString(
+                                                                        statusRequest),
+                                                        StandardCharsets.UTF_8))
+                                        .build();
+
+                } catch (IOException | RuntimeException exception) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.REQUEST_PREPARATION_FAILED);
+                }
+
+                HttpResponse<byte[]> response;
+
+                try {
+
+                        response = httpExecutor.execute(
+                                        request,
+                                        config.requestTimeout(),
+                                        MAXIMUM_WORKLOAD_STATUS_RESPONSE_BYTES);
+
+                } catch (HttpTimeoutException exception) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.REQUEST_TIMEOUT);
+
+                } catch (IOException exception) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.TRANSPORT_FAILURE);
+                }
+
+                requireSuccessfulReport(response.statusCode());
+
+                if (!hasSupportedJsonContentType(response.headers())) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.INVALID_CONTENT_TYPE);
+                }
+
+                AgentWorkloadStatusResponse statusResponse;
+
+                try {
+
+                        statusResponse = workloadStatusResponseReader.read(
+                                        StrictUtf8Decoder.decode(response.body()));
+
+                } catch (IOException exception) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.INVALID_RESPONSE);
+                }
+
+                List<UUID> reported = statusRequest.observations()
+                                .stream()
+                                .map(AgentWorkloadStatusRequest.Observation::workloadId)
+                                .toList();
+
+                List<UUID> acknowledged = statusResponse.results()
+                                .stream()
+                                .map(AgentWorkloadStatusResponse.Result::workloadId)
+                                .toList();
+
+                if (!identity.nodeId().equals(statusResponse.nodeId())
+                                || identity.registrationEpoch() != statusResponse.registrationEpoch()
+                                || statusRequest.sequence() != statusResponse.acceptedSequence()
+                                || !reported.equals(acknowledged)) {
+
+                        throw new WorkloadReportException(
+                                        WorkloadReportFailureReason.RESPONSE_IDENTITY_MISMATCH);
+                }
+
+                return statusResponse;
+        }
+
+        private static void requireSuccessfulReport(
+                        int status) throws WorkloadReportException {
+
+                if (status == 200) {
+                        return;
+                }
+
+                throw new WorkloadReportException(switch (status) {
+
+                        case 400 ->
+                                WorkloadReportFailureReason.REQUEST_REJECTED;
+
+                        case 401 ->
+                                WorkloadReportFailureReason.AUTHENTICATION_FAILED;
+
+                        case 403 ->
+                                WorkloadReportFailureReason.ACCESS_DENIED;
+
+                        case 408 ->
+                                WorkloadReportFailureReason.REQUEST_TIMEOUT;
+
+                        case 409 ->
+                                WorkloadReportFailureReason.REPORT_CONFLICT;
+
+                        case 429 ->
+                                WorkloadReportFailureReason.RATE_LIMITED;
+
+                        default -> status >= 500 && status <= 599
+
+                                        ? WorkloadReportFailureReason.SERVER_ERROR
+
+                                        : WorkloadReportFailureReason.UNEXPECTED_HTTP_STATUS;
+                });
         }
 
         private HttpRequest prepareHeartbeatRequest(
