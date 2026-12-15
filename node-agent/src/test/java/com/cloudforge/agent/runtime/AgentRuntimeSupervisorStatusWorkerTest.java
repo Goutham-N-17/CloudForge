@@ -84,11 +84,18 @@ class AgentRuntimeSupervisorStatusWorkerTest {
 
         WorkloadReportException ended = new WorkloadReportException(
                 WorkloadReportFailureReason.AUTHENTICATION_FAILED);
+        CountDownLatch heartbeatEntered = new CountDownLatch(1);
         AtomicBoolean heartbeatExited = new AtomicBoolean();
+
+        // The status worker fails only after the heartbeat worker
+        // is running. Otherwise the supervisor may interrupt the
+        // heartbeat thread before its worker body starts, and the
+        // test would depend on thread scheduling.
 
         AgentRuntimeSupervisor supervisor = new AgentRuntimeSupervisor(
                 () -> {
                     try {
+                        heartbeatEntered.countDown();
                         new CountDownLatch(1).await();
                     } finally {
                         heartbeatExited.set(true);
@@ -96,6 +103,7 @@ class AgentRuntimeSupervisorStatusWorkerTest {
                 },
                 BLOCKING,
                 () -> {
+                    assertTrue(heartbeatEntered.await(5, TimeUnit.SECONDS));
                     throw ended;
                 },
                 logs::add

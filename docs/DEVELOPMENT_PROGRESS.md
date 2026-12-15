@@ -3907,4 +3907,11 @@ twice, so that setup remains for tests only.
 | Separate distributed E2E run | 20/20 |
 | Separate real Docker run, Docker 29.10.0 | 28/28 |
 | Separate real Docker run, Docker 29.4.1 | 28/28 |
-| Maven clean verify duration | 2 min 33 s |
+| Maven clean verify duration | 3 min 00 s |
+
+The first feature branch CI run failed in the status worker supervisor test added by D3.09. When the status worker failed at once, the supervisor could interrupt the heartbeat thread before its worker started, so the test expected an exit that never had to happen. The test now lets the status worker fail only after the heartbeat worker runs. The test failed every time when the heartbeat thread was delayed and passed after the change, and the common and Agent suites were then run five times on two CPUs before the next push.
+
+| Stability check | Result |
+|---|---:|
+| Status worker supervisor test repeated on one CPU | 2003 passed, 0 failures |
+| Common and Agent suites, five runs on two CPUs | 5 x 5602 run, 0 failures |
