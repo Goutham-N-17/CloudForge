@@ -193,9 +193,9 @@ consists of:
 - Separate workload status updates.
 - Periodic full workload inventory reconciliation.
 
-Lightweight node heartbeats are implemented.
-The workload-specific reporting and reconciliation
-components remain future work.
+All three parts are implemented: heartbeats since
+Day 01, status updates since D3.09 and inventories since
+D3.10.
 
 ## Workload Runtime Boundary
 
@@ -359,6 +359,48 @@ A temporary failure is followed by a new reading after 2 to 30
 seconds. A rejected credential or request ends the Agent, as it
 does for heartbeats. See ADR-174 and ADR-175.
 
+### Workload Inventory Reconciliation
+
+A status report cannot show that a container disappeared while
+the Agent was not running. A complete inventory can:
+
+| Type | Responsibility |
+|---|---|
+| WorkloadStatusReporter | Sends an inventory instead of a report when one is due |
+| WorkloadStatusController | Receives inventories, see API_CONTRACTS.md |
+| ReportingNodeGuard | Locks and checks the node for reports and inventories |
+| WorkloadInventoryService | Compares the inventory with the workloads of the node |
+
+    Node Agent                                Control Plane
+       | at start, every 5 min, or when a          |
+       | heartbeat answer asks, at most every 30 s |
+       | list labelled containers                  |
+       | reserve next sequence                     |
+       |-- POST .../workloads/inventory ---------->|
+       |                                           | lock node
+       |                                           | check epoch and sequence
+       |                                           | lock restarts without result
+       |                                           | lock workloads by ID
+       |                                           | compare and record
+       |                                           | fail restarts without result
+       |                                           | complete reconciliation
+       |                                           |   if nothing is untracked
+       |<-- counts and reconciliationRequired -----|
+
+| Finding | Action |
+|---|---|
+| Container agrees with the desired state | Recorded |
+| No container | Recorded as ABSENT, reservation kept |
+| Container disagrees with the desired state | Recorded, nothing started or stopped |
+| Container of another generation | Counted, not recorded |
+| Container without a reportable state | Last observation kept |
+| Container of no workload | Counted, never removed |
+
+The locks follow the order node, command, workload of the
+command result path. The Agent reads Docker before it sends
+the inventory, so no lock is held during Docker calls. See
+ADR-176 to ADR-178.
+
 ## State Ownership and Consistency
 
 | State | Authoritative owner |
@@ -415,7 +457,6 @@ production security deployment.
 
 ## Planned Components
 
-- Full workload inventory reconciliation.
 - Replacement of a deployment by a newer release.
 - Database provisioning.
 - Monitoring dashboards.
@@ -427,15 +468,16 @@ production security deployment.
 
 ## Current Limitations
 
-- A newly enrolled node receives no workloads, because its
-  required reconciliation is not implemented yet.
 - One operator token protects the deployment API. There are
   no users or roles.
 - An Agent executes one command at a time.
 - Exactly-once external side effects are not guaranteed.
 - Unknown or unsafe execution outcomes require
   reconciliation.
-- Full workload reconciliation is not implemented.
+- Missing and mismatched workloads are reported, not
+  corrected automatically.
+- A container that appears after reconciliation is counted
+  but does not stop new starts on the node.
 - Automatic operating-system-level Agent process
   restart is not implemented.
 - Full Control Plane outage recovery has not been
@@ -1548,7 +1590,7 @@ Heartbeat recovery does not clear this requirement.
 
 Heartbeat processing also detects an exceeded unreachable timeout independently of the background monitor. This prevents delayed monitoring from bypassing reconciliation protection.
 
-Only the future workload inventory reconciliation workflow may clear the requirement.
+Only an accepted workload inventory without untracked containers clears the requirement, see Workload Inventory Reconciliation.
 
 ### Scheduling eligibility
 

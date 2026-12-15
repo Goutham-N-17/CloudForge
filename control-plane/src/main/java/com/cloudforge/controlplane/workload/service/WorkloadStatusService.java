@@ -1,8 +1,5 @@
 package com.cloudforge.controlplane.workload.service;
 
-import com.cloudforge.common.enums.NodeStatus;
-import com.cloudforge.controlplane.auth.exception.AuthenticationException;
-import com.cloudforge.controlplane.auth.service.NodeAuthenticationService;
 import com.cloudforge.controlplane.node.entity.Node;
 import com.cloudforge.controlplane.node.repository.NodeRepository;
 import com.cloudforge.controlplane.workload.domain.ObservationOutcome;
@@ -41,30 +38,30 @@ import java.util.UUID;
 @Service
 public class WorkloadStatusService {
 
+    private final ReportingNodeGuard guard;
+
     private final NodeRepository nodes;
 
     private final WorkloadRepository workloads;
 
     private final WorkloadEventRepository events;
 
-    private final NodeAuthenticationService authentication;
-
     private final Validator validator;
 
     private final Clock clock;
 
     public WorkloadStatusService(
+            ReportingNodeGuard guard,
             NodeRepository nodes,
             WorkloadRepository workloads,
             WorkloadEventRepository events,
-            NodeAuthenticationService authentication,
             Validator validator,
             Clock clock
     ) {
+        this.guard = guard;
         this.nodes = nodes;
         this.workloads = workloads;
         this.events = events;
-        this.authentication = authentication;
         this.validator = validator;
         this.clock = clock;
     }
@@ -82,30 +79,12 @@ public class WorkloadStatusService {
                     .INVALID_REQUEST);
         }
 
-        Node node = nodes.findByIdForUpdate(nodeId)
-                .orElseThrow(() -> new AuthenticationException(
-                        AuthenticationException.Reason
-                                .INVALID_CREDENTIAL
-                ));
-
-        authentication.authenticate(nodeId, rawCredential);
-
-        if (node.getStatus() == NodeStatus.DISABLED
-                || node.getStatus() == NodeStatus.REMOVED) {
-            throw rejected(WorkloadReportException.Reason
-                    .NODE_NOT_ELIGIBLE);
-        }
-
-        if (report.registrationEpoch()
-                != node.getRegistrationEpoch()) {
-            throw rejected(WorkloadReportException.Reason
-                    .REGISTRATION_EPOCH_MISMATCH);
-        }
-
-        if (report.sequence() <= node.getLastReportSequence()) {
-            throw rejected(WorkloadReportException.Reason
-                    .STALE_REPORT);
-        }
+        Node node = guard.lock(
+                nodeId,
+                rawCredential,
+                report.registrationEpoch(),
+                report.sequence()
+        );
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         Map<UUID, ObservationOutcome> outcomes = new HashMap<>();

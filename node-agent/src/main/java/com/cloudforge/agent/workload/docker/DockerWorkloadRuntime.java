@@ -371,6 +371,7 @@ public final class DockerWorkloadRuntime
 
         Map<UUID, List<ListedContainer>> byWorkload =
                 new LinkedHashMap<>();
+        int unidentified = 0;
 
         for (String containerId : containerIds) {
 
@@ -417,18 +418,26 @@ public final class DockerWorkloadRuntime
                 );
             }
 
-            // Labels that name no workload of this node.
-            DockerContainerDefinition
-                    .identityOf(nodeId, container.get().labels())
-                    .ifPresent(identity -> byWorkload
-                            .computeIfAbsent(
-                                    identity.workloadId(),
-                                    key -> new ArrayList<>()
-                            )
-                            .add(new ListedContainer(
-                                    identity,
-                                    container.get().observe(identity)
-                            )));
+            Optional<WorkloadIdentity> identity =
+                    DockerContainerDefinition.identityOf(
+                            nodeId,
+                            container.get().labels()
+                    );
+
+            // Labels of the node, but no valid workload identity.
+            if (identity.isEmpty()) {
+                unidentified++;
+                continue;
+            }
+
+            byWorkload.computeIfAbsent(
+                            identity.get().workloadId(),
+                            key -> new ArrayList<>()
+                    )
+                    .add(new ListedContainer(
+                            identity.get(),
+                            container.get().observe(identity.get())
+                    ));
         }
 
         List<WorkloadObservation> observations = new ArrayList<>();
@@ -458,7 +467,11 @@ public final class DockerWorkloadRuntime
             );
         });
 
-        return new WorkloadListing.Listed(observations, undetermined);
+        return new WorkloadListing.Listed(
+                observations,
+                undetermined,
+                unidentified
+        );
     }
 
     private record ListedContainer(

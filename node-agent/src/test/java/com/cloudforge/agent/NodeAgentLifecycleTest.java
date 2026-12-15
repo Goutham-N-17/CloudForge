@@ -25,7 +25,9 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -63,6 +65,8 @@ class NodeAgentLifecycleTest {
 
         private final List<Long> receivedSequences = new CopyOnWriteArrayList<>();
 
+        private final List<Long> inventorySequences = new CopyOnWriteArrayList<>();
+
         private final List<String> receivedCredentials = new CopyOnWriteArrayList<>();
 
         private final List<Process> processes = new ArrayList<>();
@@ -87,6 +91,10 @@ class NodeAgentLifecycleTest {
                 server.createContext(
                                 "/api/v1/agents/" + NODE_ID + "/commands/claim",
                                 this::handleCommandClaim);
+
+                server.createContext(
+                                "/api/v1/agents/" + NODE_ID + "/workloads/inventory",
+                                this::handleInventory);
 
                 server.start();
 
@@ -295,6 +303,56 @@ class NodeAgentLifecycleTest {
                 }
         }
 
+        /**
+         * Accepts the workload inventory that the Agent sends after
+         * its first heartbeat when Docker is available.
+         */
+        private void handleInventory(
+                        HttpExchange exchange) throws IOException {
+
+                try {
+
+                        long sequence = AgentJson.createMapper()
+                                        .readTree(exchange.getRequestBody()
+                                                        .readAllBytes())
+                                        .get("sequence")
+                                        .asLong();
+
+                        inventorySequences.add(sequence);
+
+                        byte[] bytes = """
+                                        {
+                                          "nodeId": "%s",
+                                          "registrationEpoch": 1,
+                                          "acceptedSequence": %d,
+                                          "reconciliationRequired": false,
+                                          "matching": 0,
+                                          "missing": 0,
+                                          "mismatched": 0,
+                                          "uncertain": 0,
+                                          "unexpected": 0,
+                                          "untracked": 0,
+                                          "resolvedCommands": 0
+                                        }
+                                        """.formatted(NODE_ID, sequence)
+                                        .getBytes(StandardCharsets.UTF_8);
+
+                        exchange.getResponseHeaders().set(
+                                        "Content-Type",
+                                        "application/json");
+
+                        exchange.sendResponseHeaders(
+                                        200,
+                                        bytes.length);
+
+                        exchange.getResponseBody().write(bytes);
+
+                } finally {
+
+                        exchange.close();
+                }
+        }
+
         private void initializeSequence()
                         throws IOException {
 
@@ -424,9 +482,26 @@ class NodeAgentLifecycleTest {
 
                 assertTrue(process.isAlive());
 
-                assertEquals(
-                                List.of(1L, 2L, 3L),
-                                receivedSequences.subList(0, 3));
+                // Workload inventories use the same sequence, so
+                // heartbeat sequences may have gaps.
+                List<Long> received = List.copyOf(receivedSequences);
+
+                List<Long> heartbeats = received.subList(0, 3);
+
+                assertEquals(1L, heartbeats.get(0));
+
+                assertTrue(
+                                heartbeats.get(0) < heartbeats.get(1)
+                                                && heartbeats.get(1) < heartbeats.get(2));
+
+                Set<Long> used = new HashSet<>(received);
+
+                for (long sequence : inventorySequences) {
+
+                        assertTrue(
+                                        used.add(sequence),
+                                        "Sequence used twice: " + sequence);
+                }
 
                 for (String authorization : receivedCredentials) {
 
@@ -472,6 +547,9 @@ class NodeAgentLifecycleTest {
 
                 assertTrue(
                                 output.contains("Heartbeat loop stopped"));
+
+                assertFalse(
+                                output.contains("Terminal workload inventory failure"));
 
                 assertFalse(output.contains(CREDENTIAL));
         }

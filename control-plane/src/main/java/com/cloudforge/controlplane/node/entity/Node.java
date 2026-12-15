@@ -355,6 +355,27 @@ public class Node {
         return reconciliationRequired;
     }
 
+    /**
+     * Ends the reconciliation that registration or a recovery
+     * from UNREACHABLE requires. Only a complete inventory
+     * without untracked containers may end it.
+     *
+     * @return whether the node required reconciliation
+     */
+    public boolean completeReconciliation(Instant now) {
+
+        Objects.requireNonNull(now, "now");
+
+        if (!reconciliationRequired) {
+            return false;
+        }
+
+        this.reconciliationRequired = false;
+        this.updatedAt = now;
+
+        return true;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

@@ -1,6 +1,7 @@
 package com.cloudforge.controlplane.command.repository;
 
 import com.cloudforge.common.enums.CommandStatus;
+import com.cloudforge.common.enums.CommandType;
 import com.cloudforge.controlplane.command.entity.Command;
 
 import com.cloudforge.controlplane.command.dto.CommandRecoveryCandidate;
@@ -104,6 +105,24 @@ public interface CommandRepository
 
         Optional<Command> findFirstByWorkloadIdOrderByCreatedAtDescIdDesc(
                         UUID workloadId);
+
+        /**
+         * Locks the commands of one type and status of a node
+         * in ID order. The node row must be locked first.
+         */
+        @Lock(LockModeType.PESSIMISTIC_WRITE)
+        @Query("""
+                        SELECT c
+                        FROM Command c
+                        WHERE c.nodeId = :nodeId
+                          AND c.commandType = :commandType
+                          AND c.status = :status
+                        ORDER BY c.id
+                        """)
+        List<Command> findAllByNodeTypeAndStatusForUpdate(
+                        @Param("nodeId") UUID nodeId,
+                        @Param("commandType") CommandType commandType,
+                        @Param("status") CommandStatus status);
 
         // ========================================================
         // E. Expired pending command candidates

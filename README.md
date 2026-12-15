@@ -18,7 +18,7 @@ platform services.
 | Day 02 - Node Agent and Command Engine | Completed and delivered |
 | Day 03 - Container and Workload Orchestration | In progress |
 
-Current milestone: D3.09 - Workload Status Reporting.
+Current milestone: D3.10 - Inventory Reconciliation and Recovery.
 
 ### Latest Verification Baseline
 
@@ -129,9 +129,9 @@ and WORKLOAD_RESTART.
   the container stopped.
 - The Agent reports the state of its containers every 15
   seconds and after each change.
-
-A newly enrolled node does not receive workloads yet, because
-the workload reconciliation it requires follows in D3.10.
+- A complete inventory of each node at Agent start, every five
+  minutes and after the node was unreachable. A node receives
+  new workloads once no untracked container remains on it.
 
 #### Automated Verification
 
@@ -146,7 +146,6 @@ the workload reconciliation it requires follows in D3.10.
 
 ### Planned
 
-- Workload inventory reconciliation.
 - Database provisioning.
 - Platform monitoring dashboards.
 - Gateway and rate limiting.
@@ -247,7 +246,8 @@ under server-issued execution leases.
 
 The command engine supports NO_OP and the three workload
 commands. The Agent reports container states separately.
-Workload inventory reconciliation remains future work.
+Complete inventories reconcile the observed state of each
+node.
 
 See [Architecture](docs/ARCHITECTURE.md) for detailed
 component responsibilities and architectural decisions.
@@ -752,7 +752,8 @@ for detailed verification and delivery history.
 | Transactional capacity reservations | Completed |
 | Capacity-aware node scheduler | Completed |
 | Deployment API and workload commands | Completed |
-| Workload status reporting | Implemented |
+| Workload status reporting | Completed |
+| Inventory reconciliation and recovery | Implemented |
 | Container and workload orchestration | In progress |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
@@ -769,7 +770,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 175 architecture decision records, including the Day 03 workload runtime, Docker adapter and workload persistence decisions.
+The project documents 178 architecture decision records, including the Day 03 workload runtime, Docker adapter and workload persistence decisions.
 
 ## Security and Development Notes
 

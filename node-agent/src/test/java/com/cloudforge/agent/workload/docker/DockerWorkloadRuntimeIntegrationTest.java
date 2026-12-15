@@ -382,6 +382,46 @@ class DockerWorkloadRuntimeIntegrationTest
         );
     }
 
+    /**
+     * A container with the labels of the node but without a valid
+     * workload identity is counted, because it may still use
+     * resources of the node.
+     */
+    @Test
+    void shouldCountContainerWithoutWorkloadIdentity() throws Exception {
+
+        WorkloadSpec running = newSpec();
+        observed(runtime.start(running, TIMEOUT));
+
+        docker(
+                "container", "create",
+                "--label", DockerContainerDefinition.MANAGED_LABEL
+                        + "=true",
+                "--label", DockerContainerDefinition.NODE_ID_LABEL
+                        + "=" + TEST_NODE_ID,
+                "--label", DockerContainerDefinition.WORKLOAD_ID_LABEL
+                        + "=not-a-workload",
+                "--label", DockerContainerDefinition.GENERATION_LABEL
+                        + "=1",
+                IMAGE.value()
+        );
+
+        WorkloadListing.Listed listed = assertInstanceOf(
+                WorkloadListing.Listed.class,
+                runtime.list(TEST_NODE_ID, TIMEOUT)
+        );
+
+        assertEquals(
+                List.of(running.identity()),
+                listed.observations()
+                        .stream()
+                        .map(WorkloadObservation::identity)
+                        .toList()
+        );
+        assertEquals(List.of(), listed.undetermined());
+        assertEquals(1, listed.unidentified());
+    }
+
     // ========================================================
     // C. Unavailable Docker and time limit
     // ========================================================

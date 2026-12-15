@@ -1,5 +1,7 @@
 package com.cloudforge.agent.workload.report;
 
+import com.cloudforge.agent.dto.AgentWorkloadInventoryRequest;
+import com.cloudforge.agent.dto.AgentWorkloadInventoryResponse;
 import com.cloudforge.agent.dto.AgentWorkloadStatusRequest;
 import com.cloudforge.agent.dto.AgentWorkloadStatusResponse;
 import com.cloudforge.agent.identity.AgentIdentity;
@@ -11,6 +13,7 @@ import com.cloudforge.agent.workload.WorkloadRuntime;
 import com.cloudforge.agent.workload.WorkloadSpec;
 import com.cloudforge.common.enums.WorkloadState;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
@@ -49,21 +52,37 @@ class WorkloadStatusReporterTest {
 
     private final ScriptedClient client = new ScriptedClient();
 
+    private final ScriptedInventoryClient inventories =
+            new ScriptedInventoryClient();
+
     private final List<String> messages = new ArrayList<>();
 
     private final List<Duration> waits = new ArrayList<>();
 
     private long sequence;
 
-    private final WorkloadStatusReporter reporter =
-            new WorkloadStatusReporter(
-                    IDENTITY,
-                    runtime,
-                    identity -> ++sequence,
-                    client,
-                    waits::add,
-                    messages::add
-            );
+    private long now;
+
+    private final WorkloadStatusReporter reporter = reporter();
+
+    /**
+     * Every reporter starts with an inventory. The tests count
+     * requests and sequences from the end of it.
+     */
+    @BeforeEach
+    void sendInitialInventory() throws Exception {
+
+        runtime.listed();
+
+        assertTrue(reporter.reportOnce());
+        assertEquals(1, inventories.requests.size());
+
+        sequence = 0;
+        inventories.requests.clear();
+        runtime.nodeIds.clear();
+        runtime.timeouts.clear();
+        messages.clear();
+    }
 
     // ========================================================
     // A. Regular reports
@@ -327,6 +346,7 @@ class WorkloadStatusReporterTest {
         runtime.listed(observation)
                 .listed(observation)
                 .listed(observation)
+                .listed(observation)
                 .listed(observation);
         client.answer()
                 .fail(WorkloadReportFailureReason.RATE_LIMITED)
@@ -338,9 +358,10 @@ class WorkloadStatusReporterTest {
                 runtime,
                 identity -> ++sequence,
                 client,
+                inventories,
                 maximum -> {
                     waits.add(maximum);
-                    if (waits.size() == 4) {
+                    if (waits.size() == 5) {
                         throw new InterruptedException("stop");
                     }
                 },
@@ -349,8 +370,11 @@ class WorkloadStatusReporterTest {
 
         assertThrows(InterruptedException.class, stopping::run);
 
+        // The first cycle sends the inventory.
+        assertEquals(1, inventories.requests.size());
         assertEquals(
                 List.of(
+                        WorkloadStatusReporter.REPORT_INTERVAL,
                         WorkloadStatusReporter.REPORT_INTERVAL,
                         Duration.ofSeconds(2),
                         Duration.ofSeconds(4),
@@ -366,8 +390,236 @@ class WorkloadStatusReporterTest {
     }
 
     // ========================================================
+    // E. Inventories
+    // ========================================================
+
+    @Test
+    void shouldSendInventoryBeforeFirstReport() throws Exception {
+
+        WorkloadStatusReporter starting = reporter();
+        WorkloadObservation running = running(identity());
+        WorkloadIdentity paused = identity();
+
+        runtime.listings.add(new WorkloadListing.Listed(
+                List.of(running),
+                List.of(paused),
+                2
+        ));
+
+        assertTrue(starting.reportOnce());
+
+        assertTrue(client.requests.isEmpty());
+        assertEquals(
+                List.of(new AgentWorkloadInventoryRequest(
+                        3,
+                        1,
+                        List.of(AgentWorkloadStatusRequest
+                                .Observation.of(running)),
+                        List.of(AgentWorkloadInventoryRequest
+                                .Undetermined.of(paused)),
+                        2
+                )),
+                inventories.requests
+        );
+        assertEquals(
+                List.of("Workload inventory accepted; sequence=1"
+                        + "; reconciliationRequired=true; matching=1"
+                        + "; missing=0; mismatched=0; uncertain=1"
+                        + "; unexpected=0; untracked=2"
+                        + "; resolvedCommands=0"),
+                messages
+        );
+    }
+
+    @Test
+    void shouldSendInventoryEveryFiveMinutes() throws Exception {
+
+        runtime.listed().listed().listed();
+
+        now = WorkloadStatusReporter.INVENTORY_INTERVAL.toNanos() - 1;
+        reporter.reportOnce();
+        assertTrue(inventories.requests.isEmpty());
+
+        now++;
+        reporter.reportOnce();
+        assertEquals(1, inventories.requests.size());
+
+        reporter.reportOnce();
+        assertEquals(1, inventories.requests.size());
+    }
+
+    @Test
+    void shouldSpaceRequestedInventories() throws Exception {
+
+        long spacing = WorkloadStatusReporter.INVENTORY_SPACING.toNanos();
+
+        runtime.listed().listed().listed().listed();
+
+        reporter.requestInventory();
+        now = spacing - 1;
+        reporter.reportOnce();
+        assertTrue(inventories.requests.isEmpty());
+
+        now++;
+        reporter.reportOnce();
+        assertEquals(1, inventories.requests.size());
+
+        // One request is answered by one inventory.
+        now += spacing;
+        reporter.reportOnce();
+        assertEquals(1, inventories.requests.size());
+
+        reporter.requestInventory();
+        reporter.reportOnce();
+        assertEquals(2, inventories.requests.size());
+    }
+
+    @Test
+    void shouldRepeatInventoryAfterTemporaryFailure() throws Exception {
+
+        WorkloadStatusReporter starting = reporter();
+
+        runtime.listed().listed();
+        inventories.fail(WorkloadReportFailureReason.SERVER_ERROR);
+
+        assertFalse(starting.reportOnce());
+        assertTrue(starting.reportOnce());
+
+        assertTrue(client.requests.isEmpty());
+        assertEquals(
+                List.of(1L, 2L),
+                inventories.requests.stream()
+                        .map(AgentWorkloadInventoryRequest::sequence)
+                        .toList()
+        );
+        assertTrue(messages.contains(
+                "Workload inventory failed: SERVER_ERROR; sequence=1"
+        ));
+    }
+
+    @Test
+    void shouldRepeatRequestedInventoryAfterTemporaryFailure()
+            throws Exception {
+
+        runtime.listed().listed();
+        inventories.fail(WorkloadReportFailureReason.TRANSPORT_FAILURE);
+
+        now = WorkloadStatusReporter.INVENTORY_SPACING.toNanos();
+        reporter.requestInventory();
+
+        assertFalse(reporter.reportOnce());
+        assertTrue(reporter.reportOnce());
+
+        assertEquals(2, inventories.requests.size());
+    }
+
+    @Test
+    void shouldEndOnInventoryFailureThatCannotChange() {
+
+        WorkloadStatusReporter starting = reporter();
+
+        runtime.listed();
+        inventories.fail(WorkloadReportFailureReason.AUTHENTICATION_FAILED);
+
+        WorkloadReportException failure = assertThrows(
+                WorkloadReportException.class,
+                starting::reportOnce
+        );
+
+        assertSame(
+                WorkloadReportFailureReason.AUTHENTICATION_FAILED,
+                failure.reason()
+        );
+        assertTrue(messages.contains(
+                "Terminal workload inventory failure: AUTHENTICATION_FAILED"
+        ));
+    }
+
+    /**
+     * The node then stays unreconciled, and its workloads are
+     * still reported.
+     */
+    @Test
+    void shouldNotSendInventoryOverLimit() throws Exception {
+
+        WorkloadStatusReporter starting = reporter();
+        List<WorkloadObservation> observations = new ArrayList<>();
+
+        for (int index = 0;
+                index <= AgentWorkloadInventoryRequest.MAX_CONTAINERS;
+                index++) {
+            observations.add(running(identity()));
+        }
+
+        runtime.listings.add(new WorkloadListing.Listed(observations));
+        runtime.listings.add(new WorkloadListing.Listed(observations));
+
+        assertTrue(starting.reportOnce());
+
+        assertTrue(inventories.requests.isEmpty());
+        assertEquals(0, sequence);
+        assertEquals(
+                List.of("Workload inventory not sent"
+                        + "; reason=TOO_MANY_CONTAINERS"
+                        + "; containers=501"),
+                messages
+        );
+
+        assertTrue(starting.reportOnce());
+        assertEquals(6, client.requests.size());
+    }
+
+    /**
+     * An inventory tells the Control Plane which containers are
+     * gone, so the next report does not repeat it.
+     */
+    @Test
+    void shouldContinueFromInventory() throws Exception {
+
+        WorkloadIdentity kept = identity();
+        WorkloadIdentity removed = identity();
+
+        runtime.listed(running(kept), running(removed))
+                .listed(running(kept))
+                .listed(running(kept))
+                .listed();
+
+        reporter.reportOnce();
+
+        now = WorkloadStatusReporter.INVENTORY_INTERVAL.toNanos();
+        reporter.reportOnce();
+        reporter.reportOnce();
+        reporter.reportOnce();
+
+        assertEquals(1, inventories.requests.size());
+        assertEquals(
+                List.of(AgentWorkloadStatusRequest.Observation.of(
+                        running(kept))),
+                client.requests.get(1).observations()
+        );
+        assertEquals(
+                List.of(AgentWorkloadStatusRequest.Observation.of(
+                        WorkloadObservation.absent(kept))),
+                client.requests.get(2).observations()
+        );
+    }
+
+    // ========================================================
     // Helpers
     // ========================================================
+
+    private WorkloadStatusReporter reporter() {
+        return new WorkloadStatusReporter(
+                IDENTITY,
+                runtime,
+                identity -> ++sequence,
+                client,
+                inventories,
+                waits::add,
+                messages::add,
+                () -> now
+        );
+    }
 
     private static WorkloadIdentity identity() {
         return new WorkloadIdentity(NODE_ID, UUID.randomUUID(), 1);
@@ -517,6 +769,52 @@ class WorkloadStatusReporterTest {
                                                     reply.outcome()
                                             ))
                             .toList()
+            );
+        }
+    }
+
+    /**
+     * Answers each inventory with counts taken from it, or fails
+     * with the next prepared reason.
+     */
+    private static final class ScriptedInventoryClient
+            implements WorkloadStatusReporter.InventoryClient {
+
+        private final Deque<WorkloadReportFailureReason> failures =
+                new ArrayDeque<>();
+
+        private final List<AgentWorkloadInventoryRequest> requests =
+                new ArrayList<>();
+
+        ScriptedInventoryClient fail(WorkloadReportFailureReason reason) {
+            failures.add(reason);
+            return this;
+        }
+
+        @Override
+        public AgentWorkloadInventoryResponse send(
+                AgentIdentity identity,
+                AgentWorkloadInventoryRequest request
+        ) throws WorkloadReportException {
+
+            requests.add(request);
+
+            if (!failures.isEmpty()) {
+                throw new WorkloadReportException(failures.remove());
+            }
+
+            return new AgentWorkloadInventoryResponse(
+                    identity.nodeId(),
+                    request.registrationEpoch(),
+                    request.sequence(),
+                    request.unidentifiedContainers() > 0,
+                    request.containers().size(),
+                    0,
+                    0,
+                    request.undetermined().size(),
+                    0,
+                    request.unidentifiedContainers(),
+                    0
             );
         }
     }

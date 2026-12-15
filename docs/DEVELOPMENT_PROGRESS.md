@@ -3492,8 +3492,8 @@ synchronization have been verified.
 | D3.06 Transactional capacity reservations | Completed |
 | D3.07 Capacity-aware node scheduler | Completed |
 | D3.08 Deployment API and command integration | Completed |
-| D3.09 Workload lifecycle and status reporting | Implemented |
-| D3.10 Inventory reconciliation and recovery | Pending |
+| D3.09 Workload lifecycle and status reporting | Completed |
+| D3.10 Inventory reconciliation and recovery | Implemented |
 | D3.11 Real container lifecycle and distributed E2E | Pending |
 | D3.12 Final acceptance, packaging and handoff | Pending |
 
@@ -3853,3 +3853,58 @@ change.
 | Separate real Docker run, Docker 29.10.0 | 27/27 |
 | Separate real Docker run, Docker 29.4.1 | 27/27 |
 | Maven clean verify duration | 2 min 39 s |
+
+
+D3.09 was merged through pull request #30.
+
+## D3.10 - Inventory Reconciliation and Recovery
+
+The Agent now sends a complete inventory of its containers at
+start, every five minutes and when the node requires
+reconciliation. The Control Plane compares it with the
+workloads of the node, records what it finds and completes the
+reconciliation of a node without untracked containers.
+
+Two constraints found in D3.00 are resolved. A restart without
+result no longer stays RECONCILING, and two Agents on one
+Docker engine count only the containers with their own node
+label. Such Agents still register the capacity of the host
+twice, so that setup remains for tests only.
+
+| PostgreSQL scenario | Observed result |
+|---|---|
+| Every container tracked, one workload missing | Node reconciled, missing workload ABSENT |
+| Container without workload identity | Node stays unreconciled |
+| Running or paused container of no workload | Node stays unreconciled |
+| Exited container of no workload | Counted, node reconciled |
+| Untracked container on a reconciled node | Counted, not unreconciled again |
+| Created, paused and older-generation containers | Two mismatched, one uncertain, one recorded |
+| Same observation as the last report | No new event |
+| Container of a workload of another node | Unexpected, workload unchanged |
+| Restart without result, then inventory | Restart FAILED, new stop accepted |
+| Status report and inventory share a sequence | Reused sequence 409 STALE_REPORT |
+| Invalid inventory, other epoch, no credential | Rejected, nothing changed |
+| Two concurrent inventories with one sequence | One accepted, one 409 |
+
+| Agent scenario | Observed result |
+|---|---|
+| Agent start | Inventory before the first report |
+| Five minutes since the last inventory | Inventory instead of a report |
+| Heartbeat answer requires reconciliation | Inventory, at most every 30 seconds |
+| Inventory fails temporarily | Sent again with a new sequence |
+| More than 500 containers | No inventory, reports continue |
+| Container without workload identity, real Docker | Counted as unidentified |
+| Real Agent enrolls | Node reconciled by its first inventory |
+
+| Verification | Result |
+|---|---:|
+| New PostgreSQL and HTTP integration tests | 11 |
+| Maven clean verify tests | 9603 |
+| Passed during clean verify | 9555 |
+| Skipped by design during clean verify | 48 |
+| Failures and errors | 0 |
+| Test suites | 268 |
+| Separate distributed E2E run | 20/20 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Maven clean verify duration | 2 min 33 s |

@@ -110,7 +110,7 @@ failures = int(root.attrib["failures"])
 errors = int(root.attrib["errors"])
 skipped = int(root.attrib["skipped"])
 
-expected = 27
+expected = 28
 
 print("=" * 60)
 print("CLOUDFORGE DOCKER RUNTIME SUMMARY")

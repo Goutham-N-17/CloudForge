@@ -1183,6 +1183,13 @@ report sequence in last_report_sequence. An observation that
 changes the state, container ID or exit code also writes a
 workload_events row with source STATUS_REPORT; see ADR-174.
 
+Since D3.10 a complete inventory updates the same columns and
+writes workload_events rows with source INVENTORY. Reports and
+inventories share last_report_sequence. An inventory without
+untracked containers sets nodes.reconciliation_required to
+FALSE; no inventory sets it to TRUE. See ADR-176 to ADR-178.
+No migration was needed.
+
 ### Verification
 
 The migration is applied to an isolated PostgreSQL schema, once
