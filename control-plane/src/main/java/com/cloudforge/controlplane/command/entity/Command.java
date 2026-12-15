@@ -33,6 +33,10 @@ public class Command {
         @Column(name = "node_id", nullable = false, updatable = false)
         private UUID nodeId;
 
+        /** Null for commands that do not act on a workload. */
+        @Column(name = "workload_id", updatable = false)
+        private UUID workloadId;
+
         @Enumerated(EnumType.STRING)
         @Column(name = "command_type", nullable = false, updatable = false, length = 50)
         private CommandType commandType;
@@ -90,6 +94,7 @@ public class Command {
         private Command(
                         UUID id,
                         UUID nodeId,
+                        UUID workloadId,
                         CommandType commandType,
                         JsonNode payload,
                         int payloadVersion,
@@ -105,6 +110,14 @@ public class Command {
                 this.nodeId = Objects.requireNonNull(nodeId);
 
                 this.commandType = Objects.requireNonNull(commandType);
+
+                if (commandType.targetsWorkload() != (workloadId != null)) {
+
+                        throw new IllegalArgumentException(
+                                        "Only workload commands name a workload");
+                }
+
+                this.workloadId = workloadId;
 
                 this.idempotencyKey = Objects.requireNonNull(idempotencyKey);
 
@@ -179,6 +192,7 @@ public class Command {
                 return new Command(
                                 id,
                                 nodeId,
+                                null,
                                 commandType,
                                 payload,
                                 payloadVersion,
@@ -187,6 +201,34 @@ public class Command {
                                 maxAttempts,
                                 availableAt,
                                 expiresAt,
+                                createdAt);
+        }
+
+        /**
+         * Creates an immediately available command that acts on
+         * a workload of the same node.
+         */
+        public static Command createForWorkload(
+                        UUID nodeId,
+                        UUID workloadId,
+                        CommandType commandType,
+                        JsonNode payload,
+                        UUID idempotencyKey,
+                        Instant createdAt) {
+
+                return new Command(
+                                UUID.randomUUID(),
+                                nodeId,
+                                workloadId,
+                                commandType,
+                                payload,
+                                CommandLimits.PAYLOAD_VERSION_1,
+                                idempotencyKey,
+                                CommandLimits.DEFAULT_PRIORITY,
+                                CommandLimits.DEFAULT_MAX_ATTEMPTS,
+                                createdAt,
+                                createdAt.plus(
+                                                CommandLimits.WORKLOAD_COMMAND_VALIDITY),
                                 createdAt);
         }
 
@@ -473,6 +515,10 @@ public class Command {
         public UUID getId() {
 
                 return id;
+        }
+
+        public UUID getWorkloadId() {
+                return workloadId;
         }
 
         public UUID getNodeId() {

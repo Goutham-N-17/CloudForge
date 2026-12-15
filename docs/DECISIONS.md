@@ -3630,7 +3630,7 @@ a retention rule, which must be added before long-term use.
 
 ## ADR-167 - Resource Units and Capacity Model
 
-**Status:** Accepted, reservation in D3.06
+**Status:** Accepted
 
 **Date:** 2026-12-14
 
@@ -3675,3 +3675,45 @@ that the requested limits apply.
 **Consequence:** A restart command carries no specification
 and does not compare limits. Two Agents on one host register
 its capacity twice, so this setup is suitable for tests only.
+
+
+## ADR-168 - Atomic Deployment Creation
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** A deployment consists of a release, a deployment,
+a workload, a resource reservation and a start command. A part
+of it alone would be a leaked reservation or a container that
+nobody requested.
+
+**Decision:** Create all five records in one transaction for
+one candidate node. Every transaction uses this lock order:
+
+    application -> node -> command -> attempt
+                -> workload -> reservation
+
+The application lock orders release numbers and repeated
+requests. The node lock makes the sum of active reservations
+stable, so capacity is checked and reserved without a gap.
+
+Read the clock after the node lock was granted and check the
+node again. A node that was disabled or became suspect during
+the wait is rejected.
+
+The reservation service joins an existing transaction only and
+refuses a node that is not locked.
+
+Use the idempotency key of the request for the start command
+as well. The same key with different content is a conflict.
+
+**Rationale:** Correctness does not depend on a single
+scheduler thread, so several deployments can run in parallel.
+The partial unique indexes of ADR-166 remain as a second
+barrier.
+
+**Consequence:** Deployments on one node are serialized for the
+duration of a short transaction without network calls. A
+rejected request stores nothing, including no pending
+deployment.

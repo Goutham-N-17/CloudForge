@@ -262,6 +262,30 @@ finds and continues with the same container.
 See ADR-160 to ADR-164 and ADR-167 for the underlying
 decisions.
 
+## Deployment and Capacity Reservation
+
+The Control Plane creates a deployment without contacting the
+Agent:
+
+| Type | Responsibility |
+|---|---|
+| DeploymentTransaction | Creates all records for one node or none |
+| ResourceReservationService | Reserves and releases resources of a locked node |
+| AvailableCapacity | Capacity minus headroom and active reservations |
+| WorkloadCommandFactory | Builds the durable start command |
+
+A part of every node is kept free for its operating system,
+Docker and the Agent:
+
+| Setting | Default |
+|---|---:|
+| CLOUDFORGE_WORKLOAD_HEADROOM_CPU_MILLICORES | 500 |
+| CLOUDFORGE_WORKLOAD_HEADROOM_MEMORY_MIB | 512 |
+
+A request that does not fit is rejected with the reason
+NODE_NOT_ELIGIBLE, INSUFFICIENT_CPU, INSUFFICIENT_MEMORY or
+PORT_UNAVAILABLE. See ADR-168.
+
 ## State Ownership and Consistency
 
 | State | Authoritative owner |

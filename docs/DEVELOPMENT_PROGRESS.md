@@ -3488,8 +3488,8 @@ synchronization have been verified.
 | D3.02 Docker runtime adapter | Complete |
 | D3.03 Stable workload identity and idempotency | Complete |
 | D3.04 Application and workload database models | Complete |
-| D3.05 Resource specification and enforcement | Implemented |
-| D3.06 Transactional capacity reservations | Pending |
+| D3.05 Resource specification and enforcement | Completed |
+| D3.06 Transactional capacity reservations | Implemented |
 | D3.07 Capacity-aware node scheduler | Pending |
 | D3.08 Deployment API and command integration | Pending |
 | D3.09 Workload lifecycle and status reporting | Pending |
@@ -3708,3 +3708,36 @@ starts a container.
 | Separate real Docker run, Docker 29.10.0 | 25/25 |
 | Separate real Docker run, Docker 29.4.1 | 25/25 |
 | Maven clean verify duration | 2 min 29 s |
+
+
+D3.05 was merged through pull request #26.
+
+## D3.06 - Transactional Capacity Reservations
+
+A deployment is now created in one transaction together with
+its workload, reservation and start command. Nothing calls it
+from outside yet.
+
+| PostgreSQL scenario | Observed result |
+|---|---|
+| Ten concurrent requests of 300 millicores for 1000 | Three accepted, 900 reserved |
+| Six concurrent requests for one host port | One accepted |
+| Six concurrent requests with one idempotency key | One deployment, six equal answers |
+| Five concurrent releases of one application | Numbers 1 to 5 |
+| Last insert of the transaction fails | No record left |
+| Node disabled while the request waits for its lock | Rejected, no record left |
+| Five concurrent releases of one reservation | Released once |
+| Node registers again with less capacity | New requests rejected, reservation kept |
+
+| Verification | Result |
+|---|---:|
+| New PostgreSQL integration tests | 21 |
+| Maven clean verify tests | 9363 |
+| Passed during clean verify | 9318 |
+| Skipped by design during clean verify | 45 |
+| Failures and errors | 0 |
+| Test suites | 248 |
+| Separate distributed E2E run | 20/20 |
+| Separate real Docker run, Docker 29.10.0 | 25/25 |
+| Separate real Docker run, Docker 29.4.1 | 25/25 |
+| Maven clean verify duration | 2 min 34 s |

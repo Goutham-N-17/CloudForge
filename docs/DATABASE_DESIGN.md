@@ -1115,7 +1115,7 @@ execution.
 ## D3.04 - Application and Workload Schema V4
 
 Migration V4 is additive. Existing tables keep their rows and
-receive two new columns. No service uses the new tables yet.
+receive two new columns.
 
 ### Tables
 
@@ -1137,8 +1137,6 @@ receive two new columns. No service uses the new tables yet.
 | commands | Types WORKLOAD_START, WORKLOAD_STOP and WORKLOAD_RESTART |
 | nodes | last_report_sequence, default 0 |
 
-The Java command types follow when the Agent can execute them.
-
 ### Rules enforced by PostgreSQL
 
 | Rule | Mechanism |
@@ -1154,7 +1152,19 @@ The Java command types follow when the Agent can execute them.
 
 The total capacity of a node spans several rows and cannot be
 expressed as a constraint. It is checked under the node row
-lock, which is part of D3.06.
+lock:
+
+    BEGIN
+      insert project and application if absent
+      lock application
+      return the deployment if the idempotency key is known
+      lock node and check its eligibility
+      insert release, deployment and workload
+      sum active reservations, compare, insert reservation
+      insert start command
+    COMMIT
+
+See ADR-167 for the calculation and ADR-168 for the lock order.
 
 ### Desired and observed state
 

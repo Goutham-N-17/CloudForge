@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.UUID;
@@ -535,5 +536,81 @@ class CommandPayloadValidatorTest {
         );
 
         verifyNoInteractions(mapper);
+    }
+
+    // ========================================================
+    // G. Workload payloads
+    // ========================================================
+
+    @ParameterizedTest
+    @EnumSource(
+            value = CommandType.class,
+            names = {"WORKLOAD_STOP", "WORKLOAD_RESTART"}
+    )
+    void shouldCheckTargetPayload(CommandType type) {
+
+        ObjectNode payload = targetPayload();
+
+        assertDoesNotThrow(
+                () -> validator.validate(type, 1, payload)
+        );
+        assertInvalid(type, targetPayload().put("generation", 0));
+        assertInvalid(type, targetPayload().put("extra", "value"));
+        assertInvalid(type, MAPPER.createObjectNode());
+        assertInvalid(type, startPayload());
+    }
+
+    @Test
+    void shouldCheckStartPayload() {
+
+        CommandType type = CommandType.WORKLOAD_START;
+
+        assertDoesNotThrow(
+                () -> validator.validate(type, 1, startPayload())
+        );
+        assertInvalid(type, targetPayload());
+        assertInvalid(type, startPayload().put("extra", "value"));
+        assertInvalid(
+                type,
+                startPayload().put("image", "--privileged")
+        );
+
+        ObjectNode payload = startPayload();
+        payload.withObject("/limits").put("cpuMillicores", 0);
+        assertInvalid(type, payload);
+    }
+
+    private void assertInvalid(CommandType type, ObjectNode payload) {
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> validator.validate(type, 1, payload)
+        );
+
+        // Payload values must not reach error messages.
+        assertEquals(
+                "Workload command payload is invalid",
+                exception.getMessage()
+        );
+    }
+
+    private static ObjectNode targetPayload() {
+        return MAPPER.createObjectNode()
+                .put("workloadId", UUID.randomUUID().toString())
+                .put("generation", 1);
+    }
+
+    private static ObjectNode startPayload() {
+
+        ObjectNode payload = targetPayload()
+                .put("image", "nginx:alpine");
+        payload.putObject("limits")
+                .put("cpuMillicores", 250)
+                .put("memoryMib", 64);
+        payload.putObject("port")
+                .put("hostPort", 18080)
+                .put("containerPort", 80);
+
+        return payload;
     }
 }
