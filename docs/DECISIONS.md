@@ -4150,3 +4150,181 @@ Repeated runs make such tests visible before a push.
 **Consequence:** The Control Plane restart is verified by a
 script, not by CI. The development database stays at V3 until
 the next Control Plane start.
+
+## ADR-181 - Gateway Module and Process
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** Day 04 adds load balancing, failover and rate
+limiting in front of the deployed workloads. The Control Plane
+holds the authoritative state and must stay responsive when
+application traffic is high or a backend is slow.
+
+**Decision:** A new Maven module, gateway, builds a separate
+plain Java process. It uses the HTTP server and client of the
+JDK, Jackson and no Spring, like the Node Agent. It listens on
+127.0.0.1:8090 by default and accepts only loopback listener
+addresses. Requests run on virtual threads, and a semaphore
+limits the routed requests handled at the same time.
+
+**Rationale:** Application traffic stays out of the Control
+Plane process. A process without Spring starts quickly and
+keeps the gateway small. A loopback listener matches the
+loopback-only container ports of Day 03.
+
+**Consequence:** The reactor has four modules and the build
+produces a third executable jar. One gateway instance runs at
+a time. TLS and a public listener are not supported.
+
+## ADR-182 - Gateway Routing Contract
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** The gateway needs a request path that names the
+application without a DNS name per application, and it must
+not forward requests whose path could reach another route.
+
+**Decision:** /apps/{project}/{application}/{rest} routes to
+the application. The names follow the resource name rule of
+the Control Plane. The backend receives /{rest} and the
+original query without decoding. Targets with dot segments,
+also percent-encoded, and absolute-form targets are rejected
+with 400. GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS are
+forwarded; other methods receive 405 with an Allow header.
+/gateway/health answers {"status":"UP"} and needs no free
+request slot.
+
+Errors of the gateway have the body
+{timestamp, status, code, message} with a fixed message per
+code and Cache-Control: no-store. The codes are
+INVALID_REQUEST, ROUTE_NOT_FOUND, METHOD_NOT_ALLOWED,
+PAYLOAD_TOO_LARGE, RATE_LIMITED, INTERNAL_ERROR, BAD_GATEWAY,
+NO_HEALTHY_BACKEND, GATEWAY_BUSY and GATEWAY_TIMEOUT.
+
+**Rationale:** A path prefix needs no name resolution. Dot
+segments could change the route after normalization by the
+backend. Fixed messages never reveal backend addresses or
+exception details.
+
+**Consequence:** Applications receive paths without the
+prefix. Links that an application builds from its own root
+do not include the prefix.
+
+## ADR-183 - Gateway Backends from the Control Plane
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** The gateway must know which workloads serve an
+application. The Control Plane owns that state. The gateway
+must not read PostgreSQL, and node hostnames are reported by
+the Agents and are not trusted.
+
+**Decision:** The Control Plane offers a read-only endpoint,
+GET /api/v1/gateway/routes, protected by its own gateway
+token, stored as a hash like the operator token. It returns
+the RUNNING workloads on READY nodes with their deployment,
+creation time and host port. The gateway builds
+127.0.0.1:hostPort itself and polls the endpoint every two
+seconds. It keeps the routes in memory and replaces them with
+each complete answer. A failed poll keeps the last routes.
+
+**Rationale:** One read endpoint keeps the Control Plane the
+only owner of the state and needs no migration. Building the
+backend address from the host port alone means that a node
+cannot point the gateway to another host.
+
+**Consequence:** Route changes reach the gateway within about
+one poll interval. All backends must run on the host of the
+gateway, which matches the single-host development setup.
+
+## ADR-184 - Gateway Backend Health and Failover
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** A RUNNING workload can still fail to answer. The
+gateway must stop sending traffic to it quickly and must not
+send traffic to a backend that was never seen to answer.
+
+**Decision:** The gateway probes each backend every second
+with a timeout of 500 ms. A new backend is UNKNOWN and is not
+selected until a probe succeeds. Three failed probes in a row
+make it UNHEALTHY, and two successful probes in a row make it
+HEALTHY again. A route uses round robin over its healthy
+backends or active-backup. In active-backup the oldest
+deployment of the application is the primary, ties broken by
+deployment identifier, and it receives traffic again after two
+successful probes. A failed request is not retried on another
+backend. Without a healthy backend the gateway answers 503,
+for a failed connection 502 and for a timeout 504.
+
+**Rationale:** Retrying could repeat a request that the
+backend already processed. Waiting for a successful probe
+avoids sending traffic to a container that is still starting.
+
+**Consequence:** Requests that reach a backend in the second
+before a failed probe can fail. Probe results of a removed
+backend are ignored.
+
+## ADR-185 - Gateway Rate Limiting Identity and Policy
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** A rate limit needs a client identity that the
+client cannot choose. X-Forwarded-For is set by the client
+unless a trusted proxy replaces it.
+
+**Decision:** Each route has a token bucket per client
+address. The client address is the TCP peer address.
+X-Forwarded-For is used only when the peer is a configured
+trusted proxy; none is configured by default. The limiter runs
+before the request is forwarded. A rejected request receives
+429 with Retry-After in whole seconds, rounded up. The table
+holds at most about 10,000 buckets. It removes only buckets
+that are full and idle, and when it is full, new clients share
+one overflow bucket.
+
+**Rationale:** A peer address cannot be forged on an
+established TCP connection. Removing only full buckets never
+gives a limited client new tokens. The overflow bucket keeps
+memory bounded under many client addresses.
+
+**Consequence:** Clients behind one untrusted proxy share one
+bucket. Limits apply to one gateway instance only.
+
+## ADR-186 - Gateway Resource Bounds
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** A gateway that accepts every request can run out
+of threads, memory or connections when clients or backends are
+slow.
+
+**Decision:** The gateway reads its configuration from
+CLOUDFORGE_GATEWAY_* variables with bounded values: listener
+host and port, Control Plane URL, connect timeout 1 s, request
+timeout 10 s, request body limit 1 MiB and at most 64 routed
+requests at the same time. A request above the limit of
+concurrent requests receives 503 GATEWAY_BUSY with
+Retry-After: 1. A body above the limit receives 413. The Control
+Plane URL may use plain HTTP only for loopback hosts and may
+not contain credentials, a path, a query or a fragment.
+Configuration errors never repeat a configured value.
+
+**Rationale:** Fixed bounds make memory and connection use
+predictable. Rejecting early is cheaper than queueing work
+that would time out.
+
+**Consequence:** Larger uploads and higher concurrency need
+configuration changes and a restart of the gateway.

@@ -1,0 +1,86 @@
+package com.cloudforge.gateway;
+
+import com.cloudforge.gateway.config.GatewayConfig;
+import com.cloudforge.gateway.http.GatewayServer;
+import com.cloudforge.gateway.http.RouteDispatcher;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@Timeout(value = 30, unit = TimeUnit.SECONDS)
+class GatewayApplicationTest {
+
+    @Test
+    void shouldReportInvalidConfigurationWithoutTheValue() {
+
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+
+        Optional<GatewayConfig> config = GatewayApplication.configure(
+                Map.of(GatewayConfig.CONTROL_PLANE_URL, "http://user:hunter2@10.1.1.1:8080"),
+                new PrintStream(err, true, StandardCharsets.UTF_8));
+
+        String output = err.toString(StandardCharsets.UTF_8);
+
+        assertTrue(config.isEmpty());
+        assertTrue(output.startsWith("Invalid gateway configuration: "), output);
+        assertFalse(output.contains("hunter2"));
+        assertFalse(output.contains("10.1.1.1"));
+    }
+
+    @Test
+    void shouldStartAndStopWithValidConfiguration() throws Exception {
+
+        List<String> logs = new CopyOnWriteArrayList<>();
+
+        GatewayConfig config = new GatewayConfig(
+                new InetSocketAddress("127.0.0.1", 0),
+                URI.create("http://127.0.0.1:8080"),
+                Duration.ofSeconds(1),
+                Duration.ofSeconds(10),
+                1024,
+                4);
+
+        try (GatewayServer server = GatewayApplication.start(config, RouteDispatcher.NONE, logs::add)) {
+
+            int port = server.address().getPort();
+
+            HttpResponse<String> response = HttpClient.newHttpClient().send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/gateway/health")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+
+            assertEquals(200, response.statusCode());
+            assertEquals(List.of("Gateway listening on 127.0.0.1:" + port), logs);
+            assertEquals(4, server.availablePermits());
+        }
+    }
+
+    @Test
+    void shouldPrefixLogLinesWithTime() {
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        GatewayApplication.logTo(new PrintStream(out, true, StandardCharsets.UTF_8)).accept("ready");
+
+        String line = out.toString(StandardCharsets.UTF_8).strip();
+
+        assertTrue(line.matches("\\d{4}-\\d{2}-\\d{2}T\\S+Z ready"), line);
+    }
+}
