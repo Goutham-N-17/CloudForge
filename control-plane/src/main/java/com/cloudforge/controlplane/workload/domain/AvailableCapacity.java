@@ -38,4 +38,23 @@ public record AvailableCapacity(
     public boolean hasMemoryFor(ResourceLimits limits) {
         return limits.memoryMib() <= memoryMib;
     }
+
+    /**
+     * Returns the share of the scarcer resource, from 0 to 1,
+     * that stays free after a suitable request.
+     *
+     * @param total capacity of the same node without any
+     *              reservation
+     */
+    public double freeShareAfter(
+            ResourceLimits limits,
+            AvailableCapacity total
+    ) {
+        return Math.min(
+                (double) (cpuMillicores - limits.cpuMillicores())
+                        / total.cpuMillicores,
+                (double) (memoryMib - limits.memoryMib())
+                        / total.memoryMib
+        );
+    }
 }

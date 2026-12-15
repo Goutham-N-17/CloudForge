@@ -3717,3 +3717,40 @@ barrier.
 duration of a short transaction without network calls. A
 rejected request stores nothing, including no pending
 deployment.
+
+
+## ADR-169 - Capacity-Aware Node Selection
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** The Control Plane must choose a node for each
+workload while other deployments, heartbeats and failures
+change the same nodes.
+
+**Decision:** Separate the proposal from the decision.
+
+The node selector reads all nodes without locks. It removes
+nodes that are not ready, not reconciled, without a fresh
+heartbeat, without enough free resources or with the requested
+host port in use. The remaining nodes are ordered by the share
+that stays free after the placement:
+
+    share = min(free CPU / total CPU, free memory / total memory)
+
+The largest share comes first and the node ID decides between
+equal nodes, so the same input gives the same order.
+
+The deployment transaction then locks one node after the other,
+checks it again and commits on the first one that still fits.
+Every node is tried once.
+
+**Rationale:** Balancing by the scarcer resource avoids nodes
+that have free memory but no free CPU. Locking only the chosen
+node keeps deployments on other nodes independent.
+
+**Consequence:** Concurrent requests may prefer the same node
+and continue with the next one after a rejection. A request is
+rejected immediately if no node fits. There is no queue,
+priority, affinity or movement of running workloads.

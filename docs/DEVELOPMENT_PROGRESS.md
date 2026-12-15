@@ -3489,8 +3489,8 @@ synchronization have been verified.
 | D3.03 Stable workload identity and idempotency | Complete |
 | D3.04 Application and workload database models | Complete |
 | D3.05 Resource specification and enforcement | Completed |
-| D3.06 Transactional capacity reservations | Implemented |
-| D3.07 Capacity-aware node scheduler | Pending |
+| D3.06 Transactional capacity reservations | Completed |
+| D3.07 Capacity-aware node scheduler | Implemented |
 | D3.08 Deployment API and command integration | Pending |
 | D3.09 Workload lifecycle and status reporting | Pending |
 | D3.10 Inventory reconciliation and recovery | Pending |
@@ -3741,3 +3741,33 @@ from outside yet.
 | Separate real Docker run, Docker 29.10.0 | 25/25 |
 | Separate real Docker run, Docker 29.4.1 | 25/25 |
 | Maven clean verify duration | 2 min 34 s |
+
+
+D3.06 was merged through pull request #27.
+
+## D3.07 - Capacity-Aware Node Scheduler
+
+Deployments are now placed on the suitable node that keeps the
+largest free share of its scarcer resource. The choice is
+checked again under the node lock.
+
+| PostgreSQL scenario | Observed result |
+|---|---|
+| Sixteen concurrent requests, nine fit on three nodes | Nine accepted: two, three and four per node |
+| Nodes of equal capacity | Ordered by node ID in repeated runs |
+| Node disabled, unreconciled, without heartbeat or too small | Not proposed, counted by reason |
+| Six applications use one idempotency key concurrently | One accepted, five conflicts |
+| Repeated request while all nodes are full | Existing deployment returned |
+
+| Verification | Result |
+|---|---:|
+| New PostgreSQL integration tests | 8 |
+| Maven clean verify tests | 9378 |
+| Passed during clean verify | 9333 |
+| Skipped by design during clean verify | 45 |
+| Failures and errors | 0 |
+| Test suites | 251 |
+| Separate distributed E2E run | 20/20 |
+| Separate real Docker run, Docker 29.10.0 | 25/25 |
+| Separate real Docker run, Docker 29.4.1 | 25/25 |
+| Maven clean verify duration | 3 min 10 s |
