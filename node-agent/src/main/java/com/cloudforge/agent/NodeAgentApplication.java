@@ -26,12 +26,17 @@ import com.cloudforge.agent.command.execution.CommandExecutionEligibility;
 import com.cloudforge.agent.command.execution.CommandPayloadValidator;
 
 import com.cloudforge.agent.command.execution.executor.NoOpCommandExecutor;
+import com.cloudforge.agent.command.execution.executor.WorkloadCommandExecutor;
 
 import com.cloudforge.agent.command.runtime.CommandProcessor;
 import com.cloudforge.agent.command.runtime.CommandPollingLoop;
 
 import com.cloudforge.agent.runtime.AgentRuntimeSupervisor;
 
+import com.cloudforge.agent.workload.WorkloadRuntime;
+import com.cloudforge.agent.workload.docker.DockerWorkloadRuntime;
+
+import com.cloudforge.common.enums.CommandType;
 import com.cloudforge.common.enums.NodeStatus;
 
 import java.util.List;
@@ -43,6 +48,7 @@ import com.cloudforge.agent.resource.ResourceCollector;
 import com.cloudforge.agent.resource.LinuxResourceCollector;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -196,8 +202,26 @@ public final class NodeAgentApplication {
                                 NoOpCommandExecutor noOpExecutor = new NoOpCommandExecutor(
                                                 payloadValidator);
 
+                                WorkloadRuntime workloadRuntime = new DockerWorkloadRuntime(
+                                                System.out::println);
+
+                                Clock clock = Clock.systemUTC();
+
                                 CommandDispatcher dispatcher = new CommandDispatcher(
-                                                List.of(noOpExecutor));
+                                                List.of(
+                                                                noOpExecutor,
+                                                                new WorkloadCommandExecutor(
+                                                                                CommandType.WORKLOAD_START,
+                                                                                workloadRuntime,
+                                                                                clock),
+                                                                new WorkloadCommandExecutor(
+                                                                                CommandType.WORKLOAD_STOP,
+                                                                                workloadRuntime,
+                                                                                clock),
+                                                                new WorkloadCommandExecutor(
+                                                                                CommandType.WORKLOAD_RESTART,
+                                                                                workloadRuntime,
+                                                                                clock)));
 
                                 CommandExecutionEligibility eligibility = new CommandExecutionEligibility();
 

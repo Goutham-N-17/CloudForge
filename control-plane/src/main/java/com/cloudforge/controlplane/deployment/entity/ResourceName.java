@@ -29,7 +29,8 @@ public final class ResourceName {
 
         if (!isValid(name)) {
             throw new IllegalArgumentException(
-                    "Invalid resource name"
+                    "A name needs 1 to " + MAX_LENGTH + " lowercase"
+                            + " letters, digits or inner hyphens"
             );
         }
 

@@ -22,7 +22,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Places and creates deployments.
+ * Places, creates and changes deployments.
  */
 @Service
 public class DeploymentService {
@@ -37,12 +37,16 @@ public class DeploymentService {
 
     private final DeploymentTransaction transaction;
 
+    private final DeploymentOperationTransaction operations;
+
     public DeploymentService(
             NodeSelector nodeSelector,
-            DeploymentTransaction transaction
+            DeploymentTransaction transaction,
+            DeploymentOperationTransaction operations
     ) {
         this.nodeSelector = nodeSelector;
         this.transaction = transaction;
+        this.operations = operations;
     }
 
     /**
@@ -90,27 +94,49 @@ public class DeploymentService {
                 );
 
             } catch (DataIntegrityViolationException violation) {
-
-                // Equal requests wait for the application lock,
-                // so the key belongs to a different request.
-                if (isIdempotencyViolation(violation)) {
-                    throw new IdempotencyConflictException();
-                }
-                throw violation;
+                throw translate(violation);
             }
         }
 
         throw new UnschedulableWorkloadException(rejections);
     }
 
-    private static boolean isIdempotencyViolation(
+    /** See {@link DeploymentOperationTransaction#stop}. */
+    @Transactional(propagation = Propagation.NEVER)
+    public void stop(UUID deploymentId, UUID idempotencyKey) {
+        try {
+            operations.stop(deploymentId, idempotencyKey);
+        } catch (DataIntegrityViolationException violation) {
+            throw translate(violation);
+        }
+    }
+
+    /** See {@link DeploymentOperationTransaction#restart}. */
+    @Transactional(propagation = Propagation.NEVER)
+    public void restart(UUID deploymentId, UUID idempotencyKey) {
+        try {
+            operations.restart(deploymentId, idempotencyKey);
+        } catch (DataIntegrityViolationException violation) {
+            throw translate(violation);
+        }
+    }
+
+    /**
+     * Equal requests wait for the same lock, so a key that is
+     * already stored belongs to a different request.
+     */
+    private static RuntimeException translate(
             DataIntegrityViolationException violation
     ) {
-        return violation.getCause()
+        boolean keyUsed = violation.getCause()
                 instanceof ConstraintViolationException cause
                 && cause.getConstraintName() != null
                 && IDEMPOTENCY_CONSTRAINTS.contains(
                         cause.getConstraintName()
                 );
+
+        return keyUsed
+                ? new IdempotencyConflictException()
+                : violation;
     }
 }

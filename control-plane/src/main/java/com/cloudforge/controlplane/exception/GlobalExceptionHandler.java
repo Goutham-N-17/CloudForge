@@ -5,8 +5,14 @@ import com.cloudforge.controlplane.auth.exception.AuthenticationException;
 import com.cloudforge.controlplane.auth.exception.CredentialConflictException;
 import com.cloudforge.controlplane.auth.exception.EnrollmentTokenException;
 import com.cloudforge.controlplane.auth.exception.NodeAccessDeniedException;
+import com.cloudforge.controlplane.auth.exception.OperatorAuthenticationException;
+import com.cloudforge.controlplane.deployment.exception.DeploymentOperationException;
+import com.cloudforge.controlplane.deployment.exception.IdempotencyConflictException;
+import com.cloudforge.controlplane.deployment.exception.InvalidDeploymentException;
 import com.cloudforge.controlplane.node.exception.NodeRegistrationException;
 import com.cloudforge.controlplane.node.exception.NodeHeartbeatException;
+import com.cloudforge.controlplane.workload.exception.PlacementException;
+import com.cloudforge.controlplane.workload.exception.UnschedulableWorkloadException;
 import com.cloudforge.controlplane.command.exception.CommandClaimException;
 import com.cloudforge.controlplane.command.domain.CommandResultRejectedException;
 import com.cloudforge.controlplane.command.validation.CommandResultValidationException;
@@ -80,6 +86,110 @@ public class GlobalExceptionHandler {
                                 "Node authentication failed",
                                 request,
                                 headers);
+        }
+
+        // ==========================================
+        // Operator authentication
+        // ==========================================
+
+        @ExceptionHandler(OperatorAuthenticationException.class)
+        public ResponseEntity<ApiErrorResponse> handleOperatorAuthentication(
+
+                        OperatorAuthenticationException exception,
+
+                        HttpServletRequest request
+
+        ) {
+
+                HttpHeaders headers = new HttpHeaders();
+
+                headers.set(
+                                HttpHeaders.WWW_AUTHENTICATE,
+                                "Bearer");
+
+                return buildResponse(
+                                HttpStatus.UNAUTHORIZED,
+                                "AUTHENTICATION_FAILED",
+                                "Operator authentication failed",
+                                request,
+                                headers);
+        }
+
+        // ==========================================
+        // Deployment failures
+        // ==========================================
+
+        @ExceptionHandler(InvalidDeploymentException.class)
+        public ResponseEntity<ApiErrorResponse> handleInvalidDeployment(
+                        InvalidDeploymentException exception,
+                        HttpServletRequest request) {
+
+                // The message names the rule, not the value.
+
+                return buildResponse(
+                                HttpStatus.BAD_REQUEST,
+                                "VALIDATION_FAILED",
+                                exception.getMessage(),
+                                request);
+        }
+
+        @ExceptionHandler(IdempotencyConflictException.class)
+        public ResponseEntity<ApiErrorResponse> handleIdempotencyConflict(
+                        IdempotencyConflictException exception,
+                        HttpServletRequest request) {
+
+                return buildResponse(
+                                HttpStatus.CONFLICT,
+                                "IDEMPOTENCY_CONFLICT",
+                                "The idempotency key was used for a different request",
+                                request);
+        }
+
+        @ExceptionHandler(UnschedulableWorkloadException.class)
+        public ResponseEntity<ApiErrorResponse> handleUnschedulable(
+                        UnschedulableWorkloadException exception,
+                        HttpServletRequest request) {
+
+                // Contains only reason names and node counts.
+
+                return buildResponse(
+                                HttpStatus.CONFLICT,
+                                "NO_SUITABLE_NODE",
+                                exception.getMessage(),
+                                request);
+        }
+
+        @ExceptionHandler(PlacementException.class)
+        public ResponseEntity<ApiErrorResponse> handlePlacement(
+                        PlacementException exception,
+                        HttpServletRequest request) {
+
+                return buildResponse(
+                                HttpStatus.CONFLICT,
+                                exception.getReason().name(),
+                                "The node of the deployment cannot run it now",
+                                request);
+        }
+
+        @ExceptionHandler(DeploymentOperationException.class)
+        public ResponseEntity<ApiErrorResponse> handleDeploymentOperation(
+                        DeploymentOperationException exception,
+                        HttpServletRequest request) {
+
+                return switch (exception.getReason()) {
+
+                        case DEPLOYMENT_NOT_FOUND -> buildResponse(
+                                        HttpStatus.NOT_FOUND,
+                                        "RESOURCE_NOT_FOUND",
+                                        "Deployment was not found",
+                                        request);
+
+                        case OPERATION_IN_PROGRESS -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "OPERATION_IN_PROGRESS",
+                                        "The previous operation has not finished",
+                                        request);
+                };
         }
 
         // ==========================================

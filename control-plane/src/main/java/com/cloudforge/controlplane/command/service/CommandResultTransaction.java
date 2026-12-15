@@ -1,5 +1,7 @@
 package com.cloudforge.controlplane.command.service;
 
+import com.cloudforge.common.enums.CommandAttemptStatus;
+
 import com.cloudforge.controlplane.command.domain.CommandLifecycleCoordinator;
 import com.cloudforge.controlplane.command.domain.CommandResultAuthorizationPolicy;
 import com.cloudforge.controlplane.command.domain.CommandResultRejectedException;
@@ -18,6 +20,7 @@ import com.cloudforge.controlplane.command.repository.CommandAttemptRepository;
 import com.cloudforge.controlplane.command.validation.CommandResultValidator;
 
 import com.cloudforge.controlplane.node.entity.Node;
+import com.cloudforge.controlplane.workload.service.WorkloadCommandCompletion;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
@@ -80,6 +83,8 @@ public class CommandResultTransaction {
     private final CommandLifecycleCoordinator
             lifecycleCoordinator;
 
+    private final WorkloadCommandCompletion workloadCompletion;
+
     private final EntityManager entityManager;
 
     private final Clock clock;
@@ -96,6 +101,7 @@ public class CommandResultTransaction {
             CommandResultValidator resultValidator,
             CommandResultReplayPolicy replayPolicy,
             CommandLifecycleCoordinator lifecycleCoordinator,
+            WorkloadCommandCompletion workloadCompletion,
             EntityManager entityManager,
             Clock clock
     ) {
@@ -140,6 +146,12 @@ public class CommandResultTransaction {
                 Objects.requireNonNull(
                         lifecycleCoordinator,
                         "Command lifecycle coordinator is required"
+                );
+
+        this.workloadCompletion =
+                Objects.requireNonNull(
+                        workloadCompletion,
+                        "Workload command completion is required"
                 );
 
         this.entityManager =
@@ -296,6 +308,15 @@ public class CommandResultTransaction {
                 request,
                 completionTime
         );
+
+        if (request.status() == CommandAttemptStatus.SUCCEEDED) {
+
+            workloadCompletion.onSucceeded(
+                    node,
+                    command,
+                    completionTime
+            );
+        }
 
         // ----------------------------------------------------
         // 10. Flush pending database changes

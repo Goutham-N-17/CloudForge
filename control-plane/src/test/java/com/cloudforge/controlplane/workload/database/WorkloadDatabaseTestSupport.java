@@ -4,6 +4,8 @@ import com.cloudforge.common.workload.ImageReference;
 import com.cloudforge.common.workload.PortMapping;
 import com.cloudforge.common.workload.ResourceLimits;
 import com.cloudforge.controlplane.deployment.dto.DeploymentRequest;
+import com.cloudforge.controlplane.security.SecretGenerator;
+import com.cloudforge.controlplane.security.SecretHasher;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +53,12 @@ public abstract class WorkloadDatabaseTestSupport {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private SecretGenerator secretGenerator;
+
+    @Autowired
+    private SecretHasher secretHasher;
 
     protected TransactionTemplate transaction;
 
@@ -185,6 +193,29 @@ public abstract class WorkloadDatabaseTestSupport {
         nodeIds.add(nodeId);
 
         return nodeId;
+    }
+
+    /**
+     * Commits a credential for a node and returns its raw value.
+     */
+    protected String issueCredential(UUID nodeId) {
+
+        String credential = secretGenerator.generateSecret();
+
+        jdbc.update(
+                """
+                INSERT INTO node_credentials (
+                    id, node_id, credential_hash, created_at
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                UUID.randomUUID(),
+                nodeId,
+                secretHasher.hash(credential),
+                Timestamp.from(now())
+        );
+
+        return credential;
     }
 
     protected DeploymentRequest request(

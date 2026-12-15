@@ -8,8 +8,7 @@ package com.cloudforge.agent.command;
  * Control Plane might have committed an allocation
  * despite the Agent observing a failure.
  *
- * This classification does not authorize automatic
- * request retries.
+ * Only isTemporary() permits another claim request.
  */
 public enum CommandClaimFailureReason {
 
@@ -57,5 +56,27 @@ public enum CommandClaimFailureReason {
     public boolean isAllocationOutcomeUncertain() {
 
         return allocationOutcomeUncertain;
+    }
+
+    /**
+     * Returns whether a later claim can succeed without a
+     * change to the Agent.
+     *
+     * A conflict means that the node is not eligible at the
+     * moment, for example after a late heartbeat. A lost
+     * allocation is recovered when its lease expires.
+     */
+    public boolean isTemporary() {
+
+        return switch (this) {
+
+            case TRANSPORT_FAILURE,
+                 REQUEST_TIMEOUT,
+                 RATE_LIMITED,
+                 SERVER_ERROR,
+                 CLAIM_CONFLICT -> true;
+
+            default -> false;
+        };
     }
 }

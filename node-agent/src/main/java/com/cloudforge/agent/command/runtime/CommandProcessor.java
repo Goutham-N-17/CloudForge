@@ -14,9 +14,12 @@ import com.cloudforge.agent.dto.AgentCommandAssignment;
 import com.cloudforge.agent.dto.AgentCommandClaimRequest;
 import com.cloudforge.agent.dto.AgentCommandResultRequest;
 import com.cloudforge.agent.dto.AgentCommandResultResponse;
+import com.cloudforge.agent.heartbeat.HeartbeatRetryPolicy;
 
 import com.cloudforge.agent.identity.AgentIdentity;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -34,8 +37,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 4. Construct the definitive result submission.
  * 5. Submit and validate the acknowledgement.
  *
- * This component does not retry command allocation,
- * execution or result submission.
+ * Allocation and execution are not repeated. The result is
+ * submitted again after a temporary failure, as long as the
+ * lease of the attempt allows it.
  *
  * Unexpected failures and interruptions propagate
  * to the supervising runtime.
@@ -51,6 +55,13 @@ public final class CommandProcessor {
     private final CommandExecutionEligibility eligibility;
 
     private final CommandDispatcher dispatcher;
+
+    private final Clock clock;
+
+    private final CommandPollingLoop.Sleeper sleeper;
+
+    private final HeartbeatRetryPolicy retryPolicy =
+            new HeartbeatRetryPolicy();
 
     // ========================================================
     // B. Concurrent invocation protection
@@ -73,6 +84,29 @@ public final class CommandProcessor {
 
     ) {
 
+        this(
+                controlPlaneClient,
+                eligibility,
+                dispatcher,
+                Clock.systemUTC(),
+                Thread::sleep
+        );
+    }
+
+    public CommandProcessor(
+
+            ControlPlaneClient controlPlaneClient,
+
+            CommandExecutionEligibility eligibility,
+
+            CommandDispatcher dispatcher,
+
+            Clock clock,
+
+            CommandPollingLoop.Sleeper sleeper
+
+    ) {
+
         this.controlPlaneClient =
                 Objects.requireNonNull(
                         controlPlaneClient,
@@ -89,6 +123,18 @@ public final class CommandProcessor {
                 Objects.requireNonNull(
                         dispatcher,
                         "Command dispatcher is required"
+                );
+
+        this.clock =
+                Objects.requireNonNull(
+                        clock,
+                        "Clock is required"
+                );
+
+        this.sleeper =
+                Objects.requireNonNull(
+                        sleeper,
+                        "Sleeper is required"
                 );
     }
 
@@ -230,12 +276,12 @@ public final class CommandProcessor {
         ensureNotInterrupted();
 
         // ----------------------------------------------------
-        // 7. Submit the result exactly once
+        // 7. Submit the result until it is acknowledged
         // ----------------------------------------------------
 
         AgentCommandResultResponse acknowledgement =
 
-                controlPlaneClient.submitCommandResult(
+                submitResult(
 
                         identity,
 
@@ -272,7 +318,51 @@ public final class CommandProcessor {
     }
 
     // ========================================================
-    // F. Processing state inspection
+    // F. Result submission
+    // ========================================================
+
+    /**
+     * Repeats temporary failures until the lease expires.
+     *
+     * After that the Control Plane rejects the result and
+     * decides itself about the command.
+     */
+    private AgentCommandResultResponse submitResult(
+            AgentIdentity identity,
+            AgentCommandAssignment assignment,
+            AgentCommandResultRequest request
+    ) throws CommandResultException,
+             InterruptedException {
+
+        for (int failures = 1; ; failures++) {
+
+            try {
+
+                return controlPlaneClient.submitCommandResult(
+                        identity,
+                        assignment,
+                        request
+                );
+
+            } catch (CommandResultException exception) {
+
+                Duration delay = retryPolicy.delayFor(failures);
+
+                if (!exception.reason().isTemporary()
+                        || assignment.isLeaseExpiredAt(
+                                clock.instant().plus(delay)
+                        )) {
+
+                    throw exception;
+                }
+
+                sleeper.sleep(delay);
+            }
+        }
+    }
+
+    // ========================================================
+    // G. Processing state inspection
     // ========================================================
 
     public boolean isProcessing() {
@@ -281,7 +371,7 @@ public final class CommandProcessor {
     }
 
     // ========================================================
-    // G. Cooperative interruption handling
+    // H. Cooperative interruption handling
     // ========================================================
 
     private static void ensureNotInterrupted()

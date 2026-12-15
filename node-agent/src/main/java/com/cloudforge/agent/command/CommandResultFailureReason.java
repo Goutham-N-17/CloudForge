@@ -11,8 +11,8 @@ package com.cloudforge.agent.command;
  * This classification does not establish the outcome
  * of any earlier result submission.
  *
- * It does not authorize automatic result resubmission,
- * command reexecution or execution retries.
+ * It does not authorize command reexecution. Only
+ * isTemporary() permits a resubmission of the same result.
  */
 public enum CommandResultFailureReason {
 
@@ -80,5 +80,24 @@ public enum CommandResultFailureReason {
      */
     public boolean isSubmissionOutcomeUncertain() {
         return submissionOutcomeUncertain;
+    }
+
+    /**
+     * Returns whether the same result may be submitted again.
+     *
+     * The Control Plane answers a result that it already stored
+     * with the original acknowledgement.
+     */
+    public boolean isTemporary() {
+
+        return switch (this) {
+
+            case TRANSPORT_FAILURE,
+                 REQUEST_TIMEOUT,
+                 RATE_LIMITED,
+                 SERVER_ERROR -> true;
+
+            default -> false;
+        };
     }
 }

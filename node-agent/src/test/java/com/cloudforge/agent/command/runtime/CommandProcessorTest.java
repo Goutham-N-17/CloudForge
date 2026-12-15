@@ -44,6 +44,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -107,6 +108,8 @@ class CommandProcessorTest {
     private CommandExecutionEligibility eligibility;
 
     private CommandDispatcher dispatcher;
+
+    private CommandPollingLoop.Sleeper sleeper;
 
     private CommandProcessor processor;
 
@@ -179,11 +182,18 @@ class CommandProcessorTest {
                 NOW.plusSeconds(295)
         );
 
+        sleeper = mock(CommandPollingLoop.Sleeper.class);
+
         processor =
                 new CommandProcessor(
                         client,
                         eligibility,
-                        dispatcher
+                        dispatcher,
+                        Clock.fixed(
+                                NOW,
+                                ZoneOffset.UTC
+                        ),
+                        sleeper
                 );
 
         // Ignore executor registration interactions.
@@ -991,7 +1001,16 @@ class CommandProcessorTest {
     // ========================================================
 
     @ParameterizedTest
-    @EnumSource(CommandResultFailureReason.class)
+    @EnumSource(
+            value = CommandResultFailureReason.class,
+            mode = EnumSource.Mode.EXCLUDE,
+            names = {
+                    "TRANSPORT_FAILURE",
+                    "REQUEST_TIMEOUT",
+                    "RATE_LIMITED",
+                    "SERVER_ERROR"
+            }
+    )
     void shouldPropagateSubmissionFailureWithoutRetry(
             CommandResultFailureReason reason
     ) throws Exception {
@@ -1564,5 +1583,87 @@ class CommandProcessorTest {
                     )
             );
         }
+    }
+
+    // ========================================================
+    // Temporary submission failures
+    // ========================================================
+
+    @ParameterizedTest
+    @EnumSource(
+            value = CommandResultFailureReason.class,
+            names = {
+                    "TRANSPORT_FAILURE",
+                    "REQUEST_TIMEOUT",
+                    "RATE_LIMITED",
+                    "SERVER_ERROR"
+            }
+    )
+    void shouldResubmitSameResultWithoutExecutingAgain(
+            CommandResultFailureReason reason
+    ) throws Exception {
+
+        stubAssignment(assignment);
+
+        when(executor.execute(same(assignment)))
+                .thenReturn(outcome(true));
+
+        when(client.submitCommandResult(
+                same(identity),
+                same(assignment),
+                any()
+        ))
+                .thenThrow(new CommandResultException(reason))
+                .thenThrow(new CommandResultException(reason))
+                .thenReturn(acknowledgement(true, true));
+
+        assertTrue(processor.processNext(identity).isCompleted());
+
+        ArgumentCaptor<AgentCommandResultRequest> requests =
+                ArgumentCaptor.forClass(
+                        AgentCommandResultRequest.class
+                );
+
+        verify(client, times(3)).submitCommandResult(
+                any(),
+                any(),
+                requests.capture()
+        );
+        assertEquals(
+                1,
+                new HashSet<>(requests.getAllValues()).size()
+        );
+        verify(executor, times(1)).execute(same(assignment));
+        verify(sleeper).sleep(Duration.ofSeconds(2));
+        verify(sleeper).sleep(Duration.ofSeconds(4));
+    }
+
+    @Test
+    void shouldStopResubmittingBeforeLeaseExpires()
+            throws Exception {
+
+        // The lease ends in 25 seconds. The fixed clock allows
+        // delays of 2, 4, 8 and 16, but not of 30 seconds.
+        CommandResultException failure = new CommandResultException(
+                CommandResultFailureReason.TRANSPORT_FAILURE
+        );
+
+        stubAssignment(assignment);
+
+        when(executor.execute(same(assignment)))
+                .thenReturn(outcome(true));
+
+        when(client.submitCommandResult(any(), any(), any()))
+                .thenThrow(failure);
+
+        assertSame(failure, assertThrows(
+                CommandResultException.class,
+                () -> processor.processNext(identity)
+        ));
+
+        verify(client, times(5))
+                .submitCommandResult(any(), any(), any());
+        verify(sleeper, times(4)).sleep(any());
+        assertFalse(processor.isProcessing());
     }
 }

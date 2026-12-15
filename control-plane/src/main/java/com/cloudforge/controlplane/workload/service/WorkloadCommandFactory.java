@@ -1,9 +1,8 @@
 package com.cloudforge.controlplane.workload.service;
 
 import com.cloudforge.common.enums.CommandType;
-import com.cloudforge.common.workload.PortMapping;
-import com.cloudforge.common.workload.ResourceLimits;
 import com.cloudforge.common.workload.WorkloadStartPayload;
+import com.cloudforge.common.workload.WorkloadTargetPayload;
 import com.cloudforge.controlplane.command.entity.Command;
 import com.cloudforge.controlplane.deployment.entity.Release;
 import com.cloudforge.controlplane.workload.entity.Workload;
@@ -40,19 +39,46 @@ public class WorkloadCommandFactory {
                         workload.getId(),
                         workload.getGeneration(),
                         release.getImage(),
-                        new ResourceLimits(
-                                release.getCpuMillicores(),
-                                release.getMemoryMib()
-                        ),
-                        release.getHostPort() == null
-                                ? null
-                                : new PortMapping(
-                                        release.getHostPort(),
-                                        release.getContainerPort()
-                                )
+                        release.getLimits(),
+                        release.getPort()
                 ),
                 idempotencyKey,
                 now
+        );
+    }
+
+    public Command stop(
+            Workload workload,
+            UUID idempotencyKey,
+            Instant now
+    ) {
+        return command(
+                workload,
+                CommandType.WORKLOAD_STOP,
+                target(workload),
+                idempotencyKey,
+                now
+        );
+    }
+
+    public Command restart(
+            Workload workload,
+            UUID idempotencyKey,
+            Instant now
+    ) {
+        return command(
+                workload,
+                CommandType.WORKLOAD_RESTART,
+                target(workload),
+                idempotencyKey,
+                now
+        );
+    }
+
+    private static WorkloadTargetPayload target(Workload workload) {
+        return new WorkloadTargetPayload(
+                workload.getId(),
+                workload.getGeneration()
         );
     }
 

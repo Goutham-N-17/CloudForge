@@ -82,7 +82,7 @@ class CommandRetrySafetyPolicyTest {
     ) {
 
         boolean expected =
-                commandType == CommandType.NO_OP;
+                commandType != CommandType.WORKLOAD_RESTART;
 
         assertEquals(
                 expected,

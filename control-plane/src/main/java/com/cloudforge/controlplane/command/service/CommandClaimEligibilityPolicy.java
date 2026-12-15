@@ -114,9 +114,9 @@ public final class CommandClaimEligibilityPolicy {
 
     /**
      * Validates whether the current node may poll
-     * for commands supported by the v1 command engine.
+     * for commands.
      *
-     * NO_OP is currently the only supported type.
+     * NO_OP has the weakest requirements of all types.
      */
     public void validatePollingEligibility(
             Node node,

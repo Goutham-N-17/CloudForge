@@ -21,23 +21,30 @@ public final class CommandRetrySafetyPolicy {
      * Returns the retry safety classification
      * for the supplied command type.
      *
-     * NO_OP has no external workload side effects
-     * and can therefore be safely repeated.
+     * NO_OP has no external workload side effects.
      *
-     * All other command types require explicit
-     * classification before automatic retries
-     * can be permitted.
+     * Starting and stopping a workload ensure a state. The
+     * Agent inspects the container first, so a repeated
+     * command continues an interrupted one.
+     *
+     * A repeated restart would interrupt a container that
+     * was already restarted.
      */
     public CommandRetrySafety classify(
             CommandType commandType
     ) {
 
-        if (commandType == CommandType.NO_OP) {
+        return switch (commandType) {
 
-            return CommandRetrySafety.SAFE_TO_RETRY;
-        }
+            case NO_OP, WORKLOAD_START, WORKLOAD_STOP ->
+                    CommandRetrySafety.SAFE_TO_RETRY;
 
-        return CommandRetrySafety.REQUIRES_RECONCILIATION;
+            case WORKLOAD_RESTART ->
+                    CommandRetrySafety.REQUIRES_RECONCILIATION;
+
+            case null ->
+                    CommandRetrySafety.REQUIRES_RECONCILIATION;
+        };
     }
 
     /**

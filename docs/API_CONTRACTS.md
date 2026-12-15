@@ -36,9 +36,13 @@ for public production exposure.
 | POST | /api/v1/agents/{nodeId}/heartbeat | Authenticated node heartbeat |
 | POST | /api/v1/agents/{nodeId}/commands/claim | Claim an eligible command |
 | POST | /api/v1/agents/{nodeId}/commands/{commandId}/result | Report an execution result |
+| POST | /api/v1/deployments | Deploy a container |
+| GET | /api/v1/deployments/{deploymentId} | Read a deployment |
+| POST | /api/v1/deployments/{deploymentId}/stop | Stop a deployment |
+| POST | /api/v1/deployments/{deploymentId}/restart | Restart a deployment |
 
-The five application-defined endpoints are implemented
-across four production REST controllers.
+The nine application-defined endpoints are implemented
+across five production REST controllers.
 
 Spring Boot Actuator provides its health endpoint
 separately from these application controllers.
@@ -51,6 +55,7 @@ separately from these application controllers.
 | AgentController | Node registration and heartbeat processing |
 | CommandClaimController | Atomic command allocation |
 | CommandResultController | Execution result reporting |
+| DeploymentController | Deployment requests of operators |
 
 ### GET /api/v1/health
 
@@ -101,6 +106,7 @@ and current application dependency state.
 | Heartbeat processing | Active node bearer credential |
 | Command claiming | Active node bearer credential |
 | Execution result reporting | Active node bearer credential and execution lease validation |
+| Deployment requests | Operator token |
 
 Authenticated Agent requests use the following header:
 
@@ -179,15 +185,17 @@ a newer execution attempt.
 Previously committed, authorized and matching result
 replays retain their defined acknowledgement behavior.
 
-The currently implemented command type is NO_OP.
+Implemented command types: NO_OP, WORKLOAD_START,
+WORKLOAD_STOP and WORKLOAD_RESTART.
 
 ### Communication Failure and Recovery
 
 A transport failure does not prove whether a Control
 Plane database transaction committed.
 
-The Agent handles uncertain allocation and result
-submission outcomes conservatively.
+The Agent never executes an allocation it did not receive.
+It submits a result again until the lease ends and never
+executes a command again for this purpose.
 
 The Control Plane manages recovery using durable command
 state, execution leases, command expiration and bounded
@@ -256,8 +264,7 @@ exposed by the current application controller inventory:
 | GET | /api/v1/nodes/{nodeId} | Retrieve node information |
 
 Public management APIs for command creation,
-credential administration, container orchestration,
-workload reporting and application deployment
+credential administration and workload reporting
 remain future development work.
 
 Their final endpoint paths, authorization requirements
@@ -1759,3 +1766,128 @@ runtime tests.
 
 A separately fault-injected full-system claim acknowledgement
 loss scenario remains future verification work.
+
+
+## D3.08 - Deployment API
+
+All paths require the operator token:
+
+    Authorization: Bearer <operator-token>
+
+The token is checked before the request body is read. A missing
+or wrong token, or a node credential, results in HTTP 401
+AUTHENTICATION_FAILED with WWW-Authenticate: Bearer. Responses
+are sent with Cache-Control: no-store.
+
+### POST /api/v1/deployments
+
+Header Idempotency-Key: a UUID chosen by the client.
+
+```json
+{
+    "project": "demo",
+    "application": "web",
+    "image": "nginx:alpine",
+    "cpuMillicores": 250,
+    "memoryMib": 64,
+    "hostPort": 18080,
+    "containerPort": 80
+}
+```
+
+| Field | Rule |
+|---|---|
+| project, application | 1 to 63 lowercase letters, digits or inner hyphens |
+| image | Repository with a tag or a sha256 digest, no URL scheme |
+| cpuMillicores | 10 to 1024000 |
+| memoryMib | 6 to 16777216 |
+| hostPort, containerPort | 1 to 65535, both or neither |
+
+Unknown fields are rejected. Commands, volumes, environment
+variables and privileges cannot be requested.
+
+| Status | Code | Meaning |
+|---|---|---|
+| 201 | | Deployment, reservation and WORKLOAD_START stored |
+| 200 | | Same key and content as an earlier request |
+| 400 | VALIDATION_FAILED | A field breaks its rule |
+| 400 | INVALID_REQUEST | Malformed JSON, unknown field or missing key |
+| 409 | IDEMPOTENCY_CONFLICT | Key used for different content |
+| 409 | NO_SUITABLE_NODE | No node fits; message counts nodes per reason |
+
+A rejected request stores nothing.
+
+### GET /api/v1/deployments/{deploymentId}
+
+```json
+{
+    "deploymentId": "...",
+    "project": "demo",
+    "application": "web",
+    "releaseNumber": 1,
+    "image": "nginx:alpine",
+    "cpuMillicores": 250,
+    "memoryMib": 64,
+    "hostPort": 18080,
+    "containerPort": 80,
+    "createdAt": "...",
+    "workloadId": "...",
+    "nodeId": "...",
+    "desiredState": "RUNNING",
+    "observedState": null,
+    "observedAt": null,
+    "lastOperation": {
+        "commandId": "...",
+        "type": "WORKLOAD_START",
+        "status": "SUCCEEDED",
+        "attempts": 1,
+        "errorCode": null,
+        "createdAt": "...",
+        "completedAt": "..."
+    }
+}
+```
+
+observedState stays null until the workload status reports of
+D3.09. The status of lastOperation shows the progress until
+then. errorCode is the reason of a failed attempt, for example
+IMAGE_PULL_FAILED or PORT_CONFLICT.
+
+The POST endpoints return this body as well. An unknown
+deployment results in HTTP 404 RESOURCE_NOT_FOUND.
+
+### POST /api/v1/deployments/{deploymentId}/stop
+
+Header Idempotency-Key. HTTP 202 after WORKLOAD_STOP was
+stored. The resources stay reserved until the Agent reports a
+successful stop. Nothing is stored if they were already
+released.
+
+### POST /api/v1/deployments/{deploymentId}/restart
+
+Header Idempotency-Key. HTTP 202 after the command was stored.
+A reserved workload whose last command succeeded receives
+WORKLOAD_RESTART, every other workload WORKLOAD_START. A stopped
+workload reserves its resources again on its node.
+
+| Status | Code | Meaning |
+|---|---|---|
+| 409 | OPERATION_IN_PROGRESS | The last command has not finished |
+| 409 | IDEMPOTENCY_CONFLICT | Key used for another operation |
+| 409 | NODE_NOT_ELIGIBLE | Node not ready, not reconciled or stale |
+| 409 | INSUFFICIENT_CPU, INSUFFICIENT_MEMORY, PORT_UNAVAILABLE | Restart does not fit |
+
+A stop is accepted on a node that still requires
+reconciliation, because it cannot create a container.
+
+### Workload command results
+
+| Command | Lease | Successful result |
+|---|---|---|
+| WORKLOAD_START | 5 minutes | {"state":"RUNNING"} |
+| WORKLOAD_RESTART | 5 minutes | {"state":"RUNNING"} |
+| WORKLOAD_STOP | 5 minutes | State other than RUNNING |
+
+A successful result that contradicts its command is rejected
+with HTTP 400. WORKLOAD_START and WORKLOAD_RESTART are allocated
+only to a reconciled node.

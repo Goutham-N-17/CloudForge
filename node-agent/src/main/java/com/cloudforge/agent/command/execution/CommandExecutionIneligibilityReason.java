@@ -48,5 +48,15 @@ public enum CommandExecutionIneligibilityReason {
      * but insufficient lease time remains to
      * safely begin execution.
      */
-    INSUFFICIENT_LEASE_TIME
+    INSUFFICIENT_LEASE_TIME;
+
+    /**
+     * Returns whether the assignment can never belong to this
+     * Agent. Every other reason depends on the current time.
+     */
+    public boolean isIdentityMismatch() {
+
+        return this == NODE_ID_MISMATCH
+                || this == REGISTRATION_EPOCH_MISMATCH;
+    }
 }

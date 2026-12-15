@@ -34,6 +34,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -71,11 +72,18 @@ class DeploymentServiceTest {
     @Mock
     private DeploymentTransaction transaction;
 
+    @Mock
+    private DeploymentOperationTransaction operations;
+
     private DeploymentService service;
 
     @BeforeEach
     void setUp() {
-        service = new DeploymentService(selector, transaction);
+        service = new DeploymentService(
+                selector,
+                transaction,
+                operations
+        );
         lenient().when(transaction.findExisting(REQUEST))
                 .thenReturn(Optional.empty());
         lenient().when(selector.select(REQUEST.limits(), 18080))
@@ -160,6 +168,27 @@ class DeploymentServiceTest {
                 () -> service.deploy(REQUEST)
         ));
         verify(transaction, never()).deploy(SECOND, REQUEST);
+    }
+
+    @Test
+    void shouldReportKeyUsedForOtherOperation() {
+
+        UUID deploymentId = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        DataIntegrityViolationException failure =
+                violation("uq_commands_idempotency_key");
+
+        doThrow(failure).when(operations).stop(deploymentId, key);
+        doThrow(failure).when(operations).restart(deploymentId, key);
+
+        assertThrows(
+                IdempotencyConflictException.class,
+                () -> service.stop(deploymentId, key)
+        );
+        assertThrows(
+                IdempotencyConflictException.class,
+                () -> service.restart(deploymentId, key)
+        );
     }
 
     private static DataIntegrityViolationException violation(

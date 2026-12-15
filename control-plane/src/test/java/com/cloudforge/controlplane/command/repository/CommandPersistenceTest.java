@@ -403,7 +403,8 @@ class CommandPersistenceTest {
         UUID selected = commands
                 .findNextClaimableCommandIdForUpdate(
                         nodeId,
-                        NOW
+                        NOW,
+                        true
                 )
                 .orElseThrow();
 
@@ -432,7 +433,8 @@ class CommandPersistenceTest {
                 commands
                         .findNextClaimableCommandIdForUpdate(
                                 nodeId,
-                                NOW
+                                NOW,
+                                true
                         )
                         .orElseThrow()
         );
@@ -454,7 +456,8 @@ class CommandPersistenceTest {
                 commands
                         .findNextClaimableCommandIdForUpdate(
                                 nodeId,
-                                NOW
+                                NOW,
+                                true
                         )
                         .isEmpty()
         );
@@ -476,7 +479,8 @@ class CommandPersistenceTest {
                 commands
                         .findNextClaimableCommandIdForUpdate(
                                 nodeId,
-                                NOW
+                                NOW,
+                                true
                         )
                         .isEmpty()
         );
@@ -493,7 +497,8 @@ class CommandPersistenceTest {
                 commands
                         .findNextClaimableCommandIdForUpdate(
                                 UUID.randomUUID(),
-                                NOW
+                                NOW,
+                                true
                         )
                         .isEmpty()
         );

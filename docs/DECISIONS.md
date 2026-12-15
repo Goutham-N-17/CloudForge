@@ -2934,6 +2934,8 @@ remain separate infrastructure concerns.
 
 **Consequence:** Bounded retries, lease expiration and recovery require dedicated handling in subsequent milestones.
 
+**Amended by:** ADR-173, which repeats the submission of a result, but not its execution.
+
 ## ADR-146 - Two-Stage Automated Integration Verification
 
 **Status:** Accepted
@@ -3754,3 +3756,136 @@ node keeps deployments on other nodes independent.
 and continue with the next one after a rejection. A request is
 rejected immediately if no node fits. There is no queue,
 priority, affinity or movement of running workloads.
+
+
+## ADR-170 - Operator Access to the Deployment API
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** Whoever can create a deployment runs software on
+every node. Node credentials must not allow that, and a user
+management is outside the scope of Day 03.
+
+**Decision:** Protect every deployment path with one operator
+token of 32 random bytes. The Control Plane knows only its
+SHA-256 hash, taken from CLOUDFORGE_OPERATOR_TOKEN_HASH. The
+comparison takes constant time and happens before the request
+body is read.
+
+Without a configured hash the Control Plane refuses all
+deployment requests and writes a warning at startup.
+
+A test lists all registered paths and fails if a new path is
+neither an Agent nor a health path and is not protected.
+
+**Rationale:** A refused request is the safe default for a
+missing setting. The hash in the configuration does not allow
+anybody to call the API.
+
+**Consequence:** There is one shared operator identity without
+roles. Changing the token requires a restart. Plain HTTP stays
+limited to the local host by the server address.
+
+
+## ADR-171 - Deployment Operations and Release of Resources
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** Operators must be able to stop and restart a
+deployment. The reserved resources must not become available
+while the container may still be running.
+
+**Decision:** Store the requested state and one command in the
+same transaction, with the node locked. A workload can have one
+unfinished command. Another request is rejected until then.
+
+Release the resources only in the transaction that accepts a
+successful stop result. The result must contain the state that
+the Agent read from Docker, and RUNNING is not accepted.
+A failed start, a failed stop and an expired lease release
+nothing.
+
+A restart sends WORKLOAD_RESTART only if the resources are
+reserved and the last command succeeded. In all other cases it
+sends WORKLOAD_START, which also creates a missing container.
+A stopped deployment must reserve its resources again and can
+be rejected.
+
+**Rationale:** Reserving too long only wastes capacity.
+Releasing too early would allow more containers than the node
+can run.
+
+**Consequence:** A deployment whose start failed occupies its
+resources until it is stopped. Stopped containers are kept on
+the node and are never deleted automatically.
+
+
+## ADR-172 - Execution of Workload Commands by the Agent
+
+**Status:** Accepted
+
+**Date:** 2026-12-14
+
+**Context:** Pulling an image can take minutes, but a command
+lease lasted 30 seconds. The result of a container operation
+can also be unknown, for example after a timeout.
+
+**Decision:** Give workload commands a lease of five minutes.
+The Agent uses the remaining time minus 20 seconds for the
+container operation and keeps the rest for the result.
+
+Report a definitive failure as FAILED with its reason name.
+Do not report an unknown outcome. Its lease expires and the
+Control Plane decides:
+
+| Command | After an expired lease |
+|---|---|
+| WORKLOAD_START | Repeated, finds an existing container |
+| WORKLOAD_STOP | Repeated, has no effect on a stopped container |
+| WORKLOAD_RESTART | Kept as RECONCILING, because repeating it would interrupt a healthy container |
+
+Allocate WORKLOAD_START and WORKLOAD_RESTART only to a
+reconciled node. WORKLOAD_STOP is allowed before, because it
+cannot create a second container.
+
+**Rationale:** The start operation of ADR-162 finds the
+container of an earlier attempt, so repeating it is safe.
+
+**Consequence:** A RECONCILING restart blocks other operations
+of its deployment until the inventory of D3.10 resolves it. An
+Agent executes one command at a time, so a slow image delays
+the commands that follow.
+
+
+## ADR-173 - Agent Continues After Temporary Failures
+
+**Status:** Accepted, amends ADR-145
+
+**Date:** 2026-12-14
+
+**Context:** One lost HTTP response ended the Agent process.
+The containers kept running, but nothing could stop them or
+report their state until somebody started the Agent again.
+
+**Decision:** Submit a result again after a temporary failure
+until its lease ends. The Control Plane answers a repeated
+result with the stored acknowledgement. Never execute the
+command again for this purpose.
+
+Continue polling after temporary claim failures, a conflicting
+result, an assignment that arrived too late and an unknown
+outcome. Wait 2 to 30 seconds between failures.
+
+Rejected credentials, a different registration, invalid
+responses and unexpected errors still end the Agent.
+
+**Rationale:** Repeating a submission has no side effects,
+because attempt, lease token and content identify it.
+
+**Consequence:** An Agent whose clock is behind the Control
+Plane rejects its assignments and logs the reason. Clocks must
+be synchronized.

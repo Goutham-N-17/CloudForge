@@ -121,7 +121,19 @@ public class Workload {
     }
 
     // ========================================================
-    // E. Accessors
+    // E. Changes
+    // ========================================================
+
+    public void requestState(
+            DesiredWorkloadState state,
+            Instant now
+    ) {
+        this.desiredState = Objects.requireNonNull(state, "state");
+        this.updatedAt = Objects.requireNonNull(now, "now");
+    }
+
+    // ========================================================
+    // F. Accessors
     // ========================================================
 
     public UUID getId() {

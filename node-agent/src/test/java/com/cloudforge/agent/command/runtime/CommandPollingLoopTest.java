@@ -7,6 +7,7 @@ import com.cloudforge.agent.command.CommandResultFailureReason;
 
 import com.cloudforge.agent.command.execution.CommandExecutionIneligibilityException;
 import com.cloudforge.agent.command.execution.CommandExecutionIneligibilityReason;
+import com.cloudforge.agent.command.execution.CommandOutcomeUnknownException;
 
 import com.cloudforge.agent.dto.AgentCommandResultResponse;
 
@@ -20,7 +21,10 @@ import org.junit.jupiter.api.Test;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import org.mockito.InOrder;
 
 import java.net.URI;
 
@@ -38,6 +42,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import java.util.concurrent.atomic.AtomicInteger;
+
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -821,11 +827,21 @@ class CommandPollingLoopTest {
     }
 
     // ========================================================
-    // I. Claim failure handling — all enum constants
+    // I. Permanent claim failures
     // ========================================================
 
     @ParameterizedTest
-    @EnumSource(CommandClaimFailureReason.class)
+    @EnumSource(
+            value = CommandClaimFailureReason.class,
+            mode = EnumSource.Mode.EXCLUDE,
+            names = {
+                    "TRANSPORT_FAILURE",
+                    "REQUEST_TIMEOUT",
+                    "RATE_LIMITED",
+                    "SERVER_ERROR",
+                    "CLAIM_CONFLICT"
+            }
+    )
     void shouldTerminateOnClaimFailure(
             CommandClaimFailureReason reason
     ) throws Exception {
@@ -882,11 +898,21 @@ class CommandPollingLoopTest {
     }
 
     // ========================================================
-    // J. Result failure handling — all enum constants
+    // J. Permanent result failures
     // ========================================================
 
     @ParameterizedTest
-    @EnumSource(CommandResultFailureReason.class)
+    @EnumSource(
+            value = CommandResultFailureReason.class,
+            mode = EnumSource.Mode.EXCLUDE,
+            names = {
+                    "TRANSPORT_FAILURE",
+                    "REQUEST_TIMEOUT",
+                    "RATE_LIMITED",
+                    "SERVER_ERROR",
+                    "RESULT_CONFLICT"
+            }
+    )
     void shouldTerminateOnResultSubmissionFailure(
             CommandResultFailureReason reason
     ) throws Exception {
@@ -943,11 +969,17 @@ class CommandPollingLoopTest {
     }
 
     // ========================================================
-    // K. Eligibility rejection — all enum constants
+    // K. Assignments of another identity
     // ========================================================
 
     @ParameterizedTest
-    @EnumSource(CommandExecutionIneligibilityReason.class)
+    @EnumSource(
+            value = CommandExecutionIneligibilityReason.class,
+            names = {
+                    "NODE_ID_MISMATCH",
+                    "REGISTRATION_EPOCH_MISMATCH"
+            }
+    )
     void shouldTerminateOnIneligibleAssignment(
             CommandExecutionIneligibilityReason reason
     ) throws Exception {
@@ -1320,7 +1352,7 @@ class CommandPollingLoopTest {
     }
 
     @Test
-    void shouldRejectRestartAfterUncertainSubmission()
+    void shouldRejectRestartAfterFailedSubmission()
             throws Exception {
 
         when(
@@ -1329,7 +1361,7 @@ class CommandPollingLoopTest {
 
                 new CommandResultException(
                         CommandResultFailureReason
-                                .REQUEST_TIMEOUT
+                                .AUTHENTICATION_FAILED
                 )
         );
 
@@ -1561,5 +1593,94 @@ class CommandPollingLoopTest {
 
             assertFalse(worker.isAlive());
         }
+    }
+
+    // ========================================================
+    // P. Temporary failures
+    // ========================================================
+
+    static Stream<Exception> temporaryFailures() {
+
+        return Stream.of(
+
+                Stream.of(
+                        CommandClaimFailureReason.TRANSPORT_FAILURE,
+                        CommandClaimFailureReason.REQUEST_TIMEOUT,
+                        CommandClaimFailureReason.RATE_LIMITED,
+                        CommandClaimFailureReason.SERVER_ERROR,
+                        CommandClaimFailureReason.CLAIM_CONFLICT
+                ).map(CommandClaimException::new),
+
+                Stream.of(
+                        CommandResultFailureReason.TRANSPORT_FAILURE,
+                        CommandResultFailureReason.REQUEST_TIMEOUT,
+                        CommandResultFailureReason.RATE_LIMITED,
+                        CommandResultFailureReason.SERVER_ERROR,
+                        CommandResultFailureReason.RESULT_CONFLICT
+                ).map(CommandResultException::new),
+
+                Stream.of(
+                        CommandExecutionIneligibilityReason
+                                .CLAIM_TIMESTAMP_IN_FUTURE,
+                        CommandExecutionIneligibilityReason
+                                .COMMAND_EXPIRED,
+                        CommandExecutionIneligibilityReason
+                                .LEASE_EXPIRED,
+                        CommandExecutionIneligibilityReason
+                                .INSUFFICIENT_LEASE_TIME
+                ).map(CommandExecutionIneligibilityException::new),
+
+                Stream.of(new CommandOutcomeUnknownException(
+                        "OPERATION_TIMED_OUT"
+                ))
+
+        ).flatMap(failures -> failures);
+    }
+
+    @ParameterizedTest
+    @MethodSource("temporaryFailures")
+    void shouldContinueAfterTemporaryFailure(Exception failure)
+            throws Exception {
+
+        when(cycle.process(same(identity)))
+                .thenThrow(failure)
+                .thenReturn(completedResult(true, false))
+                .thenThrow(new InterruptedException());
+
+        assertThrows(InterruptedException.class, loop::run);
+
+        verify(cycle, times(3)).process(same(identity));
+        verify(sleeper).sleep(Duration.ofSeconds(2));
+        assertTrue(combinedLogs().contains(
+                "Command processing failed temporarily"
+        ));
+        assertTrue(combinedLogs().contains(
+                "Command result acknowledged"
+        ));
+        assertTerminated();
+    }
+
+    @Test
+    void shouldIncreaseDelayUntilNextSuccessfulCycle()
+            throws Exception {
+
+        CommandClaimException failure = new CommandClaimException(
+                CommandClaimFailureReason.TRANSPORT_FAILURE
+        );
+
+        when(cycle.process(same(identity)))
+                .thenThrow(failure, failure, failure)
+                .thenReturn(completedResult(true, false))
+                .thenThrow(failure)
+                .thenThrow(new InterruptedException());
+
+        assertThrows(InterruptedException.class, loop::run);
+
+        InOrder order = inOrder(sleeper);
+        order.verify(sleeper).sleep(Duration.ofSeconds(2));
+        order.verify(sleeper).sleep(Duration.ofSeconds(4));
+        order.verify(sleeper).sleep(Duration.ofSeconds(8));
+        order.verify(sleeper).sleep(Duration.ofSeconds(2));
+        order.verifyNoMoreInteractions();
     }
 }

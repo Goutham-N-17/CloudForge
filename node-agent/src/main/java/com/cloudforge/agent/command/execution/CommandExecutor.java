@@ -65,6 +65,9 @@ public interface CommandExecutor {
      *         belongs to an incompatible command type
      *
      * @throws NullPointerException if the assignment is null
+     *
+     * @throws CommandOutcomeUnknownException if the command may
+     *         or may not have taken effect
      */
     CommandExecutionOutcome execute(
             AgentCommandAssignment assignment

@@ -2,11 +2,17 @@ package com.cloudforge.agent.command.runtime;
 
 import com.cloudforge.agent.command.CommandClaimException;
 import com.cloudforge.agent.command.CommandResultException;
+import com.cloudforge.agent.command.CommandResultFailureReason;
 
 import com.cloudforge.agent.command.execution
         .CommandExecutionIneligibilityException;
 
+import com.cloudforge.agent.command.execution
+        .CommandOutcomeUnknownException;
+
 import com.cloudforge.agent.dto.AgentCommandResultResponse;
+
+import com.cloudforge.agent.heartbeat.HeartbeatRetryPolicy;
 
 import com.cloudforge.agent.identity.AgentIdentity;
 
@@ -29,12 +35,13 @@ import java.util.function.Consumer;
  * Successfully acknowledged execution outcomes permit
  * the worker to continue polling immediately.
  *
- * Communication failures, ineligible assignments,
- * unexpected execution failures and interruption
- * terminate the polling loop.
+ * Temporary failures are followed by a growing delay and the
+ * next polling cycle. A command without an acknowledged result
+ * is not executed again here. Its lease expires and the
+ * Control Plane decides about it.
  *
- * Automatic retries and recovery are deliberately
- * delegated to subsequent runtime components.
+ * Rejected credentials, invalid responses, unexpected failures
+ * and interruption terminate the polling loop.
  */
 public final class CommandPollingLoop {
 
@@ -95,6 +102,11 @@ public final class CommandPollingLoop {
 
     private final AtomicBoolean running =
             new AtomicBoolean(false);
+
+    private final HeartbeatRetryPolicy retryPolicy =
+            new HeartbeatRetryPolicy();
+
+    private int consecutiveFailures;
 
     // ========================================================
     // F. Default constructor
@@ -228,13 +240,79 @@ public final class CommandPollingLoop {
                 // 1. Process at most one command
                 // --------------------------------------------
 
-                CommandProcessingResult result =
-                        commandCycle.process(identity);
+                CommandProcessingResult result;
+
+                try {
+
+                    result = commandCycle.process(identity);
+
+                } catch (CommandClaimException exception) {
+
+                    if (!exception.reason().isTemporary()) {
+
+                        throw exception;
+                    }
+
+                    pauseAfterFailure(
+                            "CLAIM",
+                            exception.reason().name()
+                    );
+
+                    continue;
+
+                } catch (CommandResultException exception) {
+
+                    // A conflict means that the attempt is no
+                    // longer current, so its result is obsolete.
+
+                    if (!exception.reason().isTemporary()
+                            && exception.reason()
+                                    != CommandResultFailureReason
+                                            .RESULT_CONFLICT) {
+
+                        throw exception;
+                    }
+
+                    pauseAfterFailure(
+                            "RESULT",
+                            exception.reason().name()
+                    );
+
+                    continue;
+
+                } catch (
+                        CommandExecutionIneligibilityException
+                                exception
+                ) {
+
+                    if (exception.reason().isIdentityMismatch()) {
+
+                        throw exception;
+                    }
+
+                    pauseAfterFailure(
+                            "ELIGIBILITY",
+                            exception.reason().name()
+                    );
+
+                    continue;
+
+                } catch (CommandOutcomeUnknownException exception) {
+
+                    pauseAfterFailure(
+                            "EXECUTION",
+                            exception.getMessage()
+                    );
+
+                    continue;
+                }
 
                 Objects.requireNonNull(
                         result,
                         "Command processing result is required"
                 );
+
+                consecutiveFailures = 0;
 
                 // --------------------------------------------
                 // 2. Wait when no command is available
@@ -302,9 +380,6 @@ public final class CommandPollingLoop {
 
             // A failed submission does not necessarily
             // mean that the result was not committed.
-            //
-            // Do not execute the command again.
-            // Do not allocate another command.
 
             logger.accept(
 
@@ -350,7 +425,33 @@ public final class CommandPollingLoop {
     }
 
     // ========================================================
-    // I. Sanitized acknowledgement logging
+    // I. Delay after temporary failures
+    // ========================================================
+
+    private void pauseAfterFailure(
+            String stage,
+            String reason
+    ) throws InterruptedException {
+
+        consecutiveFailures++;
+
+        Duration delay =
+                retryPolicy.delayFor(consecutiveFailures);
+
+        logger.accept(
+
+                "Command processing failed temporarily"
+                        + "; stage=" + stage
+                        + "; reason=" + reason
+                        + "; nextPollInSeconds="
+                        + delay.toSeconds()
+        );
+
+        sleeper.sleep(delay);
+    }
+
+    // ========================================================
+    // J. Sanitized acknowledgement logging
     // ========================================================
 
     private void logAcknowledgedResult(
@@ -383,7 +484,7 @@ public final class CommandPollingLoop {
     }
 
     // ========================================================
-    // J. Runtime state inspection
+    // K. Runtime state inspection
     // ========================================================
 
     public boolean hasStarted() {
@@ -402,7 +503,7 @@ public final class CommandPollingLoop {
     }
 
     // ========================================================
-    // K. Cooperative interruption handling
+    // L. Cooperative interruption handling
     // ========================================================
 
     private static void ensureNotInterrupted()

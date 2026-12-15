@@ -58,23 +58,36 @@ public final class CommandNodeEligibilityPolicy {
 
         switch (commandType) {
 
-            case NO_OP -> validateNoOpEligibility(
+            // Neither starts a container, so both may run while
+            // workload reconciliation is still required.
+            case NO_OP, WORKLOAD_STOP -> validateHealth(
                     node,
                     now
             );
 
-            default -> throw new CommandCreationException(
-                    CommandCreationException.Reason
-                            .NODE_NOT_ELIGIBLE
-            );
+            case WORKLOAD_START, WORKLOAD_RESTART -> {
+
+                validateHealth(
+                        node,
+                        now
+                );
+
+                if (node.isReconciliationRequired()) {
+
+                    throw new CommandCreationException(
+                            CommandCreationException.Reason
+                                    .NODE_NOT_ELIGIBLE
+                    );
+                }
+            }
         }
     }
 
     // ========================================================
-    // B. NO_OP eligibility
+    // B. Node health
     // ========================================================
 
-    private void validateNoOpEligibility(
+    private void validateHealth(
             Node node,
             Instant now
     ) {
@@ -105,14 +118,6 @@ public final class CommandNodeEligibilityPolicy {
                             .NODE_HEARTBEAT_STALE
             );
         }
-
-        // NO_OP does not modify infrastructure.
-        //
-        // A fresh READY node may receive NO_OP commands
-        // even when workload reconciliation is required.
-        //
-        // Future infrastructure-modifying commands must
-        // enforce reconciliation and resource protection.
     }
 
     // ========================================================

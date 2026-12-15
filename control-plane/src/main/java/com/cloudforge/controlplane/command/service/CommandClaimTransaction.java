@@ -156,7 +156,8 @@ public class CommandClaimTransaction {
                 commandRepository
                         .findNextClaimableCommandIdForUpdate(
                                 nodeId,
-                                selectionTime
+                                selectionTime,
+                                !node.isReconciliationRequired()
                         );
 
         if (candidateId.isEmpty()) {
@@ -265,7 +266,9 @@ public class CommandClaimTransaction {
                         attemptId,
                         node.getRegistrationEpoch(),
                         leaseToken.tokenHash(),
-                        CommandLimits.DEFAULT_LEASE_DURATION,
+                        CommandLimits.leaseDuration(
+                                command.getCommandType()
+                        ),
                         claimedAt
                 );
 
