@@ -4070,3 +4070,44 @@ race with a stop result committed after the listing was read.
 **Consequence:** A container that appears after reconciliation
 is counted in the next inventories but does not stop new
 starts on the node.
+
+
+## ADR-179 - Real Workload Lifecycle Verification
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** The workload commands, status reports and
+inventories were verified separately against PostgreSQL, a
+scripted Docker command runner and a real Docker engine. None
+of these tests showed that an operator request reaches a real
+container through a packaged Agent.
+
+**Decision:** The distributed E2E gate also deploys nginx
+containers through the operator API to packaged Agents that run
+as separate processes and use the Docker engine of the host.
+It checks the HTTP answer of the container, a restart, a stop
+that releases the reservation, a container removed outside
+CloudForge, placement on two nodes, the reconciliation of a
+node that was unreachable, and that unauthorized, oversized,
+repeated and concurrent requests create no extra container.
+
+The tests shorten the heartbeat interval and the node timeouts
+to 2, 8 and 12 seconds. They remove only the containers that
+carry the label of one of their nodes, and only their own
+database rows.
+
+The gate runs in the existing E2E step and requires 25 passed
+tests: 20 command tests and 5 workload tests.
+
+**Rationale:** Only the complete path shows that the parts
+agree: API, scheduler, command lease, Agent, Docker, status
+report and inventory.
+
+**Consequence:** The E2E step needs a reachable Docker engine
+and pulls nginx:alpine when it is missing. Both Agents of a
+test share one Docker engine and register its capacity twice,
+which ADR-167 allows for tests only. The Control Plane runs
+inside the test process, so a restart of the Control Plane
+process is not part of these tests.

@@ -18,7 +18,7 @@ platform services.
 | Day 02 - Node Agent and Command Engine | Completed and delivered |
 | Day 03 - Container and Workload Orchestration | In progress |
 
-Current milestone: D3.10 - Inventory Reconciliation and Recovery.
+Current milestone: D3.11 - Real Container Lifecycle and Distributed E2E.
 
 ### Latest Verification Baseline
 
@@ -141,6 +141,7 @@ and WORKLOAD_RESTART.
 - Independent Node Agent process testing.
 - Deterministic communication failure injection.
 - Distributed command execution and recovery testing.
+- Real container lifecycle across two Node Agents.
 - Executable packaging and integrity verification.
 - Scoped repository and credential security review.
 
@@ -753,7 +754,8 @@ for detailed verification and delivery history.
 | Capacity-aware node scheduler | Completed |
 | Deployment API and workload commands | Completed |
 | Workload status reporting | Completed |
-| Inventory reconciliation and recovery | Implemented |
+| Inventory reconciliation and recovery | Completed |
+| Real container lifecycle and distributed E2E | Implemented |
 | Container and workload orchestration | In progress |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
@@ -770,7 +772,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 178 architecture decision records, including the Day 03 workload runtime, Docker adapter and workload persistence decisions.
+The project documents 179 architecture decision records, including the Day 03 workload runtime, Docker adapter and workload persistence decisions.
 
 ## Security and Development Notes
 

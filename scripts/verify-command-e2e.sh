@@ -16,7 +16,11 @@ cd "$ROOT_DIR"
 
 AGENT_JAR="$ROOT_DIR/node-agent/target/node-agent-0.1.0-SNAPSHOT.jar"
 
-REPORT="$ROOT_DIR/control-plane/target/surefire-reports/TEST-com.cloudforge.controlplane.command.e2e.CommandExecutionE2eTest.xml"
+REPORTS="$ROOT_DIR/control-plane/target/surefire-reports"
+
+COMMAND_REPORT="$REPORTS/TEST-com.cloudforge.controlplane.command.e2e.CommandExecutionE2eTest.xml"
+
+WORKLOAD_REPORT="$REPORTS/TEST-com.cloudforge.controlplane.command.e2e.WorkloadLifecycleE2eTest.xml"
 
 # ============================================================
 # 1. Environment validation
@@ -44,6 +48,12 @@ fi
 
 if [[ ! -r "$AGENT_JAR" ]]; then
     echo "ERROR: Node Agent executable JAR is not readable."
+    exit 1
+fi
+
+# The workload lifecycle tests start real containers.
+if ! docker version --format '{{.Server.Version}}' > /dev/null; then
+    echo "ERROR: Docker Engine is not reachable."
     exit 1
 fi
 
@@ -117,14 +127,14 @@ PY
 # 3. Remove any stale E2E test report
 # ============================================================
 
-rm -f "$REPORT"
+rm -f "$COMMAND_REPORT" "$WORKLOAD_REPORT"
 
 # ============================================================
 # 4. Execute actual E2E tests
 # ============================================================
 
 ./mvnw -B -pl control-plane -am \
-    -Dtest=CommandExecutionE2eTest \
+    -Dtest=CommandExecutionE2eTest,WorkloadLifecycleE2eTest \
     -Dsurefire.failIfNoSpecifiedTests=false \
     -Dcloudforge.e2e.enabled=true \
     "-Dcloudforge.e2e.agent.jar=$AGENT_JAR" \
@@ -134,41 +144,58 @@ rm -f "$REPORT"
 # 5. Verify fresh test report
 # ============================================================
 
-python3 - "$REPORT" <<'PY'
+python3 - "$COMMAND_REPORT" "$WORKLOAD_REPORT" <<'PY'
 
 import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-report = Path(sys.argv[1])
-
-if not report.is_file():
-    raise SystemExit("ERROR: E2E test report was not generated")
-
-root = ET.parse(report).getroot()
-
-tests = int(root.attrib["tests"])
-failures = int(root.attrib["failures"])
-errors = int(root.attrib["errors"])
-skipped = int(root.attrib["skipped"])
-
-expected = 20
+# Report and expected number of tests of each class.
+suites = [
+    (Path(sys.argv[1]), 20),
+    (Path(sys.argv[2]), 5),
+]
 
 print("=" * 60)
 print("CLOUDFORGE E2E ACCEPTANCE SUMMARY")
 print("=" * 60)
 
-for case in root.findall("testcase"):
+expected = 0
+tests = failures = errors = skipped = 0
+complete = True
 
-    passed = all(
-        case.find(element) is None
-        for element in ("failure", "error", "skipped")
-    )
+for report, count in suites:
 
-    print(
-        f"{'PASS' if passed else 'FAIL'} "
-        f"{case.attrib['name']}"
-    )
+    if not report.is_file():
+        raise SystemExit(f"ERROR: E2E test report was not generated: {report.name}")
+
+    root = ET.parse(report).getroot()
+    cases = root.findall("testcase")
+
+    expected += count
+    tests += int(root.attrib["tests"])
+    failures += int(root.attrib["failures"])
+    errors += int(root.attrib["errors"])
+    skipped += int(root.attrib["skipped"])
+
+    if (
+        int(root.attrib["tests"]) != count
+        or len(cases) != count
+        or len({case.attrib["name"] for case in cases}) != count
+    ):
+        complete = False
+
+    for case in cases:
+
+        passed = all(
+            case.find(element) is None
+            for element in ("failure", "error", "skipped")
+        )
+
+        print(
+            f"{'PASS' if passed else 'FAIL'} "
+            f"{case.attrib['name']}"
+        )
 
 print("-" * 60)
 print(f"Expected tests: {expected}")
@@ -178,15 +205,11 @@ print(f"Errors:         {errors}")
 print(f"Skipped:        {skipped}")
 
 if (
-    tests != expected
+    not complete
+    or tests != expected
     or failures != 0
     or errors != 0
     or skipped != 0
-    or len(root.findall("testcase")) != expected
-    or len({
-        case.attrib["name"]
-        for case in root.findall("testcase")
-    }) != expected
 ):
     raise SystemExit("E2E ACCEPTANCE FAILED")
 
