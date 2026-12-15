@@ -87,6 +87,24 @@ class AvailableCapacityTest {
         assertEquals(Long.MAX_VALUE, available.memoryMib());
     }
 
+    @Test
+    void shouldUseScarcerResourceForFreeShare() {
+
+        AvailableCapacity total = new AvailableCapacity(2000, 1024);
+        AvailableCapacity available =
+                new AvailableCapacity(1500, 512);
+
+        // CPU: 1000 of 2000 left, memory: 256 of 1024 left.
+        assertEquals(0.25, available.freeShareAfter(
+                new ResourceLimits(500, 256),
+                total
+        ));
+        assertEquals(0.0, available.freeShareAfter(
+                new ResourceLimits(1500, 256),
+                total
+        ));
+    }
+
     private static Node node(int cpuMillicores, long memoryMib) {
         return new Node(
                 "node",

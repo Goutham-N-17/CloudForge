@@ -269,6 +269,8 @@ Agent:
 
 | Type | Responsibility |
 |---|---|
+| DeploymentService | Tries the proposed nodes in order |
+| NodeSelector | Filters and orders nodes without locks |
 | DeploymentTransaction | Creates all records for one node or none |
 | ResourceReservationService | Reserves and releases resources of a locked node |
 | AvailableCapacity | Capacity minus headroom and active reservations |
@@ -282,9 +284,10 @@ Docker and the Agent:
 | CLOUDFORGE_WORKLOAD_HEADROOM_CPU_MILLICORES | 500 |
 | CLOUDFORGE_WORKLOAD_HEADROOM_MEMORY_MIB | 512 |
 
-A request that does not fit is rejected with the reason
-NODE_NOT_ELIGIBLE, INSUFFICIENT_CPU, INSUFFICIENT_MEMORY or
-PORT_UNAVAILABLE. See ADR-168.
+A request that fits on no node is rejected with the number of
+nodes for each reason: NODE_NOT_ELIGIBLE, INSUFFICIENT_CPU,
+INSUFFICIENT_MEMORY or PORT_UNAVAILABLE. See ADR-168 and
+ADR-169.
 
 ## State Ownership and Consistency
 
