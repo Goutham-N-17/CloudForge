@@ -1844,3 +1844,276 @@ verification passed within the defined implementation scope.
 Documentation consolidation, technical handoff, generated
 report disposition and final GitHub delivery remain separate
 milestone closure activities.
+
+## D3.12 - Final Day 03 Engineering Acceptance
+
+Measured on 2026-12-15 (IST) on a Linux copy of the final
+Day 03 source.
+
+| Component | Configuration |
+|---|---|
+| Operating system | Ubuntu on WSL2, kernel 6.6.87.2 |
+| Architecture | AMD64 |
+| Java runtime | OpenJDK 21.0.13.1 |
+| Maven | 3.9.16 |
+| Spring Boot | 3.5.16 |
+| PostgreSQL | 17.12 |
+| Docker Engine | 29.10.0, and 29.4.1 inside a temporary container |
+| Development database | cloudforge |
+| Isolated test database | cloudforge_test |
+
+### Source and implementation inventory
+
+| Module | Production Java files | Test-source Java files |
+|---|---:|---:|
+| Common | 12 | 7 |
+| Control Plane | 163 | 183 |
+| Node Agent | 90 | 88 |
+| Total | 265 | 278 |
+
+Total Java source files: 543, against 407 at the end of
+Day 02.
+
+Before D3.12, Day 03 changed 187 files with 25882
+insertions and 342 deletions through pull requests #22
+to #32.
+
+### Final executable packaging
+
+```bash
+./mvnw -B -Dstyle.color=never clean package -DskipTests
+```
+
+| Reactor project | Result |
+|---|---|
+| CloudForge parent | SUCCESS |
+| Common | SUCCESS |
+| Control Plane | SUCCESS |
+| Node Agent | SUCCESS |
+
+Total executable packaging duration: 25 seconds, with a
+populated local Maven repository.
+
+Maven exit code: 0.
+
+| Artifact | Size | SHA-256 |
+|---|---:|---|
+| control-plane-0.1.0-SNAPSHOT.jar | 57948627 bytes | 7aeb6895b79ba4bdea4c478bce57ed548f1d8a94b497769e513cc371f82b1f94 |
+| node-agent-0.1.0-SNAPSHOT.jar | 2767096 bytes | b68aa27a75f9296bc797108351b4081b08bdec323127e73b2720f11f35f7df91 |
+
+Both archives passed an archive integrity test. The
+Control Plane archive contains the four migrations V1 to
+V4.
+
+Both fingerprints were unchanged after the complete
+regression. They identify the verified local artifacts and
+do not establish reproducible builds across machines.
+
+### Complete Linux regression
+
+The complete regression ran with the freshly packaged Node
+Agent, the distributed E2E tests and the real Docker tests
+enabled, and with dynamic Java agent loading disabled.
+
+```bash
+export AGENT_JAR="$(realpath node-agent/target/node-agent-0.1.0-SNAPSHOT.jar)"
+
+JDK_JAVA_OPTIONS="-XX:-EnableDynamicAgentLoading" \
+./mvnw -B -Dstyle.color=never test \
+    -Dcloudforge.e2e.enabled=true \
+    "-Dcloudforge.e2e.agent.jar=$AGENT_JAR" \
+    -Dcloudforge.docker.enabled=true
+```
+
+| Module | Tests passed | Test suites |
+|---|---:|---:|
+| Common | 260 | 7 |
+| Control Plane | 4006 | 176 |
+| Node Agent | 5342 | 86 |
+| Total | 9608 | 269 |
+
+| Regression acceptance metric | Result |
+|---|---:|
+| Tests executed | 9608 |
+| Tests passed | 9608 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped tests | 0 |
+| Distributed E2E tests passed | 25 |
+| Real Docker runtime tests passed | 28 |
+| Maven exit code | 0 |
+
+The 25 distributed E2E tests, 20 command tests and 5
+workload tests, are included in the Control Plane count.
+The 28 real Docker tests are included in the Node Agent
+count.
+
+The packaging build removed all earlier build output, so
+every counted Surefire report belongs to this run.
+
+Total Maven regression duration: 10 minutes 26 seconds.
+
+### Regression duration comparison
+
+| Verification checkpoint | Tests | Duration |
+|---|---:|---|
+| D2.12 complete Linux regression | 9038 | 14 minutes 34 seconds |
+| D3.12 complete Linux regression | 9608 | 10 minutes 26 seconds |
+
+These are individual observed development runs with
+different test sets. They are not a controlled benchmark.
+
+### Continuous integration order
+
+The same source passed the steps of the CI workflow in
+order on the local machine before it was pushed.
+
+| CI step | Result |
+|---|---:|
+| Clean verify, tests run | 9608 |
+| Clean verify, skipped by design | 53 |
+| Clean verify, test suites | 269 |
+| Clean verify duration | 2 min 32 s |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+
+The tests skipped during clean verify are the E2E and
+Docker tests, which CI runs in their own steps.
+
+### Timing-sensitive test stability
+
+The first feature branch CI run of D3.10 failed in an Agent
+supervisor test that depended on thread scheduling. After
+the test was corrected, the common and Agent suites were run
+five times on two CPUs before every push.
+
+| Checkpoint | Result |
+|---|---:|
+| D3.10 | 5 x 5602 run, 0 failures |
+| D3.11 | 5 x 5602 run, 0 failures |
+| D3.12 | 5 x 5602 run, 0 failures |
+
+The first E2E run of the D3.12 gates failed in
+CommandExecutionE2eTest. The test read the Agent log as soon as
+PostgreSQL showed the reconciled node, but the Control Plane
+commits before it answers and the Agent logs the answer only
+after it arrives. WorkloadLifecycleE2eTest read the same line
+in the same way.
+
+Both tests now wait up to ten seconds for the log line. With
+the log line delayed by two seconds in a throwaway copy, the
+earlier tests failed in both places and the corrected tests
+passed. Before the push, the complete E2E gate ran three times.
+
+| E2E gate before the D3.12 push | Result |
+|---|---:|
+| Runs | 3 x 25 run, 0 failures |
+
+### Development database migration
+
+V4 was verified on a copy of the development database. The
+development database itself was only read.
+
+The copy was made with pg_dump into a temporary PostgreSQL
+17 container. The packaged Control Plane was then started
+against the copy, with health monitoring and metric
+retention disabled so that row counts stay comparable.
+
+| Verification | Result |
+|---|---|
+| Migration versions before | V1, V2, V3 |
+| Migration applied at startup | V4 - create workload schema |
+| Migration versions after | V1 to V4, all successful |
+| Application tables before | 6 |
+| Application tables after | 13 |
+| Rows in the six earlier tables before | 18 |
+| Rows in the six earlier tables after | 18 |
+| Rows in the seven new tables | 0 |
+| Health endpoint | UP after 12.1 seconds |
+
+Row counts were compared table by table. A field-by-field
+comparison was not performed.
+
+The temporary container was removed. The development
+database remains at V3 with 2 nodes; the Control Plane
+applies V4 at its next start.
+
+### Workload lifecycle demonstration
+
+scripts/demo-workload-lifecycle.sh ran three times against
+a temporary PostgreSQL database with the packaged artifacts.
+
+| Run | Result | Duration |
+|---|---|---:|
+| 1 | Passed | 48 seconds |
+| 2 | Passed | 47 seconds |
+| 3 | Passed | 46 seconds |
+
+Each run verified:
+
+- Control Plane health and Agent enrollment.
+- Node reconciliation by the first inventory.
+- Deployment of nginx:alpine and HTTP 200 on its port.
+- HTTP 200 while the Control Plane process was stopped.
+- Control Plane health after its restart.
+- Deployment state RUNNING after the restart.
+- An accepted Agent heartbeat after the restart.
+- One container for the workload after the restart.
+- Restart with HTTP 200, then stop with the port closed.
+
+No operator or enrollment token appeared in the output or
+the logs of any run. The demonstration containers and the
+temporary databases were removed, and the containers and
+volumes of the host were unchanged.
+
+### Scoped security verification
+
+| Security verification | Result |
+|---|---:|
+| Tracked text files scanned | 572 |
+| Private keys, cloud keys or access tokens | 0 |
+| Quoted secret values outside tests | 0 |
+| Quoted secret-like values in tests | 1 |
+| Sensitive files tracked or ever added | 0 |
+| Migrations changed after their first commit | 0 |
+| Whitespace errors in Day 03 changes | 0 |
+| Trailing-space lines in earlier files | 2 |
+
+The test value is the synthetic string duplicate-token in
+a DTO boundary test.
+
+.env.example is the only tracked environment file and holds
+a placeholder. .env is ignored by Git.
+
+The workflow sets the CI-only password of its own test
+database. It requests read access to repository contents,
+uses no repository secrets and has no pull_request_target
+trigger. Actions are referenced by major version tags.
+
+The two trailing-space lines are in two Control Plane test
+files last changed before Day 03 and were left unchanged.
+
+No dependency or container image scanning is configured.
+
+### Measurement and acceptance limitations
+
+- The measurements describe local development verification,
+  not production performance or capacity.
+- Automated test counts do not represent code coverage.
+- The Control Plane restart was verified by the
+  demonstration script, not by an automated test in CI.
+- The E2E tests run two Agents on one Docker engine, which
+  registers its capacity twice.
+- Docker 29.4.1 ran inside a temporary Docker-in-Docker
+  container. Its engine did not start once in D3.10 and once
+  in the first D3.12 gates; both runs passed when repeated.
+- The credential scan was heuristic and not a complete
+  audit of the Git history.
+
+### Acceptance conclusion
+
+The final Day 03 build, complete regression, migration of
+a development database copy, workload lifecycle
+demonstration and scoped security verification passed
+within the defined implementation scope.

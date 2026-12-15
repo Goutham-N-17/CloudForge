@@ -278,9 +278,10 @@ implementation.
 
 | Verification | Result |
 |---|---:|
-| Complete automated regression | 9038/9038 |
-| Test suites | 227 |
-| Distributed E2E scenarios | 20/20 |
+| Complete automated regression | 9608/9608 |
+| Test suites | 269 |
+| Distributed E2E tests | 25/25 |
+| Real Docker runtime tests | 28/28 |
 | Failures | 0 |
 | Errors | 0 |
 | Skipped tests | 0 |

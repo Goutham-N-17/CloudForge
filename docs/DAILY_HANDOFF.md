@@ -1,3 +1,346 @@
+# CloudForge - Day 03 Technical Handoff
+
+**Date:** 2026-12-15 (IST)
+
+**Next sprint:** Day 04 - Load Balancer and Rate Limiter
+
+**Status:** Local engineering acceptance passed.
+Final GitHub delivery of D3.12 is in progress.
+
+## 1. Delivery Baseline
+
+- Repository: https://github.com/Goutham-N-17/CloudForge
+- Day 03 baseline: e9970fd, the merge of pull request #21.
+- Last merged implementation: ff35bb8, pull request #32.
+- D3.00 through D3.11: completed and merged.
+- D3.12: final acceptance, packaging and handoff, delivered
+  through its own pull request.
+
+| Task | Pull request | Merge commit |
+|---|---:|---|
+| D3.01 Workload runtime abstraction | #22 | 10ac8a0 |
+| D3.02 Docker runtime adapter | #23 | 3286aae |
+| D3.03 Stable workload identity | #24 | aa1a82e |
+| D3.04 Application and workload schema | #25 | 69406e4 |
+| D3.05 Resource limits | #26 | 18c9c94 |
+| D3.06 Capacity reservations | #27 | dcb5d5c |
+| D3.07 Capacity-aware scheduler | #28 | 7accfff |
+| D3.08 Deployment API and workload commands | #29 | 24b84b1 |
+| D3.09 Workload status reporting | #30 | fbce447 |
+| D3.10 Inventory reconciliation | #31 | 4aa0f43 |
+| D3.11 Real container lifecycle E2E | #32 | ff35bb8 |
+
+The D3.12 merge commit and its main branch CI result must
+be read from GitHub after delivery.
+
+## 2. Current Architecture
+
+CloudForge consists of three Maven modules:
+
+| Module | Responsibility |
+|---|---|
+| common | Shared contracts and utilities |
+| control-plane | Nodes, commands, deployments, scheduling and reconciliation |
+| node-agent | Resource collection, command execution and Docker containers |
+
+The Control Plane remains a modular monolith and the only
+component that accesses PostgreSQL.
+
+The Node Agent initiates all communication through REST.
+
+PostgreSQL is authoritative for desired state: projects,
+applications, releases, deployments, workloads and resource
+reservations. The Docker engine of each node holds the
+actual containers, which the Agent reports.
+
+Hybrid workload reporting is implemented: heartbeats, a
+status report every 15 seconds and after each change, and a
+complete inventory at Agent start, every five minutes and
+after the node was unreachable.
+
+## 3. Verified Day 03 Implementation
+
+- Container runtime interface with success, failure and
+  uncertain outcomes.
+- Docker adapter with labelled containers, enforced CPU,
+  memory and process limits and loopback-published ports.
+- One container per workload across repeated, concurrent
+  and interrupted starts.
+- Application and workload schema V4 with PostgreSQL rules
+  for identities, states and reservations.
+- CPU, memory and port reservations in the transaction that
+  creates the deployment.
+- Placement on the best fitting READY node.
+- Operator API to deploy, read, stop and restart, protected
+  by an operator token and idempotent by Idempotency-Key.
+- WORKLOAD_START, WORKLOAD_STOP and WORKLOAD_RESTART commands
+  through the durable command engine.
+- Workload status reports and complete inventories.
+- Node reconciliation from an inventory, without starting,
+  stopping or removing containers.
+- Real container lifecycle across two packaged Agents.
+- Deployments, reservations and node identities that survive
+  a Control Plane restart while the container keeps running.
+
+## 4. Engineering Acceptance
+
+| Metric | Verified result |
+|---|---:|
+| Production Java files | 265 |
+| Test-source Java files | 278 |
+| Total Java source files | 543 |
+| Passing automated tests | 9608 |
+| Executed test suites | 269 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped tests | 0 |
+| Distributed E2E tests | 25/25 |
+| Real Docker runtime tests, Docker 29.10.0 | 28/28 |
+| Real Docker runtime tests, Docker 29.4.1 | 28/28 |
+| Workload lifecycle demonstration runs | 3/3 |
+| Executable artifact integrity | 2/2 |
+| Database migrations | 4 |
+| Architecture decision records | 180 |
+
+The E2E and Docker tests are included in the complete
+regression of 9608 tests.
+
+Final Linux regression duration: 10 minutes 26 seconds.
+
+Clean packaging duration: 25 seconds.
+
+Test counts are not code coverage measurements.
+
+See D3.12 in BENCHMARKS.md for the measurements.
+
+## 5. Development Environment
+
+Windows repository:
+
+    C:\SEM-07\Cloud_Project
+
+Ubuntu WSL repository:
+
+    /mnt/c/SEM-07/Cloud_Project
+
+| Component | Verified environment |
+|---|---|
+| Linux distribution | Ubuntu 24.04.1 LTS |
+| WSL kernel | 6.6.87.2-microsoft-standard-WSL2 |
+| Java and javac | 21.0.13.1 |
+| Maven Wrapper distribution | 3.9.16 |
+| Spring Boot | 3.5.16 |
+| PostgreSQL | 17.12 |
+| Docker client | 29.10.1 |
+| Docker server | 29.10.0 |
+| Docker API | 1.57 |
+| Docker Compose | 5.8.0 |
+| Storage driver | overlay2 |
+| Cgroup driver and version | systemd, 2 |
+
+Observed on 2026-12-15: 12 logical CPUs and 7 GiB of
+memory visible to WSL. These are environment snapshots,
+not workload capacity.
+
+## 6. Docker Runtime Prerequisites
+
+- The Agent user needs access to the Docker socket.
+- The E2E tests and the demonstration use nginx:alpine and
+  pull it when it is missing.
+- Published container ports bind to 127.0.0.1 only.
+- CloudForge containers are named cloudforge-<workloadId>
+  and carry the labels com.cloudforge.managed,
+  com.cloudforge.node-id, com.cloudforge.workload-id and
+  com.cloudforge.generation.
+- The Agent never removes containers. Stopped containers
+  remain until an operator removes them.
+- Remove only containers whose labels name a node of the
+  current test or demonstration.
+
+## 7. PostgreSQL Baseline
+
+| Database | Purpose | Migration version |
+|---|---|---|
+| cloudforge | Development runtime | V3 |
+| cloudforge_test | Automated tests | V4 |
+
+The development database keeps its 2 nodes. The Control
+Plane applies V4 at its next start; this was verified on a
+copy of the database.
+
+Migrations V1 to V4 are immutable. Day 04 schema changes
+require a new migration.
+
+Never use cloudforge_test for manual runs or the
+demonstration, and never use cloudforge for tests.
+
+## 8. API Contracts
+
+| Method | Path | Caller |
+|---|---|---|
+| POST | /api/v1/deployments | Operator |
+| GET | /api/v1/deployments/{deploymentId} | Operator |
+| POST | /api/v1/deployments/{deploymentId}/stop | Operator |
+| POST | /api/v1/deployments/{deploymentId}/restart | Operator |
+| POST | /api/v1/agents/{nodeId}/workloads/status | Node Agent |
+| POST | /api/v1/agents/{nodeId}/workloads/inventory | Node Agent |
+
+Operator requests carry a bearer token whose SHA-256 hash
+is configured as CLOUDFORGE_OPERATOR_TOKEN_HASH. Write
+requests require an Idempotency-Key header.
+
+The Day 01 and Day 02 endpoints are unchanged. See
+API_CONTRACTS.md for request bodies and error codes.
+
+## 9. Workload State and Reconciliation
+
+- Lock order: application, node, command, attempt,
+  workload, reservation.
+- No Docker operation runs while a database lock is held.
+- Resources are released only after the Agent confirms
+  that the container stopped.
+- A node with reconciliationRequired receives no new start
+  commands. Only an accepted inventory with no untracked
+  running or unidentified container clears the flag.
+- A restart without result stays RECONCILING until an
+  inventory of its node ends it as FAILED.
+
+## 10. Operating Instructions
+
+Use Ubuntu WSL for builds, Docker and runtime verification,
+and Windows PowerShell for Git delivery.
+
+Build:
+
+    ./mvnw -B clean package -DskipTests
+
+Complete regression against cloudforge_test:
+
+    export AGENT_JAR="$(realpath node-agent/target/node-agent-0.1.0-SNAPSHOT.jar)"
+    JDK_JAVA_OPTIONS="-XX:-EnableDynamicAgentLoading" \
+    ./mvnw -B test \
+        -Dcloudforge.e2e.enabled=true \
+        "-Dcloudforge.e2e.agent.jar=$AGENT_JAR" \
+        -Dcloudforge.docker.enabled=true
+
+Workload lifecycle demonstration, with the PostgreSQL
+settings of a database used only for demonstrations:
+
+    bash scripts/demo-workload-lifecycle.sh
+
+It prints the command that removes its stopped container.
+
+Do not expose the local Control Plane publicly.
+
+## 11. Preserved Executable Artifacts
+
+| Artifact | SHA-256 |
+|---|---|
+| control-plane-0.1.0-SNAPSHOT.jar | 7aeb6895b79ba4bdea4c478bce57ed548f1d8a94b497769e513cc371f82b1f94 |
+| node-agent-0.1.0-SNAPSHOT.jar | b68aa27a75f9296bc797108351b4081b08bdec323127e73b2720f11f35f7df91 |
+
+The fingerprints identify the verified local build and do
+not establish reproducible builds.
+
+## 12. Security and Known Limitations
+
+Verified protections added in Day 03:
+
+- Operator token stored only as a SHA-256 hash.
+- Workload reports accepted only with the credential of the
+  node in the path.
+- Containers limited in CPU, memory and processes, with
+  ports published on the loopback address.
+- Containers are created with no-new-privileges and without
+  volumes, privileged mode or a command override.
+- Containers that CloudForge does not own are counted and
+  never changed.
+
+Known limitations:
+
+- Missing and mismatched workloads are reported, not
+  corrected; the operator restarts or stops them.
+- Workloads are not moved to another node when a node
+  fails.
+- A container that appears after reconciliation is counted
+  but does not block new starts on the node.
+- A node with more than 500 CloudForge containers sends no
+  inventory and stays unreconciled.
+- The Agent executes one command at a time, so a slow image
+  pull delays the commands that follow.
+- Two Agents on one Docker engine register its capacity
+  twice; this setup is for tests only.
+- One operator token; there are no users or roles.
+- Plain HTTP on the loopback address; no TLS.
+- The Control Plane restart is verified by the
+  demonstration, not by an automated CI test.
+- No dependency or container image scanning is configured.
+- Exactly-once external side effects are not guaranteed.
+
+## 13. Day 04 Development Direction
+
+The development playbook defines Day 04 as the load
+balancer and rate limiter:
+
+1. Gateway scope: HTTP reverse proxy for registered
+   backends only.
+2. Request forwarding with method, path, query and body,
+   timeouts and hop-by-hop headers.
+3. Backend registration for application routes.
+4. Thread-safe round robin among healthy instances.
+5. Active-backup policy.
+6. Health checks with failure and recovery thresholds.
+7. Failover: 503 without a healthy backend, no unsafe
+   automatic retries.
+8. Token bucket with monotonic time.
+9. Concurrency control and bounded key storage.
+10. Per-client or per-route limits with 429 and Retry-After.
+11. Distribution, failover and limiter accuracy measurements.
+12. Delivery through CI.
+
+Completion gate: two local instances demonstrate
+distribution and failover, and concurrent requests obey the
+configured limits.
+
+This is the playbook sequence, not an approved Day 04
+design. The architecture, contracts and module placement
+need approval before implementation.
+
+## 14. Starting Day 04
+
+Begin only after the D3.12 delivery is verified on GitHub.
+
+Synchronize local main with the verified remote main and
+confirm that the working tree is clean.
+
+Read:
+
+- README.md
+- docs/ARCHITECTURE.md
+- docs/API_CONTRACTS.md
+- docs/DATABASE_DESIGN.md
+- docs/DECISIONS.md
+- docs/BENCHMARKS.md
+- docs/DEVELOPMENT_PROGRESS.md
+- docs/DAILY_HANDOFF.md
+- The development playbook
+
+Source code and applied migrations remain authoritative
+for exact implementation details.
+
+---
+
+**Historical checkpoint notice**
+
+The Day 02 technical handoff follows below.
+
+Its environment snapshots, test counts, implementation status
+and pending tasks describe the earlier Day 02 checkpoint.
+
+The Day 03 handoff above defines the current baseline.
+
+---
+
 # CloudForge - Day 02 Technical Handoff
 
 **Date:** 2026-12-14 (IST)

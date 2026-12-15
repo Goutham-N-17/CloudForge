@@ -16,28 +16,32 @@ platform services.
 |---|---|
 | Day 01 - Control Plane and Database | Completed and delivered |
 | Day 02 - Node Agent and Command Engine | Completed and delivered |
-| Day 03 - Container and Workload Orchestration | In progress |
+| Day 03 - Container and Workload Orchestration | Completed |
 
-Current milestone: D3.11 - Real Container Lifecycle and Distributed E2E.
+Current milestone: D3.12 - Final Acceptance, Packaging and Handoff.
+
+Day 04 - Load Balancer and Rate Limiter begins after its
+architecture is approved.
 
 ### Latest Verification Baseline
 
 | Verification | Result |
 |---|---:|
-| Automated tests passed | 9038 |
-| Test suites | 227 |
-| Distributed end-to-end scenarios | 20/20 |
+| Automated tests passed | 9608 |
+| Test suites | 269 |
+| Distributed end-to-end tests | 25/25 |
+| Real Docker runtime tests | 28/28 |
 | Test failures | 0 |
 | Test errors | 0 |
 | Skipped tests | 0 |
-| Database migrations | 3 |
-| Application database tables | 6 |
+| Database migrations | 4 |
+| Application database tables | 13 |
 | Executable artifact integrity | 2/2 |
-| Standalone runtime acceptance | Passed |
+| Workload lifecycle demonstration | 3/3 runs |
 | Scoped security review | Passed |
 
 The final local engineering acceptance was performed
-on 2026-12-14 (IST).
+on 2026-12-15 (IST).
 
 See [Benchmarks](docs/BENCHMARKS.md) for detailed
 verification evidence and measurement limitations.
@@ -132,6 +136,8 @@ and WORKLOAD_RESTART.
 - A complete inventory of each node at Agent start, every five
   minutes and after the node was unreachable. A node receives
   new workloads once no untracked container remains on it.
+- Deployments, reservations and node identities survive a
+  Control Plane restart while the container keeps running.
 
 #### Automated Verification
 
@@ -577,29 +583,30 @@ Use Ctrl+C to initiate graceful application shutdown.
 
 ### Latest Local Regression
 
-Final Day 02 regression verified on 2026-12-14 (IST).
+Final Day 03 regression verified on 2026-12-15 (IST).
 
 | Module | Tests passed | Test suites |
 |---|---:|---:|
-| Common | 189 | 3 |
-| Control Plane | 3793 | 155 |
-| Node Agent | 5056 | 69 |
-| Total | 9038 | 227 |
+| Common | 260 | 7 |
+| Control Plane | 4006 | 176 |
+| Node Agent | 5342 | 86 |
+| Total | 9608 | 269 |
 
 | Verification | Result |
 |---|---|
 | Maven reactor | BUILD SUCCESS |
-| Tests executed | 9038 |
-| Tests passed | 9038 |
+| Tests executed | 9608 |
+| Tests passed | 9608 |
 | Failures | 0 |
 | Errors | 0 |
 | Skipped tests | 0 |
-| Stale test reports | 0 |
-| Distributed E2E scenarios | 20/20 |
-| Regression duration | 14 minutes 34 seconds |
+| Distributed E2E tests | 25/25 |
+| Real Docker runtime tests | 28/28 |
+| Regression duration | 10 minutes 26 seconds |
 
-The distributed E2E scenarios are included within
-the Control Plane test count.
+The distributed E2E tests are included within the
+Control Plane test count, and the real Docker runtime
+tests within the Node Agent test count.
 
 The test pass rate does not represent measured code
 coverage.
@@ -639,12 +646,34 @@ Set the isolated database and Agent executable:
     export POSTGRES_DB=cloudforge_test
     export AGENT_JAR="$(realpath node-agent/target/node-agent-0.1.0-SNAPSHOT.jar)"
 
-Execute the complete regression:
+Execute the complete regression. It needs a reachable
+Docker Engine and pulls nginx:alpine when it is missing:
 
     JDK_JAVA_OPTIONS="${JDK_JAVA_OPTIONS:+$JDK_JAVA_OPTIONS }-XX:-EnableDynamicAgentLoading" \
     ./mvnw -B test \
         -Dcloudforge.e2e.enabled=true \
-        "-Dcloudforge.e2e.agent.jar=$AGENT_JAR"
+        "-Dcloudforge.e2e.agent.jar=$AGENT_JAR" \
+        -Dcloudforge.docker.enabled=true
+
+### Workload Lifecycle Demonstration
+
+scripts/demo-workload-lifecycle.sh starts the packaged
+Control Plane and one Node Agent, deploys nginx:alpine
+through the operator API and checks its HTTP answer. It
+then restarts the Control Plane and checks that the
+deployment, its container and the Agent connection survive,
+before it restarts and stops the container.
+
+Package the application, load the PostgreSQL settings and
+set POSTGRES_DB to an existing database used only for
+demonstrations. The script refuses cloudforge_test.
+
+    bash scripts/demo-workload-lifecycle.sh
+
+DEMO_SERVER_PORT and DEMO_HOST_PORT change the Control
+Plane port and the published port, 8080 and 18080 by
+default. The script stops both processes when it ends and
+prints the command that removes its stopped container.
 
 ### Test Database Isolation
 
@@ -755,8 +784,10 @@ for detailed verification and delivery history.
 | Deployment API and workload commands | Completed |
 | Workload status reporting | Completed |
 | Inventory reconciliation and recovery | Completed |
-| Real container lifecycle and distributed E2E | Implemented |
-| Container and workload orchestration | In progress |
+| Real container lifecycle and distributed E2E | Completed |
+| Final Day 03 engineering acceptance | Passed |
+| Day 03 documentation and technical handoff | Completed |
+| Container and workload orchestration | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -772,7 +803,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 179 architecture decision records, including the Day 03 workload runtime, Docker adapter and workload persistence decisions.
+The project documents 180 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions.
 
 ## Security and Development Notes
 

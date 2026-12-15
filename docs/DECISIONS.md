@@ -4111,3 +4111,42 @@ test share one Docker engine and register its capacity twice,
 which ADR-167 allows for tests only. The Control Plane runs
 inside the test process, so a restart of the Control Plane
 process is not part of these tests.
+
+## ADR-180 - Day 03 Final Acceptance
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** The Day 03 completion gate requires that real
+container deployment works through the API, that tests show
+no duplicate containers or over-allocation, and that state
+survives a restart. The E2E tests run the Control Plane inside
+the test process, so they cannot restart it. The development
+database holds data that must not be changed by a test.
+
+**Decision:** The final acceptance runs the complete regression
+with the E2E and Docker tests enabled. It migrates a pg_dump
+copy of the development database in a temporary PostgreSQL
+container instead of the database itself.
+
+scripts/demo-workload-lifecycle.sh stops the packaged Control
+Plane while a deployment runs and starts it again. It requires
+the deployment to be RUNNING, an accepted Agent heartbeat and
+exactly one container for the workload before it restarts and
+stops the container.
+
+Before every push, the common and Agent suites also run five
+times on two CPUs, and the complete E2E gate runs three times.
+E2E tests wait for an Agent log line instead of reading it once.
+
+**Rationale:** Only a separate process can be restarted. A copy
+shows that V4 applies to existing data and leaves the
+development database unchanged. An Agent test that depended on
+thread scheduling passed locally and failed in CI, and two E2E
+tests read an Agent log line before the Agent had written it.
+Repeated runs make such tests visible before a push.
+
+**Consequence:** The Control Plane restart is verified by a
+script, not by CI. The development database stays at V3 until
+the next Control Plane start.
