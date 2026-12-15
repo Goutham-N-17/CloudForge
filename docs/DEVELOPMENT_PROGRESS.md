@@ -3495,7 +3495,7 @@ synchronization have been verified.
 | D3.09 Workload lifecycle and status reporting | Completed |
 | D3.10 Inventory reconciliation and recovery | Completed |
 | D3.11 Real container lifecycle and distributed E2E | Completed |
-| D3.12 Final acceptance, packaging and handoff | Implemented |
+| D3.12 Final acceptance, packaging and handoff | Completed |
 
 ## D3.00 - Baseline Inspection
 
@@ -4029,8 +4029,7 @@ tests failed and the corrected tests passed.
 | Distributed E2E tests | 20 | 25 |
 | Architecture decision records | 157 | 180 |
 
-Day 03 was delivered through pull requests #22 to #32 and the
-D3.12 pull request.
+Day 03 was delivered through pull requests #22 to #33.
 
 ### Day 04 Prerequisites
 
@@ -4038,3 +4037,108 @@ D3.12 pull request.
 - Local main synchronized with the remote main and clean.
 - An approved Day 04 design for the load balancer and rate
   limiter: gateway scope, module placement and contracts.
+
+D3.12 was merged through pull request #33.
+
+# Day 04 - Load Balancer and Rate Limiter
+
+**Started:** 2026-12-15
+
+**Baseline commit:** 872f4fa5d353630d688ca56d20294b3ca32f9d99
+
+| Task | Status |
+|---|---|
+| D4.00 Baseline inspection and architecture review | Complete |
+| D4.01 Gateway foundation and contracts | Implemented |
+| D4.02 Reverse proxy | Planned |
+| D4.03 Backends from the Control Plane | Planned |
+| D4.04 Round robin | Planned |
+| D4.05 Active-backup | Planned |
+| D4.06 Backend health monitoring | Planned |
+| D4.07 Failover and error handling | Planned |
+| D4.08 Token bucket | Planned |
+| D4.09 Bounded client limiter | Planned |
+| D4.10 Rate limit policies | Planned |
+| D4.11 Real workload gateway E2E and benchmarks | Planned |
+| D4.12 Final acceptance, packaging and handoff | Planned |
+
+## D4.00 - Baseline Inspection
+
+| Check | Result |
+|---|---|
+| Local main, remote main and HEAD | 872f4fa, clean |
+| D3.12 pull request | #33 merged |
+| Branch, pull request and main CI of D3.12 | #98, #99 and #100 passed |
+| Committed handoff | Day 03 Technical Handoff |
+| Java, Maven and Docker in Ubuntu WSL | 21.0.13.1, 3.9.16 and 29.10.0 |
+
+The D3.12 gates had run on the same commit: 9608 tests with
+E2E and Docker enabled, E2E 3 x 25 and Docker 28/28 on two
+engine versions.
+
+Inspection identified the following constraints for the
+gateway:
+
+| Constraint | Resolution |
+|---|---|
+| Containers publish their ports on 127.0.0.1 only | The gateway runs on the same host and listens on loopback |
+| Node hostnames are reported by the Agents | The gateway builds 127.0.0.1:hostPort itself |
+| An application can have several deployments | Each RUNNING deployment is one backend |
+| No Control Plane API lists the running workloads | D4.03 adds GET /api/v1/gateway/routes |
+| X-Forwarded-For can be set by any client | Trusted only from configured proxies |
+
+The gateway design was approved on 2026-12-15 and is recorded
+in ADR-181 to ADR-186: a separate gateway module and process,
+backends from a read-only Control Plane endpoint, automatic
+failback to the oldest deployment and rate limits by TCP peer
+address.
+
+## D4.01 - Gateway Foundation and Contracts
+
+Added the gateway module, a plain Java process without Spring.
+It reads a validated configuration, listens on 127.0.0.1:8090,
+parses /apps/{project}/{application}/{rest} routes, rejects dot
+segments, absolute-form targets and unsupported methods, limits
+concurrent routed requests and answers errors in a fixed JSON
+format. No route has a backend yet, so every valid application
+path receives 404.
+
+No production class of the other modules was changed.
+
+The packaged gateway was started in Ubuntu WSL:
+
+| Runtime check | Result |
+|---|---|
+| Executable jar | 2524656 bytes |
+| Ready after start | 360 ms |
+| GET and HEAD /gateway/health | 200 |
+| POST /gateway/health | 405 |
+| /apps/demo/web/index.html?a=1 and /other | 404 ROUTE_NOT_FOUND |
+| Encoded dot segment | 400 INVALID_REQUEST |
+| TRACE | 405 with Allow |
+| Listener | Loopback only |
+| SIGTERM | Gateway stopped |
+| Public listener address or unsafe Control Plane URL | Exit code 2, configured value not printed |
+
+| Verification | Result |
+|---|---:|
+| New tests | 77 |
+| Maven clean verify tests | 9685 |
+| Passed during clean verify | 9632 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 273 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5679 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, three runs | 3 x 25 run, 0 failures |
+| Maven clean verify duration | 2 min 58 s |
+
+The first stress run of these gates failed once: a gateway test
+read the number of free request slots as soon as the client had
+the answer, before the server had returned the slot. The tests
+now wait up to ten seconds for the slot. With the return
+delayed by 200 ms, the earlier checks failed and the corrected
+test passed.

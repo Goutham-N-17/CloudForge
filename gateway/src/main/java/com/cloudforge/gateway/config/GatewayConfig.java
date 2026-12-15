@@ -1,0 +1,227 @@
+package com.cloudforge.gateway.config;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.UnknownHostException;
+import java.time.Duration;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Pattern;
+
+/**
+ * Validated configuration of the gateway process.
+ *
+ * <p>Values come from environment variables. Every value has a
+ * safe default, and an invalid value stops the gateway before it
+ * accepts a connection.
+ */
+public record GatewayConfig(
+        InetSocketAddress listenAddress,
+        URI controlPlaneUrl,
+        Duration upstreamConnectTimeout,
+        Duration upstreamRequestTimeout,
+        int maxRequestBodyBytes,
+        int maxConcurrentRequests
+) {
+
+    public static final String HOST = "CLOUDFORGE_GATEWAY_HOST";
+    public static final String PORT = "CLOUDFORGE_GATEWAY_PORT";
+    public static final String CONTROL_PLANE_URL = "CLOUDFORGE_CONTROL_PLANE_URL";
+    public static final String CONNECT_TIMEOUT_MS = "CLOUDFORGE_GATEWAY_CONNECT_TIMEOUT_MS";
+    public static final String REQUEST_TIMEOUT_MS = "CLOUDFORGE_GATEWAY_REQUEST_TIMEOUT_MS";
+    public static final String MAX_BODY_BYTES = "CLOUDFORGE_GATEWAY_MAX_BODY_BYTES";
+    public static final String MAX_CONCURRENT_REQUESTS = "CLOUDFORGE_GATEWAY_MAX_CONCURRENT_REQUESTS";
+
+    static final String DEFAULT_HOST = "127.0.0.1";
+    static final int DEFAULT_PORT = 8090;
+    static final String DEFAULT_CONTROL_PLANE_URL = "http://127.0.0.1:8080";
+    static final int DEFAULT_CONNECT_TIMEOUT_MS = 1_000;
+    static final int DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
+    static final int DEFAULT_MAX_BODY_BYTES = 1_048_576;
+    static final int DEFAULT_MAX_CONCURRENT_REQUESTS = 64;
+
+    static final int MIN_TIMEOUT_MS = 100;
+    static final int MAX_CONNECT_TIMEOUT_MS = 60_000;
+    static final int MAX_REQUEST_TIMEOUT_MS = 300_000;
+    static final int MAX_BODY_LIMIT = 16_777_216;
+    static final int MAX_CONCURRENCY_LIMIT = 1_024;
+
+    private static final Pattern IPV4 = Pattern.compile(
+            "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}"
+    );
+
+    private static final Pattern DIGITS = Pattern.compile("\\d{1,9}");
+
+    public GatewayConfig {
+
+        Objects.requireNonNull(listenAddress, "Listen address is required");
+        Objects.requireNonNull(controlPlaneUrl, "Control Plane URL is required");
+        Objects.requireNonNull(upstreamConnectTimeout, "Connect timeout is required");
+        Objects.requireNonNull(upstreamRequestTimeout, "Request timeout is required");
+
+        if (listenAddress.isUnresolved()
+                || !listenAddress.getAddress().isLoopbackAddress()) {
+            throw new IllegalArgumentException(
+                    "The gateway listens on a loopback address only");
+        }
+
+        requireBetween("Connect timeout",
+                upstreamConnectTimeout.toMillis(), MIN_TIMEOUT_MS, MAX_CONNECT_TIMEOUT_MS);
+        requireBetween("Request timeout",
+                upstreamRequestTimeout.toMillis(), MIN_TIMEOUT_MS, MAX_REQUEST_TIMEOUT_MS);
+        requireBetween("Maximum request body", maxRequestBodyBytes, 0, MAX_BODY_LIMIT);
+        requireBetween("Maximum concurrent requests",
+                maxConcurrentRequests, 1, MAX_CONCURRENCY_LIMIT);
+    }
+
+    public static GatewayConfig fromEnvironment() {
+        return fromEnvironment(System.getenv());
+    }
+
+    public static GatewayConfig fromEnvironment(Map<String, String> environment) {
+
+        Objects.requireNonNull(environment, "Environment is required");
+
+        InetAddress host = parseLoopbackHost(
+                environment.getOrDefault(HOST, DEFAULT_HOST));
+
+        int port = parseInteger(environment, PORT, DEFAULT_PORT, 1, 65_535);
+
+        return new GatewayConfig(
+                new InetSocketAddress(host, port),
+                parseControlPlaneUrl(
+                        environment.getOrDefault(CONTROL_PLANE_URL, DEFAULT_CONTROL_PLANE_URL)),
+                Duration.ofMillis(parseInteger(environment, CONNECT_TIMEOUT_MS,
+                        DEFAULT_CONNECT_TIMEOUT_MS, MIN_TIMEOUT_MS, MAX_CONNECT_TIMEOUT_MS)),
+                Duration.ofMillis(parseInteger(environment, REQUEST_TIMEOUT_MS,
+                        DEFAULT_REQUEST_TIMEOUT_MS, MIN_TIMEOUT_MS, MAX_REQUEST_TIMEOUT_MS)),
+                parseInteger(environment, MAX_BODY_BYTES,
+                        DEFAULT_MAX_BODY_BYTES, 0, MAX_BODY_LIMIT),
+                parseInteger(environment, MAX_CONCURRENT_REQUESTS,
+                        DEFAULT_MAX_CONCURRENT_REQUESTS, 1, MAX_CONCURRENCY_LIMIT)
+        );
+    }
+
+    // ========================================================
+    // Listener
+    // ========================================================
+
+    static InetAddress parseLoopbackHost(String value) {
+
+        // Only IP literals are accepted, so that no name lookup
+        // decides where the gateway listens.
+        if (value == null || !(IPV4.matcher(value).matches() || "::1".equals(value))) {
+            throw new IllegalArgumentException(
+                    HOST + " must be a loopback IP address");
+        }
+
+        InetAddress address;
+
+        try {
+            address = InetAddress.getByName(value);
+        } catch (UnknownHostException exception) {
+            throw new IllegalArgumentException(HOST + " must be a loopback IP address");
+        }
+
+        if (!address.isLoopbackAddress()) {
+            throw new IllegalArgumentException(
+                    "The gateway listens on a loopback address only");
+        }
+
+        return address;
+    }
+
+    // ========================================================
+    // Control Plane URL
+    // ========================================================
+
+    static URI parseControlPlaneUrl(String value) {
+
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Control Plane URL is required");
+        }
+
+        URI uri;
+
+        try {
+            uri = new URI(value);
+        } catch (Exception exception) {
+            throw new IllegalArgumentException("Invalid Control Plane URL");
+        }
+
+        String scheme = uri.getScheme() == null
+                ? ""
+                : uri.getScheme().toLowerCase(Locale.ROOT);
+
+        if (!scheme.equals("http") && !scheme.equals("https")) {
+            throw new IllegalArgumentException("Control Plane URL must use HTTP or HTTPS");
+        }
+
+        String path = uri.getRawPath();
+
+        if (uri.isOpaque()
+                || uri.getHost() == null
+                || uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null
+                || uri.getRawFragment() != null
+                || !(path == null || path.isEmpty() || path.equals("/"))) {
+            throw new IllegalArgumentException(
+                    "Control Plane URL must contain only a scheme, a host and a port");
+        }
+
+        if (scheme.equals("http") && !isLoopbackName(uri.getHost())) {
+            throw new IllegalArgumentException(
+                    "Plain HTTP to the Control Plane is allowed on a loopback address only");
+        }
+
+        return URI.create(scheme + "://" + uri.getRawAuthority());
+    }
+
+    private static boolean isLoopbackName(String host) {
+
+        String normalized = host.toLowerCase(Locale.ROOT);
+
+        return normalized.equals("localhost")
+                || normalized.equals("[::1]")
+                || (IPV4.matcher(normalized).matches() && normalized.startsWith("127."));
+    }
+
+    // ========================================================
+    // Numbers
+    // ========================================================
+
+    private static int parseInteger(
+            Map<String, String> environment,
+            String name,
+            int defaultValue,
+            int min,
+            int max
+    ) {
+
+        String value = environment.get(name);
+
+        if (value == null) {
+            return defaultValue;
+        }
+
+        if (!DIGITS.matcher(value).matches()) {
+            throw new IllegalArgumentException(name + " must be a whole number");
+        }
+
+        int parsed = Integer.parseInt(value);
+
+        requireBetween(name, parsed, min, max);
+
+        return parsed;
+    }
+
+    private static void requireBetween(String name, long value, long min, long max) {
+
+        if (value < min || value > max) {
+            throw new IllegalArgumentException(
+                    name + " must be between " + min + " and " + max);
+        }
+    }
+}

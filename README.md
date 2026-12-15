@@ -16,12 +16,10 @@ platform services.
 |---|---|
 | Day 01 - Control Plane and Database | Completed and delivered |
 | Day 02 - Node Agent and Command Engine | Completed and delivered |
-| Day 03 - Container and Workload Orchestration | Completed |
+| Day 03 - Container and Workload Orchestration | Completed and delivered |
+| Day 04 - Load Balancer and Rate Limiter | In progress |
 
-Current milestone: D3.12 - Final Acceptance, Packaging and Handoff.
-
-Day 04 - Load Balancer and Rate Limiter begins after its
-architecture is approved.
+Current milestone: D4.01 - Gateway Foundation and Contracts.
 
 ### Latest Verification Baseline
 
@@ -364,7 +362,12 @@ schema definitions and persistence invariants.
     |   |-- src/main/java/
     |   |-- src/test/java/
     |   |-- pom.xml
+    |-- gateway/
+    |   |-- src/main/java/
+    |   |-- src/test/java/
+    |   |-- pom.xml
     |-- scripts/
+    |   |-- demo-workload-lifecycle.sh
     |   |-- verify-command-e2e.sh
     |   |-- verify-docker-runtime.sh
     |-- docs/
@@ -376,11 +379,11 @@ schema definitions and persistence invariants.
     |-- .env.example
     |-- README.md
 
-The common, control-plane and node-agent modules are
-active Maven reactor modules.
+The common, control-plane, node-agent and gateway modules
+are active Maven reactor modules.
 
-Gateway, message broker and advanced infrastructure
-services remain planned components.
+Message broker and advanced infrastructure services remain
+planned components.
 
 
 ## Local Development Prerequisites
@@ -571,12 +574,28 @@ error codes.
 
 Use Ctrl+C to initiate graceful application shutdown.
 
+## Start the Gateway
+
+The gateway is a separate process that listens on
+127.0.0.1:8090 by default:
+
+```bash
+java -jar gateway/target/gateway-0.1.0-SNAPSHOT.jar
+curl -s http://127.0.0.1:8090/gateway/health
+```
+
+Application requests use /apps/{project}/{application}/...
+See [API Contracts](docs/API_CONTRACTS.md) for the routing rules,
+error codes and CLOUDFORGE_GATEWAY_* variables. Forwarding to
+workloads is added during Day 04.
+
 ## Health Endpoints
 
 | Endpoint | Purpose |
 |---|---|
 | GET /api/v1/health | Control Plane health response |
 | GET /actuator/health | Application and dependency health |
+| GET /gateway/health | Gateway health response |
 
 
 ## Automated Tests
@@ -788,6 +807,7 @@ for detailed verification and delivery history.
 | Final Day 03 engineering acceptance | Passed |
 | Day 03 documentation and technical handoff | Completed |
 | Container and workload orchestration | Completed |
+| Gateway foundation and contracts | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -803,7 +823,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 180 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions.
+The project documents 186 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions and the Day 04 gateway decisions.
 
 ## Security and Development Notes
 

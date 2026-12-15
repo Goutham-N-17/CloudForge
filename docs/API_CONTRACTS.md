@@ -274,6 +274,9 @@ Their final endpoint paths, authorization requirements
 and request schemas must be established before
 implementation.
 
+The gateway process has its own HTTP contract, described in
+D4.01 - Gateway HTTP Contract.
+
 ## Verification Baseline
 
 | Verification | Result |
@@ -2049,3 +2052,85 @@ container because of an inventory.
 
 The error responses are those of D3.09. A rejected inventory
 changes nothing.
+
+## D4.01 - Gateway HTTP Contract
+
+The gateway is a separate process that forwards application
+traffic to deployed workloads. It listens on
+http://127.0.0.1:8090 by default. See ADR-181 to ADR-186.
+
+D4.01 adds the listener, the routing rules and the error
+format. Forwarding, backends, health checks and rate limits
+follow in later Day 04 tasks; until then every valid
+application path receives 404 ROUTE_NOT_FOUND.
+
+### GET /gateway/health
+
+Response 200:
+
+```json
+{"status":"UP"}
+```
+
+HEAD returns the headers without a body. Other methods receive
+405 with Allow: GET, HEAD. The health endpoint needs no free
+request slot.
+
+### Application routes
+
+    /apps/{project}/{application}/{rest}?{query}
+
+| Part | Rule |
+|---|---|
+| project, application | Lowercase letters, digits and hyphens, starting and ending with a letter or digit, at most 63 characters |
+| rest | Forwarded as /{rest}, without decoding; / when empty |
+| query | Forwarded unchanged |
+| Dot segments | ., .. and their percent-encoded forms are rejected with 400 |
+| Absolute-form target | Rejected with 400 |
+| Methods | GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS |
+
+A path outside /apps/ or with an invalid name receives 404.
+
+### Gateway errors
+
+```json
+{
+  "timestamp": "2026-12-15T10:15:30Z",
+  "status": 404,
+  "code": "ROUTE_NOT_FOUND",
+  "message": "No route matches the request"
+}
+```
+
+| Status | Code | Message |
+|---:|---|---|
+| 400 | INVALID_REQUEST | The request target is not accepted |
+| 404 | ROUTE_NOT_FOUND | No route matches the request |
+| 405 | METHOD_NOT_ALLOWED | The request method is not supported |
+| 413 | PAYLOAD_TOO_LARGE | The request body is too large |
+| 429 | RATE_LIMITED | The request rate limit was exceeded |
+| 500 | INTERNAL_ERROR | The gateway could not handle the request |
+| 502 | BAD_GATEWAY | The backend did not return a valid response |
+| 503 | NO_HEALTHY_BACKEND | No healthy backend is available for the route |
+| 503 | GATEWAY_BUSY | The gateway is handling too many requests |
+| 504 | GATEWAY_TIMEOUT | The backend did not respond in time |
+
+Every error has Content-Type: application/json and
+Cache-Control: no-store. 405 adds Allow. GATEWAY_BUSY adds
+Retry-After: 1. A response to HEAD has no body. Messages never
+contain backend addresses or exception details.
+
+### Configuration
+
+| Variable | Default | Allowed values |
+|---|---|---|
+| CLOUDFORGE_GATEWAY_HOST | 127.0.0.1 | A loopback IPv4 address or ::1 |
+| CLOUDFORGE_GATEWAY_PORT | 8090 | 1 to 65535 |
+| CLOUDFORGE_CONTROL_PLANE_URL | http://127.0.0.1:8080 | https, or http to a loopback host; no credentials, path, query or fragment |
+| CLOUDFORGE_GATEWAY_CONNECT_TIMEOUT_MS | 1000 | 100 to 60000 |
+| CLOUDFORGE_GATEWAY_REQUEST_TIMEOUT_MS | 10000 | 100 to 300000 |
+| CLOUDFORGE_GATEWAY_MAX_BODY_BYTES | 1048576 | 0 to 16777216 |
+| CLOUDFORGE_GATEWAY_MAX_CONCURRENT_REQUESTS | 64 | 1 to 1024 |
+
+An invalid value stops the gateway with exit code 2 and a
+message that names the variable but not its value.
