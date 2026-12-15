@@ -132,6 +132,40 @@ public class Workload {
         this.updatedAt = Objects.requireNonNull(now, "now");
     }
 
+    /**
+     * Stores an observation reported by the Agent.
+     *
+     * The caller checked node, epoch, sequence and generation.
+     *
+     * @return whether state, container or exit code changed,
+     *         which is worth an event
+     */
+    public boolean observe(
+            WorkloadState state,
+            String runtimeId,
+            Integer exitCode,
+            long epoch,
+            long sequence,
+            Instant now
+    ) {
+        Objects.requireNonNull(state, "state");
+        Objects.requireNonNull(now, "now");
+
+        boolean changed = observedState != state
+                || !Objects.equals(this.runtimeId, runtimeId)
+                || !Objects.equals(this.exitCode, exitCode);
+
+        this.observedState = state;
+        this.runtimeId = runtimeId;
+        this.exitCode = exitCode;
+        this.observedEpoch = epoch;
+        this.observedSequence = sequence;
+        this.observedAt = now;
+        this.updatedAt = now;
+
+        return changed;
+    }
+
     // ========================================================
     // F. Accessors
     // ========================================================

@@ -44,7 +44,9 @@ public final class AgentRuntimeSupervisor {
 
         HEARTBEAT,
 
-        COMMAND
+        COMMAND,
+
+        WORKLOAD_STATUS
     }
 
     // ========================================================
@@ -67,6 +69,9 @@ public final class AgentRuntimeSupervisor {
     private final Worker heartbeatWorker;
 
     private final Worker commandWorker;
+
+    /** Optional, started after the readiness gate like commands. */
+    private final Worker statusWorker;
 
     private final Consumer<String> logger;
 
@@ -109,6 +114,26 @@ public final class AgentRuntimeSupervisor {
             Consumer<String> logger
 
     ) {
+
+        this(heartbeatWorker, commandWorker, null, logger);
+    }
+
+    /**
+     * @param statusWorker workload status worker, or null
+     */
+    public AgentRuntimeSupervisor(
+
+            Worker heartbeatWorker,
+
+            Worker commandWorker,
+
+            Worker statusWorker,
+
+            Consumer<String> logger
+
+    ) {
+
+        this.statusWorker = statusWorker;
 
         this.heartbeatWorker =
                 Objects.requireNonNull(
@@ -192,6 +217,16 @@ public final class AgentRuntimeSupervisor {
                         "cloudforge-command"
                 );
 
+        Thread statusThread = statusWorker == null
+                ? null
+                : new Thread(
+                        () -> executeWorker(
+                                WorkerType.WORKLOAD_STATUS,
+                                () -> runAfterReadiness(statusWorker)
+                        ),
+                        "cloudforge-workload-status"
+                );
+
         // Workers must not silently disappear
         // when the application thread terminates.
 
@@ -213,6 +248,11 @@ public final class AgentRuntimeSupervisor {
 
             commandThread.start();
 
+            if (statusThread != null) {
+                statusThread.setDaemon(false);
+                statusThread.start();
+            }
+
             // Block until one worker terminates.
 
             terminationSignal.await();
@@ -232,6 +272,10 @@ public final class AgentRuntimeSupervisor {
 
             commandThread.interrupt();
 
+            if (statusThread != null) {
+                statusThread.interrupt();
+            }
+
             // Always wait for both workers.
             //
             // This prevents the application from
@@ -245,6 +289,10 @@ public final class AgentRuntimeSupervisor {
             interrupted |= joinUninterruptibly(
                     commandThread
             );
+
+            if (statusThread != null) {
+                interrupted |= joinUninterruptibly(statusThread);
+            }
 
             running.set(false);
 
@@ -311,6 +359,19 @@ public final class AgentRuntimeSupervisor {
     // ========================================================
     // K. Worker execution wrapper
     // ========================================================
+
+    private void runAfterReadiness(Worker worker)
+            throws Exception {
+
+        readinessGate.await();
+
+        ensureNotInterrupted();
+
+        if (!stopping.get()) {
+
+            worker.run();
+        }
+    }
 
     private void executeWorker(
 

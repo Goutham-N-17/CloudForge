@@ -36,13 +36,14 @@ for public production exposure.
 | POST | /api/v1/agents/{nodeId}/heartbeat | Authenticated node heartbeat |
 | POST | /api/v1/agents/{nodeId}/commands/claim | Claim an eligible command |
 | POST | /api/v1/agents/{nodeId}/commands/{commandId}/result | Report an execution result |
+| POST | /api/v1/agents/{nodeId}/workloads/status | Report workload states |
 | POST | /api/v1/deployments | Deploy a container |
 | GET | /api/v1/deployments/{deploymentId} | Read a deployment |
 | POST | /api/v1/deployments/{deploymentId}/stop | Stop a deployment |
 | POST | /api/v1/deployments/{deploymentId}/restart | Restart a deployment |
 
-The nine application-defined endpoints are implemented
-across five production REST controllers.
+The ten application-defined endpoints are implemented
+across six production REST controllers.
 
 Spring Boot Actuator provides its health endpoint
 separately from these application controllers.
@@ -56,6 +57,7 @@ separately from these application controllers.
 | CommandClaimController | Atomic command allocation |
 | CommandResultController | Execution result reporting |
 | DeploymentController | Deployment requests of operators |
+| WorkloadStatusController | Workload status reports of Agents |
 
 ### GET /api/v1/health
 
@@ -1848,9 +1850,8 @@ A rejected request stores nothing.
 }
 ```
 
-observedState stays null until the workload status reports of
-D3.09. The status of lastOperation shows the progress until
-then. errorCode is the reason of a failed attempt, for example
+observedState and observedAt stay null until the Agent has
+reported the workload, see D3.09. errorCode is the reason of a failed attempt, for example
 IMAGE_PULL_FAILED or PORT_CONFLICT.
 
 The POST endpoints return this body as well. An unknown
@@ -1891,3 +1892,76 @@ reconciliation, because it cannot create a container.
 A successful result that contradicts its command is rejected
 with HTTP 400. WORKLOAD_START and WORKLOAD_RESTART are allocated
 only to a reconciled node.
+
+## D3.09 - Workload Status Reports
+
+### POST /api/v1/agents/{nodeId}/workloads/status
+
+Authenticated with the node credential:
+
+    Authorization: Bearer <node credential>
+
+Request:
+
+```json
+{
+  "registrationEpoch": 1,
+  "sequence": 42,
+  "observations": [
+    {
+      "workloadId": "6f0c2a54-8d1e-4c8a-9a51-3f4b2d7e9c10",
+      "generation": 1,
+      "state": "EXITED",
+      "runtimeId": "<64 lowercase hexadecimal characters>",
+      "exitCode": 137
+    }
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| registrationEpoch | Current registration epoch of the node |
+| sequence | Above the last accepted report sequence of the node |
+| observations | 1 to 100, each workload at most once |
+| generation | Positive |
+| state | ABSENT, CREATED, RUNNING or EXITED |
+| runtimeId | Full container ID, present unless ABSENT |
+| exitCode | Present only for EXITED |
+
+Response 200, with Cache-Control: no-store:
+
+```json
+{
+  "nodeId": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+  "registrationEpoch": 1,
+  "acceptedSequence": 42,
+  "results": [
+    {
+      "workloadId": "6f0c2a54-8d1e-4c8a-9a51-3f4b2d7e9c10",
+      "outcome": "RECORDED"
+    }
+  ]
+}
+```
+
+Results keep the order of the request.
+
+| Outcome | Meaning |
+|---|---|
+| RECORDED | Observation stored and a workload event written |
+| UNCHANGED | Same state, container ID and exit code; observation time updated |
+| STALE_GENERATION | Report about another generation, ignored |
+| UNKNOWN_WORKLOAD | No workload of this node with this ID, ignored |
+
+| HTTP | Code | Cause |
+|---|---|---|
+| 400 | INVALID_REQUEST | Unreadable JSON, unknown field or wrong type |
+| 400 | VALIDATION_FAILED | A rule of the field table is broken |
+| 401 | AUTHENTICATION_FAILED | Missing or invalid credential, unknown node |
+| 403 | ACCESS_DENIED | Credential of another node, node disabled or removed |
+| 409 | REGISTRATION_EPOCH_MISMATCH | Other registration epoch |
+| 409 | STALE_REPORT | Sequence not above the last accepted report |
+
+A rejected report changes nothing. An accepted report uses its
+sequence even if every workload in it was ignored.

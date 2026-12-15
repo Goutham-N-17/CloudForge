@@ -105,6 +105,9 @@ public class Node {
     @Column(name = "last_inventory_at")
     private Instant lastInventoryAt;
 
+    @Column(name = "last_report_sequence", nullable = false)
+    private long lastReportSequence;
+
     @Column(name = "reconciliation_required", nullable = false)
     private boolean reconciliationRequired;
 
@@ -320,6 +323,32 @@ public class Node {
 
     public Instant getLastInventoryAt() {
         return lastInventoryAt;
+    }
+
+    public long getLastReportSequence() {
+        return lastReportSequence;
+    }
+
+    /**
+     * Records the sequence of an accepted workload report.
+     *
+     * Reports share one increasing sequence with heartbeats,
+     * so a report never repeats the sequence of an earlier one.
+     */
+    public void acceptWorkloadReport(
+            long sequence,
+            Instant receivedAt
+    ) {
+        Objects.requireNonNull(receivedAt, "receivedAt");
+
+        if (sequence <= lastReportSequence) {
+            throw new IllegalArgumentException(
+                    "Workload report sequence must increase"
+            );
+        }
+
+        this.lastReportSequence = sequence;
+        this.updatedAt = receivedAt;
     }
 
     public boolean isReconciliationRequired() {

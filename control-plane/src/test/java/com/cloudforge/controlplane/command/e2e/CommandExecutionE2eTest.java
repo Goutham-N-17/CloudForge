@@ -1097,7 +1097,21 @@ class CommandExecutionE2eTest
 
                                 () -> assertTrue(
                                                 output.contains(
-                                                                "Command polling loop stopped")));
+                                                                "Command polling loop stopped")),
+
+                                // The status reporter runs beside both
+                                // loops and stops with them.
+                                () -> assertTrue(
+                                                output.contains(
+                                                                "Workload status reporter started")),
+
+                                () -> assertTrue(
+                                                output.contains(
+                                                                "Workload status reporter stopped")),
+
+                                () -> assertFalse(
+                                                output.contains(
+                                                                "Agent workload reporting terminated")));
 
                 assertTrue(
                                 Files.isRegularFile(

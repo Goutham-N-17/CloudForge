@@ -3491,8 +3491,8 @@ synchronization have been verified.
 | D3.05 Resource specification and enforcement | Completed |
 | D3.06 Transactional capacity reservations | Completed |
 | D3.07 Capacity-aware node scheduler | Completed |
-| D3.08 Deployment API and command integration | Implemented |
-| D3.09 Workload lifecycle and status reporting | Pending |
+| D3.08 Deployment API and command integration | Completed |
+| D3.09 Workload lifecycle and status reporting | Implemented |
 | D3.10 Inventory reconciliation and recovery | Pending |
 | D3.11 Real container lifecycle and distributed E2E | Pending |
 | D3.12 Final acceptance, packaging and handoff | Pending |
@@ -3812,3 +3812,44 @@ and continues to poll, instead of ending its process.
 | Separate real Docker run, Docker 29.10.0 | 25/25 |
 | Separate real Docker run, Docker 29.4.1 | 25/25 |
 | Maven clean verify duration | 2 min 34 s |
+
+
+D3.08 was merged through pull request #29.
+
+## D3.09 - Workload Status Reporting
+
+The Agent now reports the state of its containers every 15
+seconds and after each start, stop or restart. The Control
+Plane stores the observation and a workload event for each
+change.
+
+| PostgreSQL scenario | Observed result |
+|---|---|
+| Container runs, stays, exits, is replaced and removed | Four events, one unchanged answer |
+| Repeated or older sequence | 409 STALE_REPORT, nothing changed |
+| Other registration epoch | 409 REGISTRATION_EPOCH_MISMATCH |
+| Workload of another node | Answered as unknown, not changed |
+| Report about another generation | Ignored, sequence used |
+| Two concurrent reports with one sequence | One accepted, one 409 |
+| Disabled or removed node | 403, nothing changed |
+
+| Agent scenario | Observed result |
+|---|---|
+| Container disappears | Reported as ABSENT once |
+| Report fails temporarily | Absence repeated with a new sequence |
+| Container paused or duplicated | Not reported, not absent |
+| Docker unavailable | No report, new attempt after 2 to 30 seconds |
+| 250 workloads | Three reports of 100, 100 and 50 |
+
+| Verification | Result |
+|---|---:|
+| New PostgreSQL and HTTP integration tests | 10 |
+| Maven clean verify tests | 9546 |
+| Passed during clean verify | 9499 |
+| Skipped by design during clean verify | 47 |
+| Failures and errors | 0 |
+| Test suites | 263 |
+| Separate distributed E2E run | 20/20 |
+| Separate real Docker run, Docker 29.10.0 | 27/27 |
+| Separate real Docker run, Docker 29.4.1 | 27/27 |
+| Maven clean verify duration | 2 min 39 s |
