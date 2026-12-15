@@ -4178,6 +4178,8 @@ loopback-only container ports of Day 03.
 produces a third executable jar. One gateway instance runs at
 a time. TLS and a public listener are not supported.
 
+**Amended by:** ADR-188, which runs requests on platform threads.
+
 ## ADR-182 - Gateway Routing Contract
 
 **Status:** Accepted
@@ -4328,3 +4330,72 @@ that would time out.
 
 **Consequence:** Larger uploads and higher concurrency need
 configuration changes and a restart of the gateway.
+
+## ADR-187 - Gateway Reverse Proxy Forwarding
+
+**Status:** Accepted
+
+**Date:** 2026-12-15
+
+**Context:** The gateway must pass requests to a backend and the
+answers back without letting either side control the connection
+of the other, and without hiding an incomplete answer from the
+client.
+
+**Decision:** The gateway forwards with the HTTP client of the
+JDK over HTTP/1.1, without a proxy and without following
+redirects. It reads a request body up to the configured limit
+before it contacts the backend; a larger declared or chunked
+body receives 413. It removes the hop-by-hop headers and every
+header that Connection names in both directions. The backend
+receives its own address as Host, and X-Forwarded-For with the
+TCP peer address, X-Forwarded-Host with the original Host and
+X-Forwarded-Proto; the gateway removes these headers and
+Forwarded when the client sends them. The response body is
+streamed and flushed after every read.
+
+The request timeout covers the whole exchange with the backend.
+Before the response headers arrive, a timeout receives 504, a
+refused connection and a malformed answer 502. After the
+headers, a stalled or broken backend makes the gateway close the
+client connection without completing the answer. A failed
+request is not retried.
+
+**Rationale:** Hop-by-hop headers describe one connection only.
+Forwarded headers from a client could forge its address. A
+closed connection shows the client that the answer is
+incomplete; ending a chunked answer normally would not.
+
+**Consequence:** Request bodies are held in memory, at most the
+concurrency limit times the body limit: 64 MiB by default.
+Protocol upgrades such as WebSocket are not forwarded.
+
+## ADR-188 - Gateway Request Threads
+
+**Status:** Accepted
+
+**Date:** 2026-12-16
+
+**Context:** ADR-181 ran every gateway request on a virtual
+thread. The HTTP server of JDK 21 writes responses inside
+synchronized methods. A virtual thread that waits there for a
+slow client keeps its carrier thread, and there are only as
+many carriers as processors. On one processor, a backend
+answer of 8 MiB and a client that did not read its answer both
+stopped every other request, including /gateway/health.
+
+**Decision:** The gateway listener runs requests on a pool of
+platform threads: one for each permit of
+CLOUDFORGE_GATEWAY_MAX_CONCURRENT_REQUESTS and 16 more for
+health checks and quick answers. Up to 256 further requests
+wait in a queue; beyond that, the listener closes new
+connections. Idle threads end after 30 seconds. The HTTP client
+of the proxy uses its default executor.
+
+**Rationale:** A platform thread that waits for a client blocks
+only itself. The extra threads keep health checks and 503
+answers available while every permit is in use.
+
+**Consequence:** With the default limit the gateway uses at most
+80 request threads. Every gateway test also runs on one
+processor before a push.

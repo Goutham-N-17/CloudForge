@@ -4,6 +4,9 @@ import com.cloudforge.gateway.config.GatewayConfig;
 import com.cloudforge.gateway.http.ErrorResponses;
 import com.cloudforge.gateway.http.GatewayServer;
 import com.cloudforge.gateway.http.RouteDispatcher;
+import com.cloudforge.gateway.proxy.BackendSelector;
+import com.cloudforge.gateway.proxy.ProxyDispatcher;
+import com.cloudforge.gateway.proxy.ReverseProxy;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -40,11 +43,13 @@ public final class GatewayApplication {
             return;
         }
 
+        ReverseProxy proxy = proxy(config.get(), log);
         GatewayServer server;
 
         try {
-            server = start(config.get(), RouteDispatcher.NONE, log);
+            server = start(config.get(), dispatcher(BackendSelector.NONE, proxy), log);
         } catch (IOException exception) {
+            proxy.close();
             System.err.println("Gateway could not listen on "
                     + config.get().listenAddress() + ": " + exception.getClass().getSimpleName());
             System.exit(EXIT_START_FAILED);
@@ -56,6 +61,7 @@ public final class GatewayApplication {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             log.accept("Gateway stopping");
             server.close();
+            proxy.close();
             log.accept("Gateway stopped");
             stopped.countDown();
         }, "cloudforge-gateway-shutdown"));
@@ -75,6 +81,20 @@ public final class GatewayApplication {
             err.println("Invalid gateway configuration: " + exception.getMessage());
             return Optional.empty();
         }
+    }
+
+    static ReverseProxy proxy(GatewayConfig config, Consumer<String> log) {
+        return new ReverseProxy(
+                config.upstreamConnectTimeout(),
+                config.upstreamRequestTimeout(),
+                config.maxRequestBodyBytes(),
+                new ErrorResponses(Clock.systemUTC()),
+                log
+        );
+    }
+
+    static RouteDispatcher dispatcher(BackendSelector selector, ReverseProxy proxy) {
+        return new ProxyDispatcher(selector, proxy, new ErrorResponses(Clock.systemUTC()));
     }
 
     static GatewayServer start(

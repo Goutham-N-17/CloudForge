@@ -14,17 +14,27 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
  * The HTTP listener of the gateway.
  *
- * <p>Every request runs on its own virtual thread. Routed requests
- * need one of a fixed number of permits; without a free permit the
- * gateway answers 503 at once instead of queueing work without bound.
+ * <p>Requests run on a bounded pool of platform threads. The listener
+ * of the JDK writes responses inside synchronized methods, so a
+ * virtual thread that waits for a slow client would hold its carrier
+ * thread and could stop every other request.
+ *
+ * <p>Routed requests need one of a fixed number of permits; without a
+ * free permit the gateway answers 503 at once instead of queueing work
+ * without bound. The pool has more threads than permits, so health
+ * checks and rejections are answered while every permit is in use.
+ * When the pool and its queue are full, the listener closes new
+ * connections.
  */
 public final class GatewayServer implements AutoCloseable {
 
@@ -37,6 +47,13 @@ public final class GatewayServer implements AutoCloseable {
     static final String ALLOWED_METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
 
     private static final int BACKLOG = 128;
+
+    /** Threads beyond the permits, for health checks and quick answers. */
+    static final int EXTRA_THREADS = 16;
+
+    static final int QUEUE_CAPACITY = 256;
+
+    private static final long IDLE_THREAD_SECONDS = 30;
 
     private static final byte[] HEALTH_BODY =
             "{\"status\":\"UP\"}".getBytes(StandardCharsets.UTF_8);
@@ -76,6 +93,24 @@ public final class GatewayServer implements AutoCloseable {
             Duration shutdownGrace
     ) throws IOException {
 
+        if (maxConcurrentRequests < 1) {
+            throw new IllegalArgumentException("At least one concurrent request is required");
+        }
+
+        return start(address, maxConcurrentRequests, dispatcher, errors, log, shutdownGrace,
+                requestExecutor(maxConcurrentRequests + EXTRA_THREADS, QUEUE_CAPACITY));
+    }
+
+    static GatewayServer start(
+            InetSocketAddress address,
+            int maxConcurrentRequests,
+            RouteDispatcher dispatcher,
+            ErrorResponses errors,
+            Consumer<String> log,
+            Duration shutdownGrace,
+            ExecutorService executor
+    ) throws IOException {
+
         Objects.requireNonNull(address, "Address is required");
         Objects.requireNonNull(dispatcher, "Dispatcher is required");
         Objects.requireNonNull(errors, "Error responses are required");
@@ -86,8 +121,16 @@ public final class GatewayServer implements AutoCloseable {
             throw new IllegalArgumentException("At least one concurrent request is required");
         }
 
-        HttpServer server = HttpServer.create(address, BACKLOG);
-        ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+        Objects.requireNonNull(executor, "Executor is required");
+
+        HttpServer server;
+
+        try {
+            server = HttpServer.create(address, BACKLOG);
+        } catch (IOException exception) {
+            executor.shutdownNow();
+            throw exception;
+        }
 
         GatewayServer gateway = new GatewayServer(
                 server, executor, maxConcurrentRequests, dispatcher, errors, log, shutdownGrace);
@@ -97,6 +140,32 @@ public final class GatewayServer implements AutoCloseable {
         server.start();
 
         return gateway;
+    }
+
+    /**
+     * A pool of platform threads that ends idle threads. Tasks beyond
+     * the threads wait in a bounded queue; beyond the queue they are
+     * rejected, and the listener then closes the connection.
+     */
+    static ThreadPoolExecutor requestExecutor(int threads, int queueCapacity) {
+
+        AtomicInteger created = new AtomicInteger();
+
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                threads,
+                threads,
+                IDLE_THREAD_SECONDS,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(queueCapacity),
+                task -> {
+                    Thread thread = new Thread(task, "cloudforge-gateway-request-" + created.incrementAndGet());
+                    thread.setDaemon(true);
+                    return thread;
+                });
+
+        executor.allowCoreThreadTimeOut(true);
+
+        return executor;
     }
 
     /** The address the listener is bound to. */
@@ -129,16 +198,23 @@ public final class GatewayServer implements AutoCloseable {
     // Request handling
     // ========================================================
 
-    void handle(HttpExchange exchange) {
+    void handle(HttpExchange exchange) throws IOException {
 
         try {
             route(exchange);
+        } catch (AbortedExchangeException aborted) {
+            // Not closed: closing would end a chunked answer as if it
+            // were complete. The listener closes the connection instead.
+            throw aborted;
         } catch (Exception exception) {
             log.accept("Gateway request failed: " + exception.getClass().getSimpleName());
+            if (exchange.getResponseCode() != -1) {
+                throw new AbortedExchangeException();
+            }
             sendInternalError(exchange);
-        } finally {
-            exchange.close();
         }
+
+        exchange.close();
     }
 
     private void route(HttpExchange exchange) throws IOException {
@@ -205,11 +281,6 @@ public final class GatewayServer implements AutoCloseable {
     }
 
     private void sendInternalError(HttpExchange exchange) {
-
-        // Once the status line is sent, only closing the exchange is left.
-        if (exchange.getResponseCode() != -1) {
-            return;
-        }
 
         try {
             errors.send(exchange, GatewayError.INTERNAL_ERROR);

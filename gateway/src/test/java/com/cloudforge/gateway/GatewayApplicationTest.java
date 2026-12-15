@@ -3,6 +3,8 @@ package com.cloudforge.gateway;
 import com.cloudforge.gateway.config.GatewayConfig;
 import com.cloudforge.gateway.http.GatewayServer;
 import com.cloudforge.gateway.http.RouteDispatcher;
+import com.cloudforge.gateway.proxy.BackendSelector;
+import com.cloudforge.gateway.proxy.ReverseProxy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -69,6 +71,33 @@ class GatewayApplicationTest {
             assertEquals(200, response.statusCode());
             assertEquals(List.of("Gateway listening on 127.0.0.1:" + port), logs);
             assertEquals(4, server.availablePermits());
+        }
+    }
+
+    @Test
+    void shouldAnswerNotFoundForRoutesWithoutBackends() throws Exception {
+
+        List<String> logs = new CopyOnWriteArrayList<>();
+
+        GatewayConfig config = new GatewayConfig(
+                new InetSocketAddress("127.0.0.1", 0),
+                URI.create("http://127.0.0.1:8080"),
+                Duration.ofSeconds(1),
+                Duration.ofSeconds(10),
+                1024,
+                4);
+
+        try (ReverseProxy proxy = GatewayApplication.proxy(config, logs::add);
+             GatewayServer server = GatewayApplication.start(
+                     config, GatewayApplication.dispatcher(BackendSelector.NONE, proxy), logs::add)) {
+
+            HttpResponse<String> response = HttpClient.newHttpClient().send(
+                    HttpRequest.newBuilder(URI.create(
+                            "http://127.0.0.1:" + server.address().getPort() + "/apps/demo/web/")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+
+            assertEquals(404, response.statusCode());
+            assertTrue(response.body().contains("\"ROUTE_NOT_FOUND\""), response.body());
         }
     }
 

@@ -4049,8 +4049,8 @@ D3.12 was merged through pull request #33.
 | Task | Status |
 |---|---|
 | D4.00 Baseline inspection and architecture review | Complete |
-| D4.01 Gateway foundation and contracts | Implemented |
-| D4.02 Reverse proxy | Planned |
+| D4.01 Gateway foundation and contracts | Completed |
+| D4.02 Reverse proxy | Implemented |
 | D4.03 Backends from the Control Plane | Planned |
 | D4.04 Round robin | Planned |
 | D4.05 Active-backup | Planned |
@@ -4142,3 +4142,68 @@ the answer, before the server had returned the slot. The tests
 now wait up to ten seconds for the slot. With the return
 delayed by 200 ms, the earlier checks failed and the corrected
 test passed.
+
+D4.01 was merged through pull request #34.
+
+## D4.02 - Reverse Proxy
+
+Added forwarding to the gateway. A routed request goes to
+127.0.0.1:{hostPort} of the backend that a selector chooses,
+with hop-by-hop headers removed in both directions, the Host of
+the backend, X-Forwarded headers set by the gateway, redirects
+passed on and the response body streamed. The request body
+limit, one timeout for the whole backend exchange and the 413,
+502, 503 and 504 answers are in place. See ADR-187.
+
+The process starts with a selector without routes, so every
+valid application path still receives 404 until D4.03 adds the
+backends from the Control Plane.
+
+An answer that cannot be completed after its headers were sent
+now closes the client connection. The listener of the JDK keeps
+such a connection open otherwise, and closing the exchange would
+end a chunked answer as if it were complete.
+
+Running the gateway suite on one processor showed that the
+listener of JDK 21 pins a virtual thread while it waits for a
+slow client: an 8 MiB answer and a client that did not read its
+answer stopped every other request. The listener now runs on a
+bounded pool of platform threads. With virtual threads, the new
+slow-client test timed out on one processor; with the pool, the
+complete gateway suite passed three times on one processor. See
+ADR-188.
+
+The packaged gateway was started in Ubuntu WSL:
+
+| Runtime check | Result |
+|---|---|
+| Executable jar | 2544616 bytes |
+| Ready after start | 752 ms |
+| GET and HEAD /gateway/health | 200 |
+| POST /gateway/health | 405 |
+| Valid application path without routes | 404 ROUTE_NOT_FOUND |
+| Encoded dot segment | 400 INVALID_REQUEST |
+| TRACE | 405 with Allow |
+| Listener | Loopback only |
+| SIGTERM | Gateway stopped |
+| Public listener address or unsafe Control Plane URL | Exit code 2, configured value not printed |
+
+| Verification | Result |
+|---|---:|
+| New tests | 37 |
+| Maven clean verify tests | 9722 |
+| Passed during clean verify | 9669 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 276 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5716 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, three runs | 3 x 25 run, 0 failures |
+| Maven clean verify duration | 3 min 48 s |
+
+The first one-processor runs of the gateway suite also found two
+tests that read the log before the gateway had written it after
+its answer. They now wait up to ten seconds for the line.
