@@ -25,10 +25,12 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
@@ -246,6 +248,131 @@ class GatewayServerTest {
         assertTrue(logs.contains("Gateway request failed: IllegalStateException"));
         assertTrue(logs.stream().noneMatch(line -> line.contains("secret detail")));
         assertPermitsReturn(1);
+    }
+
+    @Test
+    void shouldCloseTheConnectionWhenAnAnswerIsAborted() throws Exception {
+
+        start(1, (exchange, request) -> {
+            exchange.sendResponseHeaders(200, 10);
+            exchange.getResponseBody().write("01".getBytes(StandardCharsets.US_ASCII));
+            exchange.getResponseBody().flush();
+            throw new AbortedExchangeException();
+        });
+
+        long started = System.nanoTime();
+
+        // Keep-alive: only a closed connection ends the read before its timeout.
+        String response = raw("GET /apps/demo/web/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+
+        assertTrue(response.startsWith("HTTP/1.1 200"), response);
+        assertTrue(response.endsWith("\r\n\r\n01"), response);
+        assertTrue(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started) < 5);
+        assertTrue(logs.isEmpty(), logs.toString());
+        assertPermitsReturn(1);
+    }
+
+    @Test
+    void shouldNotCompleteAChunkedAnswerWhenDispatchFailsLater() throws Exception {
+
+        start(1, (exchange, request) -> {
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write("hello".getBytes(StandardCharsets.US_ASCII));
+            exchange.getResponseBody().flush();
+            throw new IllegalStateException("secret detail");
+        });
+
+        String response = raw("GET /apps/demo/web/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+
+        assertTrue(response.startsWith("HTTP/1.1 200"), response);
+        assertTrue(response.contains("hello"), response);
+        assertFalse(response.endsWith("0\r\n\r\n"), response);
+        assertEquals(List.of("Gateway request failed: IllegalStateException"), logs);
+    }
+
+    @Test
+    void shouldAnswerHealthChecksWhileAClientDoesNotReadItsAnswer() throws Exception {
+
+        CountDownLatch writing = new CountDownLatch(1);
+
+        start(2, (exchange, request) -> {
+            exchange.sendResponseHeaders(200, 0);
+            OutputStream output = exchange.getResponseBody();
+            byte[] chunk = new byte[64 * 1024];
+            writing.countDown();
+            // Blocks once the socket buffers are full.
+            for (int index = 0; index < 4096; index++) {
+                output.write(chunk);
+            }
+            return true;
+        });
+
+        try (Socket slow = new Socket("127.0.0.1", server.address().getPort())) {
+
+            slow.getOutputStream().write(
+                    "GET /apps/demo/web/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+                            .getBytes(StandardCharsets.US_ASCII));
+            slow.getOutputStream().flush();
+
+            assertTrue(writing.await(10, TimeUnit.SECONDS));
+
+            for (int index = 0; index < 5; index++) {
+                assertEquals(200, send("GET", "/gateway/health").statusCode());
+            }
+        }
+    }
+
+    @Test
+    void shouldCloseConnectionsWhenThePoolAndQueueAreFull() throws Exception {
+
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ThreadPoolExecutor executor = GatewayServer.requestExecutor(1, 1);
+
+        server = GatewayServer.start(
+                new InetSocketAddress("127.0.0.1", 0), 4,
+                (exchange, request) -> {
+                    entered.countDown();
+                    try {
+                        release.await();
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                    }
+                    exchange.sendResponseHeaders(204, -1);
+                    return true;
+                },
+                new ErrorResponses(CLOCK), logs::add, Duration.ZERO, executor);
+
+        CompletableFuture<HttpResponse<String>> first = client.sendAsync(
+                HttpRequest.newBuilder(uri("/apps/demo/web/1")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertTrue(entered.await(10, TimeUnit.SECONDS));
+
+        CompletableFuture<HttpResponse<String>> queued = client.sendAsync(
+                HttpRequest.newBuilder(uri("/apps/demo/web/2")).build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (executor.getQueue().size() != 1 && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+        assertEquals(1, executor.getQueue().size());
+
+        // The listener closes the connection of a rejected request,
+        // with the request unread, so the client may see a reset.
+        String rejected;
+        try {
+            rejected = raw("GET /gateway/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        } catch (java.net.SocketException reset) {
+            rejected = "";
+        }
+        assertEquals("", rejected);
+
+        release.countDown();
+
+        assertEquals(204, first.get(10, TimeUnit.SECONDS).statusCode());
+        assertEquals(204, queued.get(10, TimeUnit.SECONDS).statusCode());
+        assertEquals(200, send("GET", "/gateway/health").statusCode());
     }
 
     // ========================================================

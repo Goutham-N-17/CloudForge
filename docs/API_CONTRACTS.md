@@ -2060,8 +2060,8 @@ traffic to deployed workloads. It listens on
 http://127.0.0.1:8090 by default. See ADR-181 to ADR-186.
 
 D4.01 adds the listener, the routing rules and the error
-format. Forwarding, backends, health checks and rate limits
-follow in later Day 04 tasks; until then every valid
+format, D4.02 the forwarding. Backends, health checks and rate
+limits follow in later Day 04 tasks; until then every valid
 application path receives 404 ROUTE_NOT_FOUND.
 
 ### GET /gateway/health
@@ -2134,3 +2134,40 @@ contain backend addresses or exception details.
 
 An invalid value stops the gateway with exit code 2 and a
 message that names the variable but not its value.
+
+## D4.02 - Gateway Forwarding
+
+A request of a route with a backend is forwarded to
+http://127.0.0.1:{hostPort}/{rest}?{query}. The method, the
+end-to-end headers and the body are passed on, and the status,
+end-to-end headers and body of the backend are returned
+unchanged, including redirects and errors of the backend.
+
+| Request header | Backend receives |
+|---|---|
+| Host | 127.0.0.1:{hostPort} |
+| X-Forwarded-For | TCP peer address of the client |
+| X-Forwarded-Host | Host of the original request |
+| X-Forwarded-Proto | http |
+| Forwarded, X-Forwarded-* sent by the client | Removed |
+| Connection, Keep-Alive, Proxy-Authenticate, Proxy-Authorization, Proxy-Connection, TE, Trailer, Transfer-Encoding, Upgrade | Removed |
+| Headers named in Connection | Removed |
+| Expect, Content-Length | Set by the gateway |
+
+The same hop-by-hop headers are removed from the response. The
+gateway writes Date and the length or chunked encoding itself.
+
+| Situation | Answer |
+|---|---|
+| Body above CLOUDFORGE_GATEWAY_MAX_BODY_BYTES | 413 PAYLOAD_TOO_LARGE, backend not contacted |
+| Backend refuses the connection | 502 BAD_GATEWAY |
+| Backend answer is not valid HTTP | 502 BAD_GATEWAY |
+| No response headers within the request timeout | 504 GATEWAY_TIMEOUT |
+| Body stalls or breaks after the headers | Client connection closed, answer incomplete |
+| Route exists without a healthy backend | 503 NO_HEALTHY_BACKEND |
+| All permits in use | 503 GATEWAY_BUSY with Retry-After: 1 |
+| Request threads and their queue full | Connection closed without an answer |
+
+The request timeout, CLOUDFORGE_GATEWAY_REQUEST_TIMEOUT_MS,
+covers the whole exchange with the backend. A failed request is
+not retried.

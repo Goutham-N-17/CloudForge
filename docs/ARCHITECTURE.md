@@ -136,9 +136,10 @@ The Node Agent does not directly access PostgreSQL.
 
 The gateway is a separate plain Java process in the gateway
 module. It uses the HTTP server and client of the JDK and runs
-each request on a virtual thread. See ADR-181 to ADR-186.
+each request on a thread of a bounded pool of platform threads.
+See ADR-181 to ADR-188.
 
-Its responsibilities after D4.01:
+Its responsibilities after D4.02:
 
 - Validated configuration from CLOUDFORGE_GATEWAY_* variables.
 - A loopback listener, 127.0.0.1:8090 by default.
@@ -148,10 +149,15 @@ Its responsibilities after D4.01:
 - A limit of concurrent routed requests.
 - A health endpoint, /gateway/health.
 - Fixed JSON error responses without internal details.
+- Forwarding to 127.0.0.1:{hostPort} with hop-by-hop headers
+  removed, X-Forwarded headers set, redirects passed on and
+  the response body streamed.
+- A request body limit and one timeout for the whole exchange
+  with the backend.
 
-Forwarding, backends from the Control Plane, health checks,
-round robin, active-backup and rate limits are added by the
-later Day 04 tasks. The gateway does not access PostgreSQL.
+Backends from the Control Plane, health checks, round robin,
+active-backup and rate limits are added by the later Day 04
+tasks. The gateway does not access PostgreSQL.
 
 ### Durable Persistence
 
