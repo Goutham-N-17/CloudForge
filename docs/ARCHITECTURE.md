@@ -156,7 +156,7 @@ The schema is managed through immutable Flyway
 migrations V1 to V4.
 
 The isolated test database has been verified at schema
-version V4. No service uses the workload tables yet.
+version V4. The workload_events table is not used yet.
 
 ### Background Schedulers
 
@@ -176,6 +176,7 @@ Control Plane.
 
 | Operation | Communication model |
 |---|---|
+| Deployment operations | Operator-initiated request |
 | Initial enrollment | Agent-initiated request |
 | Heartbeat reporting | Periodic authenticated request |
 | Command allocation | Agent-initiated polling |
@@ -221,8 +222,8 @@ runtime implementation must pass it.
 | restart | WORKLOAD_ABSENT | Start existing | Restart |
 | inspect | Observed as absent | Observed | Observed |
 
-The Agent does not register any container command type yet,
-so no remote request can reach the runtime.
+WorkloadCommandExecutor connects WORKLOAD_START,
+WORKLOAD_STOP and WORKLOAD_RESTART to these operations.
 
 ### Docker Runtime Adapter
 
@@ -269,12 +270,16 @@ Agent:
 
 | Type | Responsibility |
 |---|---|
+| DeploymentController | Operator API, see API_CONTRACTS.md |
+| OperatorAuthenticationInterceptor | Checks the operator token first |
 | DeploymentService | Tries the proposed nodes in order |
 | NodeSelector | Filters and orders nodes without locks |
 | DeploymentTransaction | Creates all records for one node or none |
 | ResourceReservationService | Reserves and releases resources of a locked node |
 | AvailableCapacity | Capacity minus headroom and active reservations |
-| WorkloadCommandFactory | Builds the durable start command |
+| DeploymentOperationTransaction | Requests a stop or a restart |
+| WorkloadCommandFactory | Builds the durable workload commands |
+| WorkloadCommandCompletion | Releases resources after a successful stop |
 
 A part of every node is kept free for its operating system,
 Docker and the Agent:
@@ -288,6 +293,33 @@ A request that fits on no node is rejected with the number of
 nodes for each reason: NODE_NOT_ELIGIBLE, INSUFFICIENT_CPU,
 INSUFFICIENT_MEMORY or PORT_UNAVAILABLE. See ADR-168 and
 ADR-169.
+
+### Workload Command Flow
+
+    Operator            Control Plane               Node Agent
+       |-- deploy ---------->|                           |
+       |                     | select node               |
+       |                     | reserve resources         |
+       |                     | store WORKLOAD_START      |
+       |<-- 201 -------------|                           |
+       |                     |<-- claim -----------------|
+       |                     |--- lease of 5 minutes --->|
+       |                     |                           | Docker
+       |                     |<-- result with state -----|
+       |-- stop ------------>|                           |
+       |<-- 202 -------------| store WORKLOAD_STOP       |
+       |                     |<-- claim, result ---------|
+       |                     | release resources         |
+
+| Result | Command | Reserved resources |
+|---|---|---|
+| Start or restart succeeded, container runs | SUCCEEDED | Kept |
+| Start, restart or stop failed | FAILED | Kept |
+| Stop succeeded, container does not run | SUCCEEDED | Released |
+| No result, start or stop | Repeated after the lease | Kept |
+| No result, restart | RECONCILING | Kept |
+
+See ADR-170 to ADR-173.
 
 ## State Ownership and Consistency
 
@@ -324,6 +356,8 @@ lease validity, command expiration and retry policy.
 - Enrollment tokens are securely generated, time-limited
   and intended for single use.
 - Each node uses its own authentication credential.
+- Deployment requests require the operator token. Node
+  credentials do not grant access to them.
 - Server-side enrollment and credential storage uses
   SHA-256 hashes of high-entropy opaque secrets.
 - PostgreSQL enforces at most one active credential
@@ -342,11 +376,9 @@ production security deployment.
 
 ## Planned Components
 
-- Container lifecycle management.
-- Workload placement and scheduling.
 - Workload status reporting.
 - Full workload inventory reconciliation.
-- Application deployment and management.
+- Replacement of a deployment by a newer release.
 - Database provisioning.
 - Monitoring dashboards.
 - API gateway and rate limiting.
@@ -357,10 +389,11 @@ production security deployment.
 
 ## Current Limitations
 
-- NO_OP is the only implemented command type.
-- The Docker runtime adapter is not connected to the
-  command engine. Container and application orchestration
-  are not yet implemented.
+- A newly enrolled node receives no workloads, because its
+  required reconciliation is not implemented yet.
+- One operator token protects the deployment API. There are
+  no users or roles.
+- An Agent executes one command at a time.
 - Exactly-once external side effects are not guaranteed.
 - Unknown or unsafe execution outcomes require
   reconciliation.
@@ -2284,9 +2317,10 @@ response reaches the Agent.
 The Agent cannot infer the transaction outcome from a transport
 failure alone.
 
-The Agent does not blindly retry an uncertain result submission.
-The command polling worker propagates the failure and the runtime
-supervisor coordinates termination.
+The Agent does not execute the command again. Since D3.08 it
+submits the same result again until the lease ends, and the
+Control Plane answers with the stored acknowledgement. See
+ADR-173.
 
 The committed SUCCEEDED command and its successful attempt remain
 authoritative.
@@ -2294,17 +2328,18 @@ authoritative.
 The recovery scheduler must not reopen the completed command
 after the original execution lease deadline.
 
-A replacement Agent process can resume authenticated heartbeat
-processing and execute subsequent eligible commands.
+The Agent continues to send heartbeats and to execute
+subsequent eligible commands.
 
 ### Communication interruption policy
 
 Transient heartbeat communication failures use the existing
 bounded heartbeat retry policy.
 
-Uncertain command allocation and result submission failures are
-handled conservatively rather than automatically retried by the
-Agent command processing loop.
+An uncertain command allocation is never executed. The Agent
+polls again after a delay of 2 to 30 seconds, and the abandoned
+allocation is recovered after its lease. An uncertain result
+submission is repeated until the lease ends.
 
 The Control Plane remains responsible for authorized command
 recovery based on durable lifecycle state.

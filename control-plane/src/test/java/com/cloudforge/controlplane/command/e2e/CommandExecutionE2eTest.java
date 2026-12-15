@@ -2303,24 +2303,8 @@ class CommandExecutionE2eTest
 
                                 startEnrolledAgent(proxy.endpoint());
 
-                                UUID originalNodeId = nodeId;
-
                                 long originalEpoch =
                                                 loadNode().getRegistrationEpoch();
-
-                                long originalTokenCount =
-                                                countEnrollmentTokens();
-
-                                AgentProcessHarness originalAgent = agent;
-
-                                Path originalHome = agent.agentHome();
-
-                                Path originalOutput = agent.outputFile();
-
-                                byte[] originalIdentity =
-                                                Files.readAllBytes(
-                                                                originalHome.resolve(
-                                                                                "identity.json"));
 
                                 // ----------------------------------------
                                 // 2. Create a real executable command.
@@ -2343,62 +2327,51 @@ class CommandExecutionE2eTest
                                 proxy.awaitResultHeld(
                                                 Duration.ofSeconds(30));
 
-                                originalAgent.requireRunning();
+                                agent.requireRunning();
 
                                 // ----------------------------------------
                                 // 4. Drop the successful response.
                                 //
-                                // Do not forcibly terminate the Agent.
-                                // Its own runtime must handle the failure.
+                                // The Agent must submit the result again
+                                // instead of executing the command again.
                                 // ----------------------------------------
 
                                 proxy.dropHeldResult();
 
                                 // ----------------------------------------
-                                // 5. Wait for natural Agent termination.
+                                // 5. Wait for the acknowledgement of the
+                                //    repeated submission.
                                 //
-                                // Do not use agent.await() here because
-                                // that helper requires a running process.
+                                // The Control Plane already knows the result
+                                // and must answer with a replay.
                                 // ----------------------------------------
 
-                                long terminationStarted =
-                                                System.nanoTime();
-
-                                long terminationTimeout =
-                                                Duration.ofSeconds(30)
-                                                                .toNanos();
-
-                                while (originalAgent.isAlive()
-                                                && System.nanoTime()
-                                                                - terminationStarted
-                                                                < terminationTimeout) {
-
-                                        Thread.sleep(100);
-                                }
-
-                                assertFalse(
-                                                originalAgent.isAlive(),
-
-                                                "Agent must terminate after uncertain result submission");
+                                agent.await(
+                                                () -> {
+                                                        try {
+                                                                return agent.readOutput()
+                                                                                .lines()
+                                                                                .anyMatch(line -> line.contains(
+                                                                                                "Command result acknowledged")
+                                                                                                && line.contains(
+                                                                                                                "commandId=" + commandId)
+                                                                                                && line.contains(
+                                                                                                                "idempotentReplay=true"));
+                                                        } catch (java.io.IOException exception) {
+                                                                throw new IllegalStateException(
+                                                                                "Unable to inspect Agent output");
+                                                        }
+                                                },
+                                                Duration.ofSeconds(30));
 
                                 // ----------------------------------------
-                                // 6. Verify the Agent failure diagnostics.
+                                // 6. Verify that only the repeated
+                                //    submission was acknowledged.
                                 // ----------------------------------------
 
-                                assertTrue(
-                                                originalAgent.outputContains(
-                                                                "Result submission outcome uncertain: true"),
-
-                                                "Agent must classify the lost acknowledgement as uncertain");
-
-                                assertFalse(
-                                                originalAgent.outputContains(
-                                                                "Command result acknowledged"),
-
-                                                "Agent must not report receiving the dropped acknowledgement");
-
-                                long sequenceBeforeRestart =
-                                                readHeartbeatSequence();
+                                assertEquals(
+                                                1L,
+                                                countCommandAcknowledgements(commandId));
 
                                 // ----------------------------------------
                                 // 7. Independently verify the database.
@@ -2486,67 +2459,8 @@ class CommandExecutionE2eTest
                                                 committedAttempt.getLeaseExpiresAt();
 
                                 // ----------------------------------------
-                                // 8. Restart the Agent using the same
-                                //    persistent state and proxy endpoint.
-                                // ----------------------------------------
-
-                                agent = originalAgent.forRestart();
-
-                                assertEquals(
-                                                originalHome,
-                                                agent.agentHome());
-
-                                assertNotEquals(
-                                                originalOutput,
-                                                agent.outputFile());
-
-                                // No new enrollment token.
-
-                                agent.start(null);
-
-                                awaitHeartbeatProgress(
-                                                sequenceBeforeRestart);
-
-                                agent.await(
-                                                () -> loadNode().getStatus()
-                                                                == NodeStatus.READY,
-
-                                                Duration.ofSeconds(45));
-
-                                agent.requireRunning();
-
-                                // ----------------------------------------
-                                // 9. Verify persistent Agent identity.
-                                // ----------------------------------------
-
-                                assertEquals(
-                                                originalNodeId,
-                                                findRegisteredNodeId()
-                                                                .orElseThrow());
-
-                                assertEquals(
-                                                originalEpoch,
-                                                loadNode().getRegistrationEpoch());
-
-                                assertEquals(
-                                                originalTokenCount,
-                                                countEnrollmentTokens());
-
-                                byte[] restartedIdentity =
-                                                Files.readAllBytes(
-                                                                agent.agentHome()
-                                                                                .resolve("identity.json"));
-
-                                assertTrue(
-                                                java.util.Arrays.equals(
-                                                                originalIdentity,
-                                                                restartedIdentity),
-
-                                                "Persisted Agent identity unexpectedly changed");
-
-                                // ----------------------------------------
-                                // 10. Verify that normal command execution
-                                //     resumes after communication recovery.
+                                // 8. Verify that the same Agent process
+                                //    executes the next command.
                                 // ----------------------------------------
 
                                 UUID subsequentCommandId =
@@ -2560,7 +2474,7 @@ class CommandExecutionE2eTest
                                                 subsequentCommandId);
 
                                 // ----------------------------------------
-                                // 11. Observe the original command beyond
+                                // 9. Observe the original command beyond
                                 //     its execution lease deadline.
                                 //
                                 // The recovery scheduler must not retry
@@ -2609,7 +2523,7 @@ class CommandExecutionE2eTest
                                 }
 
                                 // ----------------------------------------
-                                // 12. Verify that the original command
+                                // 10. Verify that the original command
                                 //     and attempt remain unchanged.
                                 // ----------------------------------------
 
@@ -2669,7 +2583,7 @@ class CommandExecutionE2eTest
                                                 "Original lease observation was not completed");
 
                                 // ----------------------------------------
-                                // 13. Verify continued heartbeat activity.
+                                // 11. Verify continued heartbeat activity.
                                 // ----------------------------------------
 
                                 long sequenceAfterRecovery =
@@ -2681,7 +2595,7 @@ class CommandExecutionE2eTest
                                 agent.requireRunning();
 
                                 // ----------------------------------------
-                                // 14. Verify durable completion after
+                                // 12. Verify durable completion after
                                 //     graceful Agent shutdown.
                                 // ----------------------------------------
 

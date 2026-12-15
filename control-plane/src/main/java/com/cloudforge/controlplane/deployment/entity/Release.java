@@ -105,6 +105,17 @@ public class Release {
         return releaseNumber;
     }
 
+    public ResourceLimits getLimits() {
+        return new ResourceLimits(cpuMillicores, memoryMib);
+    }
+
+    /** Returns the published port, or null for none. */
+    public PortMapping getPort() {
+        return hostPort == null
+                ? null
+                : new PortMapping(hostPort, containerPort);
+    }
+
     public String getImage() {
         return image;
     }

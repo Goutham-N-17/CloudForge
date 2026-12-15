@@ -318,7 +318,8 @@ class CommandConcurrencyTest {
                             commands
                                     .findNextClaimableCommandIdForUpdate(
                                             nodeId,
-                                            NOW
+                                            NOW,
+                                            true
                                     )
                     );
 
@@ -351,7 +352,8 @@ class CommandConcurrencyTest {
                             commands
                                     .findNextClaimableCommandIdForUpdate(
                                             nodeId,
-                                            NOW
+                                            NOW,
+                                            true
                                     )
                     );
 
@@ -376,7 +378,8 @@ class CommandConcurrencyTest {
                             commands
                                     .findNextClaimableCommandIdForUpdate(
                                             nodeId,
-                                            NOW
+                                            NOW,
+                                            true
                                     )
                     ).isEmpty()
             );
@@ -391,7 +394,8 @@ class CommandConcurrencyTest {
                 commands
                         .findNextClaimableCommandIdForUpdate(
                                 nodeId,
-                                NOW
+                                NOW,
+                                true
                         )
                         .orElseThrow()
         );

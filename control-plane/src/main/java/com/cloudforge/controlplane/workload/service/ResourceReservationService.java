@@ -128,6 +128,16 @@ public class ResourceReservationService {
                 .orElse(false);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean isReserved(UUID workloadId) {
+        return reservations
+                .findByWorkloadIdAndStatus(
+                        workloadId,
+                        ReservationStatus.ACTIVE
+                )
+                .isPresent();
+    }
+
     private void requireLocked(Node node) {
         if (entityManager.getLockMode(node)
                 != LockModeType.PESSIMISTIC_WRITE) {

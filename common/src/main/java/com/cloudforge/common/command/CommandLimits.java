@@ -1,5 +1,7 @@
 package com.cloudforge.common.command;
 
+import com.cloudforge.common.enums.CommandType;
+
 import java.time.Duration;
 
 public final class CommandLimits {
@@ -65,6 +67,12 @@ public final class CommandLimits {
 
     public static final Duration DEFAULT_LEASE_DURATION = Duration.ofSeconds(30);
 
+    /**
+     * Lease of commands that act on a container. Covers the
+     * download of an image.
+     */
+    public static final Duration WORKLOAD_LEASE_DURATION = Duration.ofMinutes(5);
+
     public static final Duration DEFAULT_COMMAND_VALIDITY = Duration.ofMinutes(5);
 
     /**
@@ -74,6 +82,13 @@ public final class CommandLimits {
     public static final Duration WORKLOAD_COMMAND_VALIDITY = Duration.ofMinutes(20);
 
     private CommandLimits() {
+    }
+
+    public static Duration leaseDuration(CommandType commandType) {
+
+        return commandType.targetsWorkload()
+                ? WORKLOAD_LEASE_DURATION
+                : DEFAULT_LEASE_DURATION;
     }
 
     public static boolean isValidPriority(int priority) {

@@ -18,7 +18,7 @@ platform services.
 | Day 02 - Node Agent and Command Engine | Completed and delivered |
 | Day 03 - Container and Workload Orchestration | In progress |
 
-Current milestone: D3.07 - Capacity-Aware Node Scheduler.
+Current milestone: D3.08 - Deployment API and Workload Commands.
 
 ### Latest Verification Baseline
 
@@ -104,7 +104,8 @@ verification evidence and measurement limitations.
 - Recovery following Agent disconnection and restart.
 - Preservation of committed results after acknowledgement loss.
 
-The currently supported command type is NO_OP.
+Supported command types: NO_OP, WORKLOAD_START, WORKLOAD_STOP
+and WORKLOAD_RESTART.
 
 #### Workload Runtime
 
@@ -117,8 +118,18 @@ The currently supported command type is NO_OP.
 - One container per workload across repeated, concurrent and
   interrupted start requests.
 
-The workload runtime is not connected to the command engine
-yet, so the Control Plane cannot deploy containers.
+#### Deployments
+
+- Operator API to deploy, inspect, stop and restart a
+  container, protected by an operator token.
+- Node selection by free capacity, with CPU, memory and port
+  reservations in the same transaction as the deployment.
+- Idempotent requests through an Idempotency-Key header.
+- Resources are released only after the Agent confirms that
+  the container stopped.
+
+A newly enrolled node does not receive workloads yet, because
+the workload reconciliation it requires follows in D3.10.
 
 #### Automated Verification
 
@@ -133,10 +144,8 @@ yet, so the Control Plane cannot deploy containers.
 
 ### Planned
 
-- Container lifecycle management.
-- Workload scheduling and placement.
+- Workload status reporting.
 - Workload inventory reconciliation.
-- Application deployment.
 - Database provisioning.
 - Platform monitoring dashboards.
 - Gateway and rate limiting.
@@ -189,7 +198,8 @@ flowchart TD
 
     NA --> LS[Persistent Local Agent Identity]
     NA --> RC[Linux Resource Collection]
-    NA --> EX[Command Execution - NO_OP]
+    NA --> EX[Command Execution]
+    EX --> DK[Docker Engine]
 ```
 
 ### Module Responsibilities
@@ -234,9 +244,9 @@ The Node Agent maintains its local identity, reports
 runtime information and executes eligible commands
 under server-issued execution leases.
 
-The current command engine supports NO_OP.
-Container orchestration, workload reconciliation and
-real application deployment remain future work.
+The command engine supports NO_OP and the three workload
+commands. Workload status reporting and reconciliation remain
+future work.
 
 See [Architecture](docs/ARCHITECTURE.md) for detailed
 component responsibilities and architectural decisions.
@@ -511,6 +521,46 @@ during startup and validates the database schema.
 Keep the Control Plane running while enrolling or
 operating a Node Agent.
 
+### Operator Token
+
+The deployment API refuses every request until an operator
+token is configured. Create a token and give the Control Plane
+only its SHA-256 hash:
+
+```bash
+read -r CLOUDFORGE_OPERATOR_TOKEN < <(
+    openssl rand 32 | basenc --base64url | tr -d '='
+)
+export CLOUDFORGE_OPERATOR_TOKEN_HASH=$(
+    printf '%s' "$CLOUDFORGE_OPERATOR_TOKEN" | sha256sum | cut -d' ' -f1
+)
+```
+
+Start the Control Plane from the same terminal. Keep the token
+private and never store it in the repository.
+
+### Deploy a Container
+
+```bash
+curl --fail-with-body --silent --show-error \
+    -X POST http://127.0.0.1:8080/api/v1/deployments \
+    -H "Authorization: Bearer $CLOUDFORGE_OPERATOR_TOKEN" \
+    -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" \
+    -H 'Content-Type: application/json' \
+    -d '{"project":"demo","application":"web",
+         "image":"nginx:alpine","cpuMillicores":250,
+         "memoryMib":64,"hostPort":18080,"containerPort":80}'
+```
+
+The answer contains the deploymentId. Read the deployment with
+GET /api/v1/deployments/{deploymentId}, and stop or restart it
+with POST /api/v1/deployments/{deploymentId}/stop or /restart.
+Each changing request needs a new Idempotency-Key. A repeated
+key returns the earlier result.
+
+See [API Contracts](docs/API_CONTRACTS.md) for all fields and
+error codes.
+
 Use Ctrl+C to initiate graceful application shutdown.
 
 ## Health Endpoints
@@ -699,7 +749,8 @@ for detailed verification and delivery history.
 | Application and workload database models | Completed |
 | Resource specification and enforcement | Completed |
 | Transactional capacity reservations | Completed |
-| Capacity-aware node scheduler | Implemented |
+| Capacity-aware node scheduler | Completed |
+| Deployment API and workload commands | Implemented |
 | Container and workload orchestration | In progress |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
@@ -716,7 +767,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 169 architecture decision records, including the Day 03 workload runtime, Docker adapter and workload persistence decisions.
+The project documents 173 architecture decision records, including the Day 03 workload runtime, Docker adapter and workload persistence decisions.
 
 ## Security and Development Notes
 

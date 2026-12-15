@@ -66,6 +66,11 @@ public interface CommandRepository
         // D. Pending command candidate selection
         // ========================================================
 
+        /**
+         * Commands that start a container are skipped while the
+         * node still has to reconcile its workloads, so they do
+         * not block other commands.
+         */
         @Query(value = """
                         SELECT id
                         FROM commands
@@ -74,6 +79,13 @@ public interface CommandRepository
                           AND available_at <= :now
                           AND expires_at > :now
                           AND attempt_count < max_attempts
+                          AND (
+                              :reconciled
+                              OR command_type NOT IN (
+                                  'WORKLOAD_START',
+                                  'WORKLOAD_RESTART'
+                              )
+                          )
                         ORDER BY
                             priority DESC,
                             created_at ASC,
@@ -83,7 +95,15 @@ public interface CommandRepository
                         """, nativeQuery = true)
         Optional<UUID> findNextClaimableCommandIdForUpdate(
                         @Param("nodeId") UUID nodeId,
-                        @Param("now") Instant now);
+                        @Param("now") Instant now,
+                        @Param("reconciled") boolean reconciled);
+
+        // ========================================================
+        // Workload commands
+        // ========================================================
+
+        Optional<Command> findFirstByWorkloadIdOrderByCreatedAtDescIdDesc(
+                        UUID workloadId);
 
         // ========================================================
         // E. Expired pending command candidates

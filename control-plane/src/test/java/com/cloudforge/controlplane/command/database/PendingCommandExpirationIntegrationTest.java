@@ -541,7 +541,8 @@ class PendingCommandExpirationIntegrationTest
                     return commands
                             .findNextClaimableCommandIdForUpdate(
                                     primaryNode.nodeId(),
-                                    clock.instant()
+                                    clock.instant(),
+                                    true
                             )
                             .orElseThrow();
                 })
@@ -567,7 +568,8 @@ class PendingCommandExpirationIntegrationTest
                     return commands
                             .findNextClaimableCommandIdForUpdate(
                                     primaryNode.nodeId(),
-                                    clock.instant()
+                                    clock.instant(),
+                                    true
                             )
                             .isEmpty();
                 })
@@ -595,7 +597,8 @@ class PendingCommandExpirationIntegrationTest
                     return commands
                             .findNextClaimableCommandIdForUpdate(
                                     primaryNode.nodeId(),
-                                    clock.instant()
+                                    clock.instant(),
+                                    true
                             )
                             .isEmpty();
                 })

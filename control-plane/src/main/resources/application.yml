@@ -98,6 +98,9 @@ cloudforge:
     credential:
       usage-update-interval-seconds: ${CLOUDFORGE_CREDENTIAL_USAGE_UPDATE_INTERVAL_SECONDS:60}
 
+    operator:
+      token-hash: ${CLOUDFORGE_OPERATOR_TOKEN_HASH:}
+
   command:
     recovery:
       enabled: true

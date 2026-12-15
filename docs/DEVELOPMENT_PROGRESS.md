@@ -3490,8 +3490,8 @@ synchronization have been verified.
 | D3.04 Application and workload database models | Complete |
 | D3.05 Resource specification and enforcement | Completed |
 | D3.06 Transactional capacity reservations | Completed |
-| D3.07 Capacity-aware node scheduler | Implemented |
-| D3.08 Deployment API and command integration | Pending |
+| D3.07 Capacity-aware node scheduler | Completed |
+| D3.08 Deployment API and command integration | Implemented |
 | D3.09 Workload lifecycle and status reporting | Pending |
 | D3.10 Inventory reconciliation and recovery | Pending |
 | D3.11 Real container lifecycle and distributed E2E | Pending |
@@ -3771,3 +3771,44 @@ checked again under the node lock.
 | Separate real Docker run, Docker 29.10.0 | 25/25 |
 | Separate real Docker run, Docker 29.4.1 | 25/25 |
 | Maven clean verify duration | 3 min 10 s |
+
+
+D3.07 was merged through pull request #28.
+
+## D3.08 - Deployment API and Workload Commands
+
+Operators can deploy, read, stop and restart a container
+through an API protected by an operator token. The Agent
+executes the start, stop and restart commands with Docker.
+
+The Agent now submits a result again after a temporary failure
+and continues to poll, instead of ending its process.
+
+| PostgreSQL and HTTP scenario | Observed result |
+|---|---|
+| Missing token, wrong token or node credential | 401 before the body is read |
+| Paths that are neither Agent nor health paths | All four protected |
+| Same key repeated, then used with other content | 200 with equal body, then 409 |
+| No node fits | 409 NO_SUITABLE_NODE, nothing stored |
+| Start, restart, stop, restart | Commands in this order, resources released after the stop |
+| Stop result with a running container | Rejected, resources kept |
+| Failed start or failed stop | Resources kept until a successful stop |
+| Four concurrent stop and restart requests | One command, three conflicts |
+| Restart of a stopped deployment on a full node | 409 INSUFFICIENT_CPU |
+| Node requires reconciliation | Start not allocated, stop allowed |
+| Lease of a start or stop expired | Repeated, late result rejected |
+| Lease of a restart expired | RECONCILING, not repeated |
+| Acknowledgement of a result lost | Same Agent submits again, stored result returned |
+
+| Verification | Result |
+|---|---:|
+| New PostgreSQL and HTTP integration tests | 32 |
+| Maven clean verify tests | 9451 |
+| Passed during clean verify | 9406 |
+| Skipped by design during clean verify | 45 |
+| Failures and errors | 0 |
+| Test suites | 254 |
+| Separate distributed E2E run | 20/20 |
+| Separate real Docker run, Docker 29.10.0 | 25/25 |
+| Separate real Docker run, Docker 29.4.1 | 25/25 |
+| Maven clean verify duration | 2 min 34 s |

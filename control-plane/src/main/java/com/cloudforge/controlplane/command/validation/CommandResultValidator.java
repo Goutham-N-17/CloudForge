@@ -3,6 +3,8 @@ package com.cloudforge.controlplane.command.validation;
 import com.cloudforge.common.command.CommandLimits;
 import com.cloudforge.common.enums.CommandAttemptStatus;
 import com.cloudforge.common.enums.CommandType;
+import com.cloudforge.common.enums.WorkloadState;
+import com.cloudforge.common.workload.WorkloadCommandResult;
 
 import com.cloudforge.controlplane.command.dto.CommandResultRequest;
 
@@ -76,9 +78,12 @@ public final class CommandResultValidator {
                     result
             );
 
-            default -> throw new IllegalArgumentException(
-                    "Unsupported command result type"
-            );
+            case WORKLOAD_START, WORKLOAD_STOP, WORKLOAD_RESTART ->
+                    validateWorkloadResult(
+                            commandType,
+                            request.status(),
+                            result
+                    );
         }
     }
 
@@ -213,6 +218,63 @@ public final class CommandResultValidator {
 
             throw new CommandResultValidationException(
                     "Failed NO_OP cannot contain a result object"
+            );
+        }
+    }
+
+    // ========================================================
+    // G. Workload results
+    // ========================================================
+
+    /**
+     * A successful result must state what the Agent observed.
+     * A stop is successful only if the container is not running,
+     * because its resources are released afterwards.
+     */
+    private void validateWorkloadResult(
+            CommandType commandType,
+            CommandAttemptStatus status,
+            JsonNode result
+    ) {
+
+        if (status != CommandAttemptStatus.SUCCEEDED) {
+
+            if (result != null) {
+
+                throw new CommandResultValidationException(
+                        "Failed command cannot contain a result object"
+                );
+            }
+
+            return;
+        }
+
+        if (result == null) {
+
+            throw new CommandResultValidationException(
+                    "Successful workload command requires a result"
+            );
+        }
+
+        boolean running;
+
+        try {
+
+            running = objectMapper
+                    .treeToValue(result, WorkloadCommandResult.class)
+                    .state() == WorkloadState.RUNNING;
+
+        } catch (JsonProcessingException exception) {
+
+            throw new CommandResultValidationException(
+                    "Workload command result is invalid"
+            );
+        }
+
+        if (running != (commandType != CommandType.WORKLOAD_STOP)) {
+
+            throw new CommandResultValidationException(
+                    "Observed state contradicts the command result"
             );
         }
     }

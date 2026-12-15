@@ -11,13 +11,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -895,6 +898,83 @@ class CommandResultValidatorTest {
                 prettyMapper.isEnabled(
                         SerializationFeature.INDENT_OUTPUT
                 )
+        );
+    }
+
+    // ========================================================
+    // Workload results
+    // ========================================================
+
+    @ParameterizedTest
+    @CsvSource({
+            "WORKLOAD_START, RUNNING, true",
+            "WORKLOAD_START, EXITED, false",
+            "WORKLOAD_RESTART, RUNNING, true",
+            "WORKLOAD_RESTART, ABSENT, false",
+            "WORKLOAD_STOP, EXITED, true",
+            "WORKLOAD_STOP, CREATED, true",
+            "WORKLOAD_STOP, ABSENT, true",
+            "WORKLOAD_STOP, RUNNING, false",
+            "WORKLOAD_START, UNKNOWN, false"
+    })
+    void shouldCompareObservedStateWithWorkloadCommand(
+            CommandType type,
+            String state,
+            boolean valid
+    ) {
+
+        CommandResultRequest request = workloadResult(
+                JsonNodeFactory.instance.objectNode()
+                        .put("state", state)
+        );
+
+        if (valid) {
+
+            assertDoesNotThrow(
+                    () -> validator.validate(type, request)
+            );
+
+        } else {
+
+            assertThrows(
+                    CommandResultValidationException.class,
+                    () -> validator.validate(type, request)
+            );
+        }
+    }
+
+    @Test
+    void shouldRejectIncompleteWorkloadResult() {
+
+        for (ObjectNode result : List.of(
+                JsonNodeFactory.instance.objectNode(),
+                JsonNodeFactory.instance.objectNode()
+                        .put("state", "RUNNING")
+                        .put("extra", true)
+        )) {
+
+            assertThrows(
+                    CommandResultValidationException.class,
+                    () -> validator.validate(
+                            CommandType.WORKLOAD_START,
+                            workloadResult(result)
+                    )
+            );
+        }
+    }
+
+    private static CommandResultRequest workloadResult(
+            ObjectNode result
+    ) {
+
+        return new CommandResultRequest(
+                UUID.randomUUID(),
+                1L,
+                "A".repeat(43),
+                CommandAttemptStatus.SUCCEEDED,
+                result,
+                null,
+                null
         );
     }
 }

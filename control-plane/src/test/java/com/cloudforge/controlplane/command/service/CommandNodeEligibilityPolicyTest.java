@@ -390,4 +390,47 @@ class CommandNodeEligibilityPolicyTest {
         verify(node, never())
                 .markUnreachable(any(Instant.class));
     }
+
+    // ========================================================
+    // Workload commands
+    // ========================================================
+
+    @ParameterizedTest
+    @EnumSource(CommandType.class)
+    void shouldStartContainersOnlyOnReconciledNode(CommandType type) {
+
+        assertDoesNotThrow(() -> policy.validate(node, type, NOW));
+
+        when(node.isReconciliationRequired()).thenReturn(true);
+
+        if (type == CommandType.WORKLOAD_START
+                || type == CommandType.WORKLOAD_RESTART) {
+
+            assertEquals(
+                    CommandCreationException.Reason.NODE_NOT_ELIGIBLE,
+                    assertThrows(
+                            CommandCreationException.class,
+                            () -> policy.validate(node, type, NOW)
+                    ).getReason()
+            );
+
+        } else {
+
+            assertDoesNotThrow(
+                    () -> policy.validate(node, type, NOW)
+            );
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(CommandType.class)
+    void shouldRequireFreshHeartbeatForEveryType(CommandType type) {
+
+        setHeartbeatAge(Duration.ofSeconds(30));
+
+        assertThrows(
+                CommandCreationException.class,
+                () -> policy.validate(node, type, NOW)
+        );
+    }
 }

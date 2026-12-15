@@ -24,6 +24,7 @@ import com.cloudforge.controlplane.command.repository.CommandAttemptRepository;
 import com.cloudforge.controlplane.command.validation.CommandResultValidator;
 
 import com.cloudforge.controlplane.node.entity.Node;
+import com.cloudforge.controlplane.workload.service.WorkloadCommandCompletion;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -121,6 +122,8 @@ class CommandResultTransactionTest {
 
     private CommandLifecycleCoordinator lifecycleCoordinator;
 
+    private WorkloadCommandCompletion workloadCompletion;
+
     private EntityManager entityManager;
 
     private Clock clock;
@@ -161,6 +164,9 @@ class CommandResultTransactionTest {
         lifecycleCoordinator =
                 mock(CommandLifecycleCoordinator.class);
 
+        workloadCompletion =
+                mock(WorkloadCommandCompletion.class);
+
         entityManager =
                 mock(EntityManager.class);
 
@@ -180,6 +186,7 @@ class CommandResultTransactionTest {
                 resultValidator,
                 replayPolicy,
                 lifecycleCoordinator,
+                workloadCompletion,
                 entityManager,
                 clock
         );
@@ -500,7 +507,7 @@ class CommandResultTransactionTest {
 
     @ParameterizedTest
     @ValueSource(ints = {
-            0, 1, 2, 3, 4, 5, 6, 7, 8
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9
     })
     void shouldRejectNullConstructorDependency(
             int missingDependency
@@ -533,9 +540,12 @@ class CommandResultTransactionTest {
                                 ? null : lifecycleCoordinator,
 
                         missingDependency == 7
-                                ? null : entityManager,
+                                ? null : workloadCompletion,
 
                         missingDependency == 8
+                                ? null : entityManager,
+
+                        missingDependency == 9
                                 ? null : clock
                 )
         );
@@ -1526,6 +1536,36 @@ class CommandResultTransactionTest {
                 () -> assertFalse(
                         annotation.readOnly()
                 )
+        );
+    }
+
+    // ========================================================
+    // Workload completion
+    // ========================================================
+
+    @Test
+    void shouldCompleteWorkloadOnlyAfterSuccess() {
+
+        transaction.reportResult(
+                NODE_ID,
+                COMMAND_ID,
+                CREDENTIAL,
+                failedRequest()
+        );
+
+        verifyNoInteractions(workloadCompletion);
+
+        transaction.reportResult(
+                NODE_ID,
+                COMMAND_ID,
+                CREDENTIAL,
+                successRequest()
+        );
+
+        verify(workloadCompletion).onSucceeded(
+                eq(node),
+                eq(command),
+                any(Instant.class)
         );
     }
 }

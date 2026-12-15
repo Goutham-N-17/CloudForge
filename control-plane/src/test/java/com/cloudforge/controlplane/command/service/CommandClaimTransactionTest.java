@@ -198,7 +198,8 @@ class CommandClaimTransactionTest {
                 commandRepository
                         .findNextClaimableCommandIdForUpdate(
                                 NODE_ID,
-                                NOW
+                                NOW,
+                                true
                         )
         ).thenReturn(Optional.of(COMMAND_ID));
 
@@ -486,7 +487,8 @@ class CommandClaimTransactionTest {
         order.verify(commandRepository)
                 .findNextClaimableCommandIdForUpdate(
                         NODE_ID,
-                        NOW
+                        NOW,
+                        true
                 );
 
         order.verify(commandRepository)
@@ -659,7 +661,8 @@ class CommandClaimTransactionTest {
                 commandRepository
                         .findNextClaimableCommandIdForUpdate(
                                 NODE_ID,
-                                NOW
+                                NOW,
+                                true
                         )
         ).thenReturn(Optional.empty());
 
@@ -683,7 +686,8 @@ class CommandClaimTransactionTest {
                 commandRepository
                         .findNextClaimableCommandIdForUpdate(
                                 NODE_ID,
-                                NOW
+                                NOW,
+                                true
                         )
         ).thenReturn(Optional.of(COMMAND_ID));
 
