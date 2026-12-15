@@ -1,6 +1,7 @@
 package com.cloudforge.controlplane.command.e2e;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 
 import java.net.URI;
 
@@ -405,6 +406,34 @@ final class AgentProcessHarness
 
                         Thread.sleep(POLL_INTERVAL);
                 }
+        }
+
+        void awaitOutput(
+
+                        String expectedMessage,
+
+                        Duration timeout
+
+        ) throws InterruptedException {
+
+                Objects.requireNonNull(expectedMessage);
+
+                // The Control Plane commits before it answers, and the
+                // Agent logs the answer only after it arrives. A state
+                // seen in PostgreSQL therefore does not mean that the
+                // matching log line has been written yet.
+
+                await(
+                                () -> {
+                                        try {
+                                                return outputContains(
+                                                                expectedMessage);
+                                        } catch (IOException exception) {
+                                                throw new UncheckedIOException(
+                                                                exception);
+                                        }
+                                },
+                                timeout);
         }
 
         // ========================================================

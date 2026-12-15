@@ -163,9 +163,9 @@ class CommandExecutionE2eTest
                                 () -> !loadNode().isReconciliationRequired(),
                                 Duration.ofSeconds(45));
 
-                assertTrue(
-                                agent.outputContains(
-                                                "Workload inventory accepted"));
+                agent.awaitOutput(
+                                "Workload inventory accepted",
+                                Duration.ofSeconds(10));
 
                 assertTrue(
                                 agent.outputContains(
