@@ -63,7 +63,7 @@ class GatewayApplicationTest {
                 1024,
                 4,
                 "",
-                Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN);
+                Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH);
 
         try (GatewayServer server = GatewayApplication.start(config, RouteDispatcher.NONE, logs::add)) {
 
@@ -92,7 +92,7 @@ class GatewayApplicationTest {
                 1024,
                 4,
                 "",
-                Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN);
+                Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH);
 
         try (ReverseProxy proxy = GatewayApplication.proxy(config, logs::add);
              GatewayServer server = GatewayApplication.start(

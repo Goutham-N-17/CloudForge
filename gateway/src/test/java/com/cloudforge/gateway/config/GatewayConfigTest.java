@@ -1,6 +1,7 @@
 package com.cloudforge.gateway.config;
 
 import com.cloudforge.gateway.balance.BalancingMode;
+import com.cloudforge.gateway.health.HealthPolicy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -9,6 +10,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -185,6 +187,41 @@ class GatewayConfigTest {
     }
 
     @Test
+    void shouldReadTheHealthPolicy() {
+
+        assertEquals(GatewayConfig.DEFAULT_HEALTH, GatewayConfig.fromEnvironment(Map.of()).health());
+        assertEquals(new HealthPolicy(Duration.ofMillis(200), Duration.ofMillis(100), 2, 1),
+                GatewayConfig.fromEnvironment(Map.of(
+                        GatewayConfig.HEALTH_INTERVAL_MS, "200",
+                        GatewayConfig.HEALTH_TIMEOUT_MS, "100",
+                        GatewayConfig.HEALTH_FAILURES, "2",
+                        GatewayConfig.HEALTH_SUCCESSES, "1")).health());
+    }
+
+    @Test
+    void shouldRefuseInvalidHealthSettings() {
+
+        for (Map<String, String> environment : List.of(
+                Map.of(GatewayConfig.HEALTH_INTERVAL_MS, "99"),
+                Map.of(GatewayConfig.HEALTH_INTERVAL_MS, "60001"),
+                Map.of(GatewayConfig.HEALTH_TIMEOUT_MS, "49"),
+                Map.of(GatewayConfig.HEALTH_FAILURES, "0"),
+                Map.of(GatewayConfig.HEALTH_SUCCESSES, "11"),
+                Map.of(GatewayConfig.HEALTH_SUCCESSES, "two"))) {
+            assertThrows(IllegalArgumentException.class, () -> GatewayConfig.fromEnvironment(environment),
+                    environment.toString());
+        }
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> GatewayConfig.fromEnvironment(Map.of(
+                        GatewayConfig.HEALTH_INTERVAL_MS, "500",
+                        GatewayConfig.HEALTH_TIMEOUT_MS, "600")));
+
+        assertEquals("CLOUDFORGE_GATEWAY_HEALTH_TIMEOUT_MS must not be greater than "
+                + "CLOUDFORGE_GATEWAY_HEALTH_INTERVAL_MS", error.getMessage());
+    }
+
+    @Test
     void shouldRefuseAnUnknownBalancingModeWithoutEchoingIt() {
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
@@ -201,15 +238,15 @@ class GatewayConfigTest {
 
         assertThrows(IllegalArgumentException.class, () -> new GatewayConfig(
                 new InetSocketAddress("0.0.0.0", 8090), url,
-                Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN));
+                Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH));
 
         assertThrows(IllegalArgumentException.class, () -> new GatewayConfig(
-                loopback, url, Duration.ofMillis(50), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN));
+                loopback, url, Duration.ofMillis(50), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH));
 
         assertThrows(NullPointerException.class, () -> new GatewayConfig(
-                loopback, null, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN));
+                loopback, null, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH));
 
         assertThrows(NullPointerException.class, () -> new GatewayConfig(
-                loopback, url, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, null, Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN));
+                loopback, url, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, null, Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH));
     }
 }

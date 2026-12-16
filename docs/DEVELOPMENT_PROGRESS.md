@@ -4053,8 +4053,8 @@ D3.12 was merged through pull request #33.
 | D4.02 Reverse proxy | Completed |
 | D4.03 Backends from the Control Plane | Completed |
 | D4.04 Round robin | Completed |
-| D4.05 Active-backup | Implemented |
-| D4.06 Backend health monitoring | Planned |
+| D4.05 Active-backup | Completed |
+| D4.06 Backend health monitoring | Implemented |
 | D4.07 Failover and error handling | Planned |
 | D4.08 Token bucket | Planned |
 | D4.09 Bounded client limiter | Planned |
@@ -4404,3 +4404,52 @@ routes API; the first is the older deployment:
 | Gateway suite, 30 runs on one CPU | 30/30 |
 | Distributed E2E gate, three runs | 3 x 25/25 |
 | Maven clean verify duration | 2 min 59 s |
+
+D4.05 was merged through pull request #39.
+
+## D4.06 - Backend Health Monitoring
+
+Added the health monitor of the gateway. Every second it aligns
+its records with the route table and probes each backend that has
+no probe in progress with GET / on four probe threads, with a
+timeout of 500 ms. A new backend is UNKNOWN and receives no
+requests until a probe succeeds; three failures in a row make it
+UNHEALTHY and two successes in a row HEALTHY again. A result for a
+backend that was removed, or removed and added again, is
+discarded. The load balancer now offers only healthy backends to
+round robin and active-backup. See ADR-192.
+
+The packaged gateway was started in Ubuntu WSL with default probe
+settings in front of one nginx container, with routes from a stub
+of the routes API. Times are measured from the start of the
+gateway or from the moment the docker command began:
+
+| Runtime check | Result |
+|---|---|
+| Executable gateway jar | 2578923 bytes |
+| First HEALTHY after the gateway started | 1433 ms |
+| Answer while HEALTHY | 200 |
+| docker stop -t 1 | took 905 ms |
+| UNHEALTHY after the stop began | 2958 ms |
+| Answer while UNHEALTHY | 503 NO_HEALTHY_BACKEND |
+| docker start | took 661 ms |
+| HEALTHY again after the start began | 1939 ms |
+| Answer after recovery | 200 |
+| Two HEALTHY nginx backends, round robin and active-backup | 50/50 alternating; 100 to the older backend |
+| CLOUDFORGE_GATEWAY_HEALTH_TIMEOUT_MS above the interval | Exit code 2 |
+
+| Verification | Result |
+|---|---:|
+| New tests | 22 |
+| Maven clean verify tests | 9820 |
+| Passed during clean verify | 9767 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 288 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5809 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, three runs | 3 x 25/25 |
+| Maven clean verify duration | 2 min 58 s |
