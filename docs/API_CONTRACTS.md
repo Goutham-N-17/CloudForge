@@ -2280,3 +2280,28 @@ cloudforge-gateway-health. An answer below 500 counts as a success.
 
 The gateway logs every change of state with the deployment
 identifier and the backend address.
+
+## D4.07 - Failover and Failure Answers
+
+| Situation | Answer to new requests |
+|---|---|
+| A backend failed the failure threshold | Sent only to the other healthy backends |
+| Active-backup primary unhealthy | Sent to the first healthy backup |
+| Active-backup primary healthy again | Sent to the primary again |
+| Every backend of the route unhealthy or still UNKNOWN | 503 NO_HEALTHY_BACKEND |
+| Backend left the route table | Not sent to it, from the next request on |
+| Route left the route table | 404 ROUTE_NOT_FOUND |
+
+| Situation of a request in flight | Answer |
+|---|---|
+| Connection to the backend refused | 502 BAD_GATEWAY |
+| No response headers before the request timeout | 504 GATEWAY_TIMEOUT |
+| Malformed answer or connection lost before the headers | 502 BAD_GATEWAY |
+| Answer breaks or stalls after its headers | Client connection closed |
+
+A request is sent to one backend only and is never retried on
+another, whatever its method: the gateway cannot know whether the
+backend already acted on it. A failed request does not change the
+health of its backend; only probes do. Requests that reach a
+backend between its failure and the probe that confirms it can
+fail, so exactly-once execution is not promised.

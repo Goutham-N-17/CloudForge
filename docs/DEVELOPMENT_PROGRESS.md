@@ -4054,8 +4054,8 @@ D3.12 was merged through pull request #33.
 | D4.03 Backends from the Control Plane | Completed |
 | D4.04 Round robin | Completed |
 | D4.05 Active-backup | Completed |
-| D4.06 Backend health monitoring | Implemented |
-| D4.07 Failover and error handling | Planned |
+| D4.06 Backend health monitoring | Completed |
+| D4.07 Failover and error handling | Implemented |
 | D4.08 Token bucket | Planned |
 | D4.09 Bounded client limiter | Planned |
 | D4.10 Rate limit policies | Planned |
@@ -4450,6 +4450,50 @@ gateway or from the moment the docker command began:
 | Separate real Docker run, Docker 29.10.0 | 28/28 |
 | Separate real Docker run, Docker 29.4.1 | 28/28 |
 | Common, Agent and gateway suites, five runs on two CPUs | 5 x 5809 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, three runs | 3 x 25/25 |
+| Maven clean verify duration | 2 min 58 s |
+
+D4.06 was merged through pull request #40.
+
+## D4.07 - Failover and Error Handling
+
+Verified failover through the whole gateway: real HTTP backends,
+the health monitor with a 200 ms interval, the load balancer, the
+reverse proxy and the listener. No production class changed; the
+behaviour comes from D4.02 and D4.04 to D4.06, and the failure
+answers are recorded in API_CONTRACTS.
+
+| Scenario | Verified result |
+|---|---|
+| Round robin, one of two backends stops | After UNHEALTHY, 6 of 6 requests to the other backend |
+| Both backends stop | 503 NO_HEALTHY_BACKEND without a backend address |
+| One backend restarts on its port | HEALTHY again, then 2 of 2 requests to it |
+| Active-backup, primary stops | 3 of 3 requests to the backup |
+| Active-backup, primary restarts | 2 of 2 requests to the primary |
+| Backend removed from the route table | 4 of 4 following requests to the remaining backend |
+| Route removed | 404 ROUTE_NOT_FOUND |
+| POST whose connection breaks at the primary | 502 once; the primary saw 1 POST, the backup none; the primary stays HEALTHY |
+| Backend that never answers a probe | No request reaches it |
+
+The full gateway suite, with these tests, passed 30 of 30 runs on
+one processor. The packaged gateway passed the runtime checks with
+real nginx containers: 50/50 round robin, active-backup to the older
+deployment, UNHEALTHY 2914 ms after docker stop began with 503 while
+down, and HEALTHY again 1956 ms after docker start began.
+
+| Verification | Result |
+|---|---:|
+| New tests | 6 |
+| Maven clean verify tests | 9826 |
+| Passed during clean verify | 9773 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 289 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5815 run, 0 failures |
 | Gateway suite, 30 runs on one CPU | 30/30 |
 | Distributed E2E gate, three runs | 3 x 25/25 |
 | Maven clean verify duration | 2 min 58 s |
