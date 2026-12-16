@@ -4050,8 +4050,8 @@ D3.12 was merged through pull request #33.
 |---|---|
 | D4.00 Baseline inspection and architecture review | Complete |
 | D4.01 Gateway foundation and contracts | Completed |
-| D4.02 Reverse proxy | Implemented |
-| D4.03 Backends from the Control Plane | Planned |
+| D4.02 Reverse proxy | Completed |
+| D4.03 Backends from the Control Plane | Implemented |
 | D4.04 Round robin | Planned |
 | D4.05 Active-backup | Planned |
 | D4.06 Backend health monitoring | Planned |
@@ -4207,3 +4207,60 @@ The packaged gateway was started in Ubuntu WSL:
 The first one-processor runs of the gateway suite also found two
 tests that read the log before the gateway had written it after
 its answer. They now wait up to ten seconds for the line.
+
+D4.02 was merged through pull request #35.
+
+## D4.03 - Backends from the Control Plane
+
+Added GET /api/v1/gateway/routes to the Control Plane. It lists,
+per project and application, the workloads that are desired
+RUNNING, last observed RUNNING, on a READY node and published on
+a host port, oldest deployment first. It is protected by a
+separate gateway token whose SHA-256 hash is configured in
+CLOUDFORGE_GATEWAY_TOKEN_HASH; the operator token and node
+credentials are refused there, and the gateway token is refused
+everywhere else. The answer contains no node data, and nothing
+is stored for the gateway.
+
+The gateway polls this endpoint every two seconds with
+CLOUDFORGE_GATEWAY_TOKEN. A complete valid answer replaces the
+route table as a whole; an answer with any invalid part, a
+failed poll and an answer older than the table in use keep the
+current routes, so a removed backend cannot return. The gateway
+connects only to 127.0.0.1 and the published host port. Until
+D4.04, each request goes to the oldest backend of its route.
+See ADR-189.
+
+The packaged Control Plane and gateway were started in Ubuntu WSL
+on the test database, each with a random gateway token:
+
+| Runtime check | Result |
+|---|---|
+| Executable gateway jar | 2559511 bytes |
+| Gateway ready after start | 470 ms |
+| Routes with the gateway token | 200, Cache-Control: no-store |
+| Routes without a token, with the operator token, with a wrong token | 401 |
+| Deployment API with the gateway token | 401 |
+| POST to the routes path | 405 |
+| Gateway with the correct token while the Control Plane ran | No failed update logged |
+| Gateway with a wrong token | "The Control Plane refused the gateway token", routes kept |
+| Gateway after the Control Plane stopped | "The Control Plane could not be reached", routes kept |
+| Application path without running workloads | 404 |
+| Token in any log | 0 occurrences |
+| Control Plane errors | 0 |
+
+| Verification | Result |
+|---|---:|
+| New tests | 46 |
+| Maven clean verify tests | 9768 |
+| Passed during clean verify | 9715 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 283 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5757 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, three runs | 3 x 25/25 |
+| Maven clean verify duration | 3 min 40 s |

@@ -542,7 +542,7 @@ class ReverseProxyTest {
     }
 
     private void startGateway(int backendPort, Duration requestTimeout) throws IOException {
-        Backend backend = new Backend(UUID.randomUUID(), backendPort);
+        Backend backend = new Backend(UUID.randomUUID(), backendPort, Instant.now());
         startGateway(route -> ROUTE.equals(route)
                 ? new BackendSelector.Selected(backend)
                 : BackendSelector.Selection.UNKNOWN_ROUTE, requestTimeout);

@@ -29,6 +29,9 @@ class GatewayConfigTest {
         assertEquals(Duration.ofSeconds(10), config.upstreamRequestTimeout());
         assertEquals(1_048_576, config.maxRequestBodyBytes());
         assertEquals(64, config.maxConcurrentRequests());
+        assertEquals("", config.gatewayToken());
+        assertFalse(config.hasGatewayToken());
+        assertEquals(Duration.ofSeconds(2), config.routePollInterval());
     }
 
     @Test
@@ -41,7 +44,9 @@ class GatewayConfigTest {
                 GatewayConfig.CONNECT_TIMEOUT_MS, "250",
                 GatewayConfig.REQUEST_TIMEOUT_MS, "3000",
                 GatewayConfig.MAX_BODY_BYTES, "0",
-                GatewayConfig.MAX_CONCURRENT_REQUESTS, "8"
+                GatewayConfig.MAX_CONCURRENT_REQUESTS, "8",
+                GatewayConfig.GATEWAY_TOKEN, "Token-With_Symbols.123~",
+                GatewayConfig.ROUTE_POLL_MS, "500"
         ));
 
         assertEquals("127.0.0.2", config.listenAddress().getAddress().getHostAddress());
@@ -51,6 +56,46 @@ class GatewayConfigTest {
         assertEquals(Duration.ofMillis(3000), config.upstreamRequestTimeout());
         assertEquals(0, config.maxRequestBodyBytes());
         assertEquals(8, config.maxConcurrentRequests());
+        assertEquals("Token-With_Symbols.123~", config.gatewayToken());
+        assertTrue(config.hasGatewayToken());
+        assertEquals(Duration.ofMillis(500), config.routePollInterval());
+    }
+
+    @Test
+    void shouldNeverPrintTheGatewayToken() {
+
+        GatewayConfig config = GatewayConfig.fromEnvironment(Map.of(
+                GatewayConfig.GATEWAY_TOKEN, "very-secret-gateway-token"));
+
+        assertFalse(config.toString().contains("very-secret-gateway-token"));
+        assertTrue(config.toString().contains("gatewayToken=<set>"));
+        assertTrue(GatewayConfig.fromEnvironment(Map.of()).toString().contains("gatewayToken=<none>"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"has space", "tab\tinside", "line\nbreak", "ümlaut"})
+    void shouldRejectInvalidGatewayTokens(String token) {
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> GatewayConfig.fromEnvironment(Map.of(GatewayConfig.GATEWAY_TOKEN, token)));
+
+        assertFalse(exception.getMessage().contains(token));
+    }
+
+    @Test
+    void shouldRejectAnOverlongGatewayToken() {
+
+        assertTrue(GatewayConfig.fromEnvironment(Map.of(GatewayConfig.GATEWAY_TOKEN, "a".repeat(512)))
+                .hasGatewayToken());
+        assertThrows(IllegalArgumentException.class,
+                () -> GatewayConfig.fromEnvironment(Map.of(GatewayConfig.GATEWAY_TOKEN, "a".repeat(513))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"199", "60001", "-1", "2s"})
+    void shouldRejectInvalidPollIntervals(String value) {
+        assertThrows(IllegalArgumentException.class,
+                () -> GatewayConfig.fromEnvironment(Map.of(GatewayConfig.ROUTE_POLL_MS, value)));
     }
 
     @Test
@@ -134,12 +179,15 @@ class GatewayConfigTest {
 
         assertThrows(IllegalArgumentException.class, () -> new GatewayConfig(
                 new InetSocketAddress("0.0.0.0", 8090), url,
-                Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1));
+                Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2)));
 
         assertThrows(IllegalArgumentException.class, () -> new GatewayConfig(
-                loopback, url, Duration.ofMillis(50), Duration.ofSeconds(10), 1, 1));
+                loopback, url, Duration.ofMillis(50), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2)));
 
         assertThrows(NullPointerException.class, () -> new GatewayConfig(
-                loopback, null, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1));
+                loopback, null, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2)));
+
+        assertThrows(NullPointerException.class, () -> new GatewayConfig(
+                loopback, url, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, null, Duration.ofSeconds(2)));
     }
 }
