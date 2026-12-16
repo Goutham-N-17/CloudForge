@@ -4056,8 +4056,8 @@ D3.12 was merged through pull request #33.
 | D4.05 Active-backup | Completed |
 | D4.06 Backend health monitoring | Completed |
 | D4.07 Failover and error handling | Completed |
-| D4.08 Token bucket | Implemented |
-| D4.09 Bounded client limiter | Planned |
+| D4.08 Token bucket | Completed |
+| D4.09 Bounded client limiter | Implemented |
 | D4.10 Rate limit policies | Planned |
 | D4.11 Real workload gateway E2E and benchmarks | Planned |
 | D4.12 Final acceptance, packaging and handoff | Planned |
@@ -4537,3 +4537,51 @@ HEALTHY again 1992 ms after docker start began.
 | Gateway suite, 30 runs on one CPU | 30/30 |
 | Distributed E2E gate, three runs | 3 x 25/25 |
 | Maven clean verify duration | 3 min 1 s |
+
+D4.08 was merged through pull request #42.
+
+## D4.09 - Bounded Client Limiter
+
+Added the rate limiter that holds the buckets of every route and
+client within a fixed number of keys, not yet applied to requests.
+Each key has its own lock; a full table frees only buckets that
+have refilled to capacity, at most 256 per pass, and new clients
+that find no slot share the overflow bucket of their route. A
+removed bucket is marked retired, so a key never has two live
+buckets. See ADR-194.
+
+| Concurrency test | Result |
+|---|---|
+| 16 threads, 1600 attempts on one key with a budget of 50 at frozen time | Exactly 50 passed |
+| 8 threads, 4000 new clients, at most 10 keys, budget 5 | At most 10 keys tracked, at most 55 passed |
+| Eviction racing with requests of one key for 20 ms of fake time | Passes stayed within 3 + 1 per ms |
+| Full table, new clients | Shared overflow bucket, no bypass |
+| Bucket that owes tokens while the table is full | Kept, still refused |
+
+The limiter is not used by request handling yet, so the packaged
+gateway answered as after D4.08: 50/50 round robin and
+active-backup to the older deployment with two nginx containers,
+UNHEALTHY 2954 ms after docker stop began with 503 while down, and
+HEALTHY again 1935 ms after docker start began.
+
+The same pull request makes GatewayRouteApiIntegrationTest assert
+explicitly which workloads the routes exclude.
+
+| Verification | Result |
+|---|---:|
+| New tests | 9 |
+| Maven clean verify tests | 9849 |
+| Passed during clean verify | 9796 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 291 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28, second attempt |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5838 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, three runs | 3 x 25/25 |
+| Maven clean verify duration | 2 min 49 s |
+
+The engine inside the Docker 29.4.1 container did not start on
+the first attempt; the second attempt started it and passed.

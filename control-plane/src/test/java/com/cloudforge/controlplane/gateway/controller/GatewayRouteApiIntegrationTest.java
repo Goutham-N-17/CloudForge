@@ -178,6 +178,16 @@ class GatewayRouteApiIntegrationTest extends WorkloadDatabaseTestSupport {
                 .toIterable()
                 .containsExactly("deploymentId", "hostPort", "createdAt");
 
+        // Desired STOPPED, never observed, EXITED, ABSENT and
+        // unpublished workloads are not routable.
+        List<UUID> listed = new ArrayList<>();
+        for (JsonNode route : routes) {
+            listed.addAll(deploymentIds(route));
+        }
+        assertThat(listed)
+                .containsExactlyInAnyOrder(first, second, api)
+                .doesNotContain(stopped, pending, exited, absent, unpublished);
+
         // No address reported by an Agent reaches the gateway.
         assertThat(body)
                 .doesNotContain(nodeId.toString())

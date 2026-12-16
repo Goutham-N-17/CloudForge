@@ -4575,3 +4575,37 @@ exact expected counts.
 
 **Consequence:** At frozen time exactly B unit-cost requests pass
 from a full bucket. The bucket is local to one gateway process.
+
+## ADR-194 - Gateway Rate Limiter Keys and Bounds
+
+**Status:** Accepted
+
+**Date:** 2026-12-16
+
+**Context:** ADR-185 bounds the number of buckets and lets new
+clients share an overflow bucket. Concurrent requests must never
+pass more than the budget of a key, and removing a bucket must
+never give a client new tokens or a second live bucket.
+
+**Decision:** The limiter keeps one bucket per route and client
+address in a concurrent map, each with its own lock, and counts the
+buckets with an atomic counter that never exceeds the configured
+maximum. A key without a bucket reserves a slot first. When no slot
+is free, the limiter removes buckets that have refilled to their
+capacity: under the bucket lock it checks the bucket, removes it
+from the map only if it is still the mapped one, and marks it
+retired. A request that finds a retired bucket looks its key up
+again. One pass inspects at most 256 buckets and continues where
+the previous pass stopped. If no slot can be freed, the request is
+charged to the overflow bucket of its route, which all such
+clients share. The policy of a bucket is fixed when it is created.
+
+**Rationale:** A full bucket and a new bucket behave the same, so
+removing only full buckets cannot reset a debt. The retired mark
+closes the race between removal and a debit in flight. A shared
+overflow bucket keeps limiting new clients when memory is full,
+instead of letting them through.
+
+**Consequence:** While the table is full of buckets that owe
+tokens, new clients of a route share one budget. Memory is bounded
+by the number of keys and the number of routes.
