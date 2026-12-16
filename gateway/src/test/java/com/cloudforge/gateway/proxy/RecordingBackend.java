@@ -44,8 +44,13 @@ final class RecordingBackend implements AutoCloseable {
     private final List<Received> received = new CopyOnWriteArrayList<>();
 
     RecordingBackend(Responder responder) throws IOException {
+        this(0, responder);
+    }
 
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    /** Listens on the given port, or on a free one for port 0. */
+    RecordingBackend(int port, Responder responder) throws IOException {
+
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/", exchange -> {
             try (exchange) {
                 Received request = record(exchange);
