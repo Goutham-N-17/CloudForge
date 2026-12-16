@@ -4442,3 +4442,34 @@ route table.
 
 **Consequence:** While the Control Plane cannot be reached, the
 gateway keeps routing to the backends of the last answer.
+
+## ADR-190 - Gateway Round Robin Selection
+
+**Status:** Accepted
+
+**Date:** 2026-12-16
+
+**Context:** A route can have several backends. Concurrent
+requests must share them evenly without choosing a backend
+outside the current route table, also while the table changes.
+
+**Decision:** The load balancer reads the route table once per
+request, keeps only the backends that are eligible, and passes
+them, in table order, to a balancing strategy. A route without
+backends is unknown and answers 404; a route whose backends are
+all ineligible answers 503 NO_HEALTHY_BACKEND. Round robin keeps
+one atomic counter per route. A request takes the next value and
+selects the candidate at that value modulo the number of
+candidates, with a non-negative modulo so that a counter that
+wraps never gives a negative index. Counters of routes that left
+the table are dropped when a newer table is first seen. Until the
+health monitor of D4.06, every backend in the table is eligible.
+
+**Rationale:** One atomic increment per request needs no lock and
+gives every backend of a fixed set the same number of requests,
+also under concurrency. Selecting from one table snapshot never
+mixes two tables.
+
+**Consequence:** When the backends of a route change, the
+rotation continues over the new list from the current counter,
+so fairness holds only over a fixed set of backends.

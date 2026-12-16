@@ -4051,8 +4051,8 @@ D3.12 was merged through pull request #33.
 | D4.00 Baseline inspection and architecture review | Complete |
 | D4.01 Gateway foundation and contracts | Completed |
 | D4.02 Reverse proxy | Completed |
-| D4.03 Backends from the Control Plane | Implemented |
-| D4.04 Round robin | Planned |
+| D4.03 Backends from the Control Plane | Completed |
+| D4.04 Round robin | Implemented |
 | D4.05 Active-backup | Planned |
 | D4.06 Backend health monitoring | Planned |
 | D4.07 Failover and error handling | Planned |
@@ -4307,3 +4307,53 @@ after 50 requests of warmup:
 | Gateway suite, 30 runs on one CPU | 30/30 |
 | Distributed E2E gate, three runs | 3 x 25/25 |
 | Maven clean verify duration | 2 min 48 s |
+
+The listener fix was merged through pull request #37.
+
+## D4.04 - Round Robin
+
+Added backend selection to the gateway. The load balancer reads
+the route table once per request, keeps the eligible backends and
+lets a balancing strategy choose. Round robin keeps one atomic
+counter per route and selects the candidate at the counter modulo
+the number of candidates. A counter that wraps stays inside the
+list, routes that left the table lose their counter, and a route
+whose backends are all ineligible answers 503. Until D4.06 every
+backend in the table is eligible. See ADR-190.
+
+Tolerance agreed before the distribution tests: on a fixed set of
+backends, sequential and concurrent requests are split exactly
+evenly; during membership changes only the absence of index
+errors and of backends outside the table is required. With
+8 threads and 40000 selections over two backends, each received
+exactly 20000.
+
+The packaged gateway was started in Ubuntu WSL in front of two
+nginx containers, with both as backends of one route from a stub
+of the routes API:
+
+| Runtime check | Result |
+|---|---|
+| Executable gateway jar | 2563810 bytes |
+| Answers to 100 sequential requests | 100 x 200 |
+| Requests logged by the first backend | 50 |
+| Requests logged by the second backend | 50 |
+| Requests logged twice | 0 |
+| Order of the backends | Strictly alternating |
+| Keep-alive /gateway/health, 250 requests | p50 0.893 ms, p99 2.519 ms |
+
+| Verification | Result |
+|---|---:|
+| New tests | 13 |
+| Maven clean verify tests | 9783 |
+| Passed during clean verify | 9730 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 284 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5772 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, three runs | 3 x 25/25 |
+| Maven clean verify duration | 3 min 17 s |

@@ -2232,3 +2232,16 @@ The gateway connects to 127.0.0.1:{hostPort} of each backend and
 replaces its routes only with a complete valid answer that is not
 older than the routes in use. A failed poll keeps the routes in
 use.
+
+## D4.04 - Backend Selection
+
+| Situation | Answer |
+|---|---|
+| Route not in the route table | 404 ROUTE_NOT_FOUND |
+| Route with backends, none eligible | 503 NO_HEALTHY_BACKEND |
+| Route with eligible backends | Forwarded to the next backend in round robin |
+
+Backends of a route are taken in the order of the routes API,
+oldest deployment first. Requests of one route rotate over its
+eligible backends; every route has its own rotation. A request
+that fails at its backend is not sent to another backend.
