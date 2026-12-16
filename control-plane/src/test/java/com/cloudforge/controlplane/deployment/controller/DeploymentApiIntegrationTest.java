@@ -1,5 +1,6 @@
 package com.cloudforge.controlplane.deployment.controller;
 
+import com.cloudforge.controlplane.auth.web.GatewayAuthenticationInterceptor;
 import com.cloudforge.controlplane.auth.web.OperatorAuthenticationInterceptor;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -96,6 +97,7 @@ class DeploymentApiIntegrationTest extends DeploymentApiTestSupport {
             throws Exception {
 
         int operatorPaths = 0;
+        int gatewayPaths = 0;
 
         for (Map.Entry<RequestMappingInfo, HandlerMethod> entry
                 : mappings.getHandlerMethods().entrySet()) {
@@ -132,17 +134,34 @@ class DeploymentApiIntegrationTest extends DeploymentApiTestSupport {
                 HandlerExecutionChain chain =
                         mappings.getHandler(request);
 
+                // The gateway token protects the read API of the
+                // gateway and nothing else.
+                Class<?> expected = pattern.startsWith("/api/v1/gateway/")
+                        ? GatewayAuthenticationInterceptor.class
+                        : OperatorAuthenticationInterceptor.class;
+
                 assertThat(chain.getInterceptorList())
                         .as(method + " " + pattern)
-                        .hasAtLeastOneElementOfType(
-                                OperatorAuthenticationInterceptor
-                                        .class
-                        );
-                operatorPaths++;
+                        .hasAtLeastOneElementOfType(expected);
+
+                if (expected == GatewayAuthenticationInterceptor.class) {
+                    assertThat(chain.getInterceptorList())
+                            .as(method + " " + pattern)
+                            .noneMatch(OperatorAuthenticationInterceptor
+                                    .class::isInstance);
+                    gatewayPaths++;
+                } else {
+                    assertThat(chain.getInterceptorList())
+                            .as(method + " " + pattern)
+                            .noneMatch(GatewayAuthenticationInterceptor
+                                    .class::isInstance);
+                    operatorPaths++;
+                }
             }
         }
 
         assertThat(operatorPaths).isEqualTo(4);
+        assertThat(gatewayPaths).isEqualTo(1);
     }
 
     // ========================================================

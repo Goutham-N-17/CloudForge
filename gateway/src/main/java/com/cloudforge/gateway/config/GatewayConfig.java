@@ -23,7 +23,9 @@ public record GatewayConfig(
         Duration upstreamConnectTimeout,
         Duration upstreamRequestTimeout,
         int maxRequestBodyBytes,
-        int maxConcurrentRequests
+        int maxConcurrentRequests,
+        String gatewayToken,
+        Duration routePollInterval
 ) {
 
     public static final String HOST = "CLOUDFORGE_GATEWAY_HOST";
@@ -33,6 +35,8 @@ public record GatewayConfig(
     public static final String REQUEST_TIMEOUT_MS = "CLOUDFORGE_GATEWAY_REQUEST_TIMEOUT_MS";
     public static final String MAX_BODY_BYTES = "CLOUDFORGE_GATEWAY_MAX_BODY_BYTES";
     public static final String MAX_CONCURRENT_REQUESTS = "CLOUDFORGE_GATEWAY_MAX_CONCURRENT_REQUESTS";
+    public static final String GATEWAY_TOKEN = "CLOUDFORGE_GATEWAY_TOKEN";
+    public static final String ROUTE_POLL_MS = "CLOUDFORGE_GATEWAY_ROUTE_POLL_MS";
 
     static final String DEFAULT_HOST = "127.0.0.1";
     static final int DEFAULT_PORT = 8090;
@@ -41,12 +45,16 @@ public record GatewayConfig(
     static final int DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
     static final int DEFAULT_MAX_BODY_BYTES = 1_048_576;
     static final int DEFAULT_MAX_CONCURRENT_REQUESTS = 64;
+    static final int DEFAULT_ROUTE_POLL_MS = 2_000;
 
     static final int MIN_TIMEOUT_MS = 100;
     static final int MAX_CONNECT_TIMEOUT_MS = 60_000;
     static final int MAX_REQUEST_TIMEOUT_MS = 300_000;
     static final int MAX_BODY_LIMIT = 16_777_216;
     static final int MAX_CONCURRENCY_LIMIT = 1_024;
+    static final int MIN_ROUTE_POLL_MS = 200;
+    static final int MAX_ROUTE_POLL_MS = 60_000;
+    static final int MAX_TOKEN_LENGTH = 512;
 
     private static final Pattern IPV4 = Pattern.compile(
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}"
@@ -60,6 +68,8 @@ public record GatewayConfig(
         Objects.requireNonNull(controlPlaneUrl, "Control Plane URL is required");
         Objects.requireNonNull(upstreamConnectTimeout, "Connect timeout is required");
         Objects.requireNonNull(upstreamRequestTimeout, "Request timeout is required");
+        Objects.requireNonNull(gatewayToken, "Gateway token is required, empty when absent");
+        Objects.requireNonNull(routePollInterval, "Route poll interval is required");
 
         if (listenAddress.isUnresolved()
                 || !listenAddress.getAddress().isLoopbackAddress()) {
@@ -74,6 +84,27 @@ public record GatewayConfig(
         requireBetween("Maximum request body", maxRequestBodyBytes, 0, MAX_BODY_LIMIT);
         requireBetween("Maximum concurrent requests",
                 maxConcurrentRequests, 1, MAX_CONCURRENCY_LIMIT);
+        requireBetween("Route poll interval",
+                routePollInterval.toMillis(), MIN_ROUTE_POLL_MS, MAX_ROUTE_POLL_MS);
+        requireToken(gatewayToken);
+    }
+
+    /** Whether a gateway token for the route API is configured. */
+    public boolean hasGatewayToken() {
+        return !gatewayToken.isEmpty();
+    }
+
+    /** Never prints the gateway token. */
+    @Override
+    public String toString() {
+        return "GatewayConfig[listenAddress=" + listenAddress
+                + ", controlPlaneUrl=" + controlPlaneUrl
+                + ", upstreamConnectTimeout=" + upstreamConnectTimeout
+                + ", upstreamRequestTimeout=" + upstreamRequestTimeout
+                + ", maxRequestBodyBytes=" + maxRequestBodyBytes
+                + ", maxConcurrentRequests=" + maxConcurrentRequests
+                + ", gatewayToken=" + (hasGatewayToken() ? "<set>" : "<none>")
+                + ", routePollInterval=" + routePollInterval + "]";
     }
 
     public static GatewayConfig fromEnvironment() {
@@ -100,8 +131,31 @@ public record GatewayConfig(
                 parseInteger(environment, MAX_BODY_BYTES,
                         DEFAULT_MAX_BODY_BYTES, 0, MAX_BODY_LIMIT),
                 parseInteger(environment, MAX_CONCURRENT_REQUESTS,
-                        DEFAULT_MAX_CONCURRENT_REQUESTS, 1, MAX_CONCURRENCY_LIMIT)
+                        DEFAULT_MAX_CONCURRENT_REQUESTS, 1, MAX_CONCURRENCY_LIMIT),
+                environment.getOrDefault(GATEWAY_TOKEN, ""),
+                Duration.ofMillis(parseInteger(environment, ROUTE_POLL_MS,
+                        DEFAULT_ROUTE_POLL_MS, MIN_ROUTE_POLL_MS, MAX_ROUTE_POLL_MS))
         );
+    }
+
+    // ========================================================
+    // Gateway token
+    // ========================================================
+
+    private static void requireToken(String token) {
+
+        if (token.length() > MAX_TOKEN_LENGTH) {
+            throw new IllegalArgumentException(
+                    GATEWAY_TOKEN + " must have at most " + MAX_TOKEN_LENGTH + " characters");
+        }
+
+        for (int index = 0; index < token.length(); index++) {
+            char character = token.charAt(index);
+            if (character < 0x21 || character > 0x7e) {
+                throw new IllegalArgumentException(
+                        GATEWAY_TOKEN + " must contain visible ASCII characters only");
+            }
+        }
     }
 
     // ========================================================

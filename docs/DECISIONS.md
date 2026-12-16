@@ -4399,3 +4399,36 @@ answers available while every permit is in use.
 **Consequence:** With the default limit the gateway uses at most
 80 request threads. Every gateway test also runs on one
 processor before a push.
+
+## ADR-189 - Gateway Route Updates
+
+**Status:** Accepted
+
+**Date:** 2026-12-16
+
+**Context:** ADR-183 gives the gateway its backends from GET
+/api/v1/gateway/routes. An answer can be damaged, delayed or
+missing, and the gateway token must not leak to another host.
+
+**Decision:** The gateway token is a separate secret. The
+Control Plane stores only its SHA-256 hash in
+CLOUDFORGE_GATEWAY_TOKEN_HASH and refuses every request without
+it; the operator token and node credentials are refused on this
+path, and the gateway token is refused on every other path. The
+gateway reads the raw token from CLOUDFORGE_GATEWAY_TOKEN; without
+it, the gateway starts without routes.
+
+The gateway polls every two seconds by default, one poll at a
+time, without following redirects, and refuses answers above
+4 MiB. It replaces its routes only with a complete valid answer.
+An answer with any invalid part is refused as a whole, and an
+answer older than the routes in use is ignored, so a removed
+backend cannot return. A failed poll keeps the routes in use.
+The first failure of a series and the recovery are logged.
+
+**Rationale:** A separate token limits the gateway to reading
+routes. Refusing a whole answer never leaves a partly updated
+route table.
+
+**Consequence:** While the Control Plane cannot be reached, the
+gateway keeps routing to the backends of the last answer.

@@ -101,6 +101,9 @@ cloudforge:
     operator:
       token-hash: ${CLOUDFORGE_OPERATOR_TOKEN_HASH:}
 
+    gateway:
+      token-hash: ${CLOUDFORGE_GATEWAY_TOKEN_HASH:}
+
   command:
     recovery:
       enabled: true

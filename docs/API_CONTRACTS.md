@@ -42,9 +42,10 @@ for public production exposure.
 | GET | /api/v1/deployments/{deploymentId} | Read a deployment |
 | POST | /api/v1/deployments/{deploymentId}/stop | Stop a deployment |
 | POST | /api/v1/deployments/{deploymentId}/restart | Restart a deployment |
+| GET | /api/v1/gateway/routes | Routes and backends for the gateway |
 
-The eleven application-defined endpoints are implemented
-across six production REST controllers.
+The twelve application-defined endpoints are implemented
+across seven production REST controllers.
 
 Spring Boot Actuator provides its health endpoint
 separately from these application controllers.
@@ -59,6 +60,7 @@ separately from these application controllers.
 | CommandResultController | Execution result reporting |
 | DeploymentController | Deployment requests of operators |
 | WorkloadStatusController | Workload status reports and inventories of Agents |
+| GatewayRouteController | Read API of the gateway |
 
 ### GET /api/v1/health
 
@@ -2171,3 +2173,62 @@ gateway writes Date and the length or chunked encoding itself.
 The request timeout, CLOUDFORGE_GATEWAY_REQUEST_TIMEOUT_MS,
 covers the whole exchange with the backend. A failed request is
 not retried.
+
+## D4.03 - Gateway Routes API
+
+### GET /api/v1/gateway/routes
+
+Authenticated with the gateway token:
+
+    Authorization: Bearer <gateway token>
+
+The Control Plane stores only the SHA-256 hash of the token in
+CLOUDFORGE_GATEWAY_TOKEN_HASH. Without a configured hash every
+request is refused. The operator token and node credentials are
+refused here, and the gateway token is refused on every other
+path.
+
+Response 200, with Cache-Control: no-store:
+
+```json
+{
+  "generatedAt": "2026-12-16T10:00:05Z",
+  "routes": [
+    {
+      "project": "demo",
+      "application": "web",
+      "backends": [
+        {
+          "deploymentId": "6f0c2a54-8d1e-4c8a-9a51-3f4b2d7e9c10",
+          "hostPort": 18081,
+          "createdAt": "2026-12-16T09:58:12Z"
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Rule | Value |
+|---|---|
+| Listed workload | Desired RUNNING, last observed RUNNING, on a READY node, with a host port |
+| Route order | Project, then application |
+| Backend order | Oldest deployment first, ties broken by deployment identifier |
+| Node data | None: no node identifier, hostname or address |
+
+Response 401 AUTHENTICATION_FAILED with WWW-Authenticate: Bearer
+and the message "Gateway authentication failed" for a missing,
+wrong or other token. The endpoint reads without locks and
+changes nothing.
+
+### Gateway configuration
+
+| Variable | Default | Allowed values |
+|---|---|---|
+| CLOUDFORGE_GATEWAY_TOKEN | Empty: no routes | Visible ASCII characters, at most 512 |
+| CLOUDFORGE_GATEWAY_ROUTE_POLL_MS | 2000 | 200 to 60000 |
+
+The gateway connects to 127.0.0.1:{hostPort} of each backend and
+replaces its routes only with a complete valid answer that is not
+older than the routes in use. A failed poll keeps the routes in
+use.

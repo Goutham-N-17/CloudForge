@@ -4,6 +4,7 @@ package com.cloudforge.controlplane.exception;
 import com.cloudforge.controlplane.auth.exception.AuthenticationException;
 import com.cloudforge.controlplane.auth.exception.CredentialConflictException;
 import com.cloudforge.controlplane.auth.exception.EnrollmentTokenException;
+import com.cloudforge.controlplane.auth.exception.GatewayAuthenticationException;
 import com.cloudforge.controlplane.auth.exception.NodeAccessDeniedException;
 import com.cloudforge.controlplane.auth.exception.OperatorAuthenticationException;
 import com.cloudforge.controlplane.deployment.exception.DeploymentOperationException;
@@ -112,6 +113,33 @@ public class GlobalExceptionHandler {
                                 HttpStatus.UNAUTHORIZED,
                                 "AUTHENTICATION_FAILED",
                                 "Operator authentication failed",
+                                request,
+                                headers);
+        }
+
+        // ==========================================
+        // Gateway authentication
+        // ==========================================
+
+        @ExceptionHandler(GatewayAuthenticationException.class)
+        public ResponseEntity<ApiErrorResponse> handleGatewayAuthentication(
+
+                        GatewayAuthenticationException exception,
+
+                        HttpServletRequest request
+
+        ) {
+
+                HttpHeaders headers = new HttpHeaders();
+
+                headers.set(
+                                HttpHeaders.WWW_AUTHENTICATE,
+                                "Bearer");
+
+                return buildResponse(
+                                HttpStatus.UNAUTHORIZED,
+                                "AUTHENTICATION_FAILED",
+                                "Gateway authentication failed",
                                 request,
                                 headers);
         }

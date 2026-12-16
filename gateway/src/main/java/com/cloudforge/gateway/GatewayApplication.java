@@ -1,5 +1,9 @@
 package com.cloudforge.gateway;
 
+import com.cloudforge.gateway.backend.BackendRegistry;
+import com.cloudforge.gateway.backend.ControlPlaneRouteSource;
+import com.cloudforge.gateway.backend.RoutePoller;
+import com.cloudforge.gateway.balance.LoadBalancer;
 import com.cloudforge.gateway.config.GatewayConfig;
 import com.cloudforge.gateway.http.ErrorResponses;
 import com.cloudforge.gateway.http.GatewayServer;
@@ -43,12 +47,15 @@ public final class GatewayApplication {
             return;
         }
 
+        BackendRegistry registry = new BackendRegistry();
         ReverseProxy proxy = proxy(config.get(), log);
+        Optional<RoutePoller> routes = routes(config.get(), registry, log);
         GatewayServer server;
 
         try {
-            server = start(config.get(), dispatcher(BackendSelector.NONE, proxy), log);
+            server = start(config.get(), dispatcher(new LoadBalancer(registry), proxy), log);
         } catch (IOException exception) {
+            routes.ifPresent(RoutePoller::close);
             proxy.close();
             System.err.println("Gateway could not listen on "
                     + config.get().listenAddress() + ": " + exception.getClass().getSimpleName());
@@ -56,10 +63,13 @@ public final class GatewayApplication {
             return;
         }
 
+        routes.ifPresent(poller -> poller.start(config.get().routePollInterval()));
+
         CountDownLatch stopped = new CountDownLatch(1);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             log.accept("Gateway stopping");
+            routes.ifPresent(RoutePoller::close);
             server.close();
             proxy.close();
             log.accept("Gateway stopped");
@@ -91,6 +101,30 @@ public final class GatewayApplication {
                 new ErrorResponses(Clock.systemUTC()),
                 log
         );
+    }
+
+    /**
+     * The poller of the routes, or none without a gateway token. A
+     * gateway without a token has no routes.
+     */
+    static Optional<RoutePoller> routes(
+            GatewayConfig config,
+            BackendRegistry registry,
+            Consumer<String> log
+    ) {
+        if (!config.hasGatewayToken()) {
+            log.accept("No gateway token is configured; the gateway has no routes");
+            return Optional.empty();
+        }
+
+        return Optional.of(new RoutePoller(
+                new ControlPlaneRouteSource(
+                        config.controlPlaneUrl(),
+                        config.gatewayToken(),
+                        config.upstreamConnectTimeout(),
+                        config.upstreamRequestTimeout()),
+                registry,
+                log));
     }
 
     static RouteDispatcher dispatcher(BackendSelector selector, ReverseProxy proxy) {

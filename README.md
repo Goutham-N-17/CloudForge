@@ -19,7 +19,7 @@ platform services.
 | Day 03 - Container and Workload Orchestration | Completed and delivered |
 | Day 04 - Load Balancer and Rate Limiter | In progress |
 
-Current milestone: D4.02 - Reverse Proxy.
+Current milestone: D4.03 - Backends from the Control Plane.
 
 ### Latest Verification Baseline
 
@@ -577,17 +577,32 @@ Use Ctrl+C to initiate graceful application shutdown.
 ## Start the Gateway
 
 The gateway is a separate process that listens on
-127.0.0.1:8090 by default:
+127.0.0.1:8090 by default.
+
+The gateway reads its routes from the Control Plane with a
+gateway token. Create the token like the operator token, start
+the Control Plane with its hash and the gateway with the token:
 
 ```bash
-java -jar gateway/target/gateway-0.1.0-SNAPSHOT.jar
-curl -s http://127.0.0.1:8090/gateway/health
+read -r CLOUDFORGE_GATEWAY_TOKEN < <(
+    openssl rand 32 | basenc --base64url | tr -d '='
+)
+export CLOUDFORGE_GATEWAY_TOKEN_HASH=$(
+    printf '%s' "$CLOUDFORGE_GATEWAY_TOKEN" | sha256sum | cut -d' ' -f1
+)
 ```
 
-Application requests use /apps/{project}/{application}/...
-See [API Contracts](docs/API_CONTRACTS.md) for the routing rules,
-error codes and CLOUDFORGE_GATEWAY_* variables. Forwarding to
-workloads is added during Day 04.
+```bash
+export CLOUDFORGE_GATEWAY_TOKEN
+java -jar gateway/target/gateway-0.1.0-SNAPSHOT.jar
+curl -s http://127.0.0.1:8090/gateway/health
+curl -s http://127.0.0.1:8090/apps/demo/web/
+```
+
+A running deployment of the application web in the project demo
+answers through /apps/demo/web/. See
+[API Contracts](docs/API_CONTRACTS.md) for the routing rules,
+error codes and CLOUDFORGE_GATEWAY_* variables.
 
 ## Health Endpoints
 
@@ -809,6 +824,7 @@ for detailed verification and delivery history.
 | Container and workload orchestration | Completed |
 | Gateway foundation and contracts | Completed |
 | Gateway reverse proxy | Completed |
+| Gateway backends from the Control Plane | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -824,7 +840,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 188 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions and the Day 04 gateway decisions.
+The project documents 189 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions and the Day 04 gateway decisions.
 
 ## Security and Development Notes
 

@@ -139,7 +139,7 @@ module. It uses the HTTP server and client of the JDK and runs
 each request on a thread of a bounded pool of platform threads.
 See ADR-181 to ADR-188.
 
-Its responsibilities after D4.02:
+Its responsibilities after D4.03:
 
 - Validated configuration from CLOUDFORGE_GATEWAY_* variables.
 - A loopback listener, 127.0.0.1:8090 by default.
@@ -154,10 +154,13 @@ Its responsibilities after D4.02:
   the response body streamed.
 - A request body limit and one timeout for the whole exchange
   with the backend.
+- Routes from GET /api/v1/gateway/routes of the Control Plane,
+  polled with the gateway token and replaced only by a complete,
+  newer answer.
 
-Backends from the Control Plane, health checks, round robin,
-active-backup and rate limits are added by the later Day 04
-tasks. The gateway does not access PostgreSQL.
+Health checks, round robin, active-backup and rate limits are
+added by the later Day 04 tasks. Until then a route uses its
+oldest backend. The gateway does not access PostgreSQL.
 
 ### Durable Persistence
 

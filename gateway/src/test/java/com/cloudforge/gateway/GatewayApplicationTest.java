@@ -1,5 +1,7 @@
 package com.cloudforge.gateway;
 
+import com.cloudforge.gateway.backend.BackendRegistry;
+import com.cloudforge.gateway.backend.RoutePoller;
 import com.cloudforge.gateway.config.GatewayConfig;
 import com.cloudforge.gateway.http.GatewayServer;
 import com.cloudforge.gateway.http.RouteDispatcher;
@@ -58,7 +60,9 @@ class GatewayApplicationTest {
                 Duration.ofSeconds(1),
                 Duration.ofSeconds(10),
                 1024,
-                4);
+                4,
+                "",
+                Duration.ofSeconds(2));
 
         try (GatewayServer server = GatewayApplication.start(config, RouteDispatcher.NONE, logs::add)) {
 
@@ -85,7 +89,9 @@ class GatewayApplicationTest {
                 Duration.ofSeconds(1),
                 Duration.ofSeconds(10),
                 1024,
-                4);
+                4,
+                "",
+                Duration.ofSeconds(2));
 
         try (ReverseProxy proxy = GatewayApplication.proxy(config, logs::add);
              GatewayServer server = GatewayApplication.start(
@@ -99,6 +105,30 @@ class GatewayApplicationTest {
             assertEquals(404, response.statusCode());
             assertTrue(response.body().contains("\"ROUTE_NOT_FOUND\""), response.body());
         }
+    }
+
+    @Test
+    void shouldStartWithoutRoutesWhenNoGatewayTokenIsConfigured() {
+
+        List<String> logs = new CopyOnWriteArrayList<>();
+        GatewayConfig config = GatewayConfig.fromEnvironment(Map.of());
+
+        assertTrue(GatewayApplication.routes(config, new BackendRegistry(), logs::add).isEmpty());
+        assertEquals(List.of("No gateway token is configured; the gateway has no routes"), logs);
+    }
+
+    @Test
+    void shouldPollRoutesWhenAGatewayTokenIsConfigured() {
+
+        List<String> logs = new CopyOnWriteArrayList<>();
+        GatewayConfig config = GatewayConfig.fromEnvironment(
+                Map.of(GatewayConfig.GATEWAY_TOKEN, "configured-gateway-token"));
+
+        Optional<RoutePoller> poller = GatewayApplication.routes(config, new BackendRegistry(), logs::add);
+
+        assertTrue(poller.isPresent());
+        poller.get().close();
+        assertTrue(logs.isEmpty(), logs.toString());
     }
 
     @Test
