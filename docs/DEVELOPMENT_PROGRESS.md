@@ -4264,3 +4264,46 @@ on the test database, each with a random gateway token:
 | Gateway suite, 30 runs on one CPU | 30/30 |
 | Distributed E2E gate, three runs | 3 x 25/25 |
 | Maven clean verify duration | 3 min 40 s |
+
+## Gateway listener without Nagle delay
+
+D4.03 was merged through pull request #36.
+
+A trial of the gateway benchmark planned for D4.11 found that a
+request through the gateway took about 47 ms at the median, also
+for /gateway/health. The HTTP server of the JDK writes the headers
+and the body of an answer separately and leaves Nagle's algorithm
+on unless sun.net.httpserver.nodelay is set, so on a keep-alive
+connection the last part of each answer waited for the delayed
+acknowledgement of the client. The gateway now sets this property
+before it creates its listener, unless it was set explicitly. See
+the amendment of ADR-188.
+
+The packaged gateway was started in Ubuntu WSL in front of an
+nginx container, with routes from a stub of the routes API. Each
+row measures 250 sequential requests on one keep-alive connection,
+after 50 requests of warmup:
+
+| Target | p50 | p99 |
+|---|---:|---:|
+| nginx directly | 0.226 ms | 0.358 ms |
+| Through the gateway | 1.839 ms | 3.128 ms |
+| /gateway/health | 0.364 ms | 1.177 ms |
+| Through the gateway, nodelay explicitly false | 48.308 ms | 56.029 ms |
+| /gateway/health, nodelay explicitly false | 43.990 ms | 44.640 ms |
+
+| Verification | Result |
+|---|---:|
+| New tests | 2 |
+| Maven clean verify tests | 9770 |
+| Passed during clean verify | 9717 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 283 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5759 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, three runs | 3 x 25/25 |
+| Maven clean verify duration | 2 min 48 s |

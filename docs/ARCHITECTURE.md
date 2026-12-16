@@ -137,6 +137,8 @@ The Node Agent does not directly access PostgreSQL.
 The gateway is a separate plain Java process in the gateway
 module. It uses the HTTP server and client of the JDK and runs
 each request on a thread of a bounded pool of platform threads.
+Its connections use TCP_NODELAY, so an answer on a keep-alive
+connection is not delayed by Nagle's algorithm.
 See ADR-181 to ADR-188.
 
 Its responsibilities after D4.03:
