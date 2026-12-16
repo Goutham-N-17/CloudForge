@@ -4057,8 +4057,8 @@ D3.12 was merged through pull request #33.
 | D4.06 Backend health monitoring | Completed |
 | D4.07 Failover and error handling | Completed |
 | D4.08 Token bucket | Completed |
-| D4.09 Bounded client limiter | Implemented |
-| D4.10 Rate limit policies | Planned |
+| D4.09 Bounded client limiter | Completed |
+| D4.10 Rate limit policies | Implemented |
 | D4.11 Real workload gateway E2E and benchmarks | Planned |
 | D4.12 Final acceptance, packaging and handoff | Planned |
 
@@ -4585,3 +4585,58 @@ explicitly which workloads the routes exclude.
 
 The engine inside the Docker 29.4.1 container did not start on
 the first attempt; the second attempt started it and passed.
+
+D4.09 was merged through pull request #43.
+
+## D4.10 - Rate Limit Policies
+
+Applied the rate limiter to requests. Every known route has a
+default budget of 100 requests and 50 a second per client address,
+with overrides and exemptions per route. The limit runs after the
+route lookup and before the health check and forwarding; a request
+over its budget receives 429 RATE_LIMITED with Retry-After and
+never reaches a backend. X-Forwarded-For counts only from
+configured trusted proxies. See ADR-195.
+
+| Pipeline test | Result |
+|---|---|
+| Third request with a budget of 2 | 429, Retry-After: 1, fixed body, backend not called |
+| Two routes | Separate budgets |
+| Route with the limit off | 10 of 10 passed |
+| Five requests to an unknown route | 404, no token taken |
+| Spoofed X-Forwarded-For from an untrusted client | Ignored, the peer is charged |
+| X-Forwarded-For from a trusted proxy | The forwarded client is charged |
+| Half a second later with 2 tokens a second | One more request passes |
+| 40 concurrent requests with a budget of 2 | 2 passed, 38 refused, 2 reached the next step |
+| /gateway/health while limited | 200 |
+
+The packaged gateway was started in Ubuntu WSL in front of one
+nginx container, with routes from a stub of the routes API:
+
+| Runtime check | Result |
+|---|---|
+| Executable gateway jar | 2599717 bytes |
+| Capacity 5, 1 a second: 10 requests, each with a different spoofed X-Forwarded-For | 5 x 200, 5 x 429 |
+| Refused answer | 429, Retry-After: 1, Cache-Control: no-store, RATE_LIMITED body |
+| Requests logged by the container | 5 |
+| /gateway/health while limited | 200 |
+| CLOUDFORGE_GATEWAY_RATE_ROUTES=demo/web=off, 20 requests | 20 x 200 |
+| Malformed CLOUDFORGE_GATEWAY_RATE_ROUTES | Exit code 2, value not printed |
+| Host name in CLOUDFORGE_GATEWAY_TRUSTED_PROXIES | Exit code 2, value not printed |
+| Default limit, two nginx backends, 100 sequential requests | 100 x 200, 50/50 round robin |
+
+| Verification | Result |
+|---|---:|
+| New tests | 26 |
+| Maven clean verify tests | 9875 |
+| Passed during clean verify | 9822 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 294 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5864 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, three runs | 3 x 25/25 |
+| Maven clean verify duration | 2 min 57 s |

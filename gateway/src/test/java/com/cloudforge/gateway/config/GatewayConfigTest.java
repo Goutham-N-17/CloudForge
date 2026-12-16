@@ -2,6 +2,9 @@ package com.cloudforge.gateway.config;
 
 import com.cloudforge.gateway.balance.BalancingMode;
 import com.cloudforge.gateway.health.HealthPolicy;
+import com.cloudforge.gateway.limit.RateLimitPolicy;
+import com.cloudforge.gateway.limit.RateLimitSettings;
+import com.cloudforge.gateway.route.RouteKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -12,6 +15,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -222,6 +226,65 @@ class GatewayConfigTest {
     }
 
     @Test
+    void shouldLimitEveryRouteByDefault() {
+
+        RateLimitSettings settings = GatewayConfig.fromEnvironment(Map.of()).rateLimit();
+
+        assertEquals(GatewayConfig.DEFAULT_RATE_LIMIT, settings);
+        assertEquals(Optional.of(RateLimitPolicy.perSecond(100, 50)),
+                settings.policies().forRoute(new RouteKey("demo", "web")));
+        assertEquals(10_000, settings.maxKeys());
+        assertTrue(settings.trustedProxies().isEmpty());
+    }
+
+    @Test
+    void shouldReadRateLimitSettings() {
+
+        RateLimitSettings settings = GatewayConfig.fromEnvironment(Map.of(
+                GatewayConfig.RATE_CAPACITY, "5",
+                GatewayConfig.RATE_PER_SECOND, "2",
+                GatewayConfig.RATE_ROUTES, "demo/api=50:25,demo/open=off",
+                GatewayConfig.RATE_MAX_KEYS, "100",
+                GatewayConfig.TRUSTED_PROXIES, "10.0.0.2, ::1")).rateLimit();
+
+        assertEquals(Optional.of(RateLimitPolicy.perSecond(5, 2)),
+                settings.policies().forRoute(new RouteKey("demo", "web")));
+        assertEquals(Optional.of(RateLimitPolicy.perSecond(50, 25)),
+                settings.policies().forRoute(new RouteKey("demo", "api")));
+        assertEquals(Optional.empty(), settings.policies().forRoute(new RouteKey("demo", "open")));
+        assertEquals(100, settings.maxKeys());
+        assertEquals(2, settings.trustedProxies().size());
+    }
+
+    @Test
+    void shouldDisableTheDefaultLimitWithCapacityZero() {
+
+        RateLimitSettings settings = GatewayConfig.fromEnvironment(Map.of(
+                GatewayConfig.RATE_CAPACITY, "0",
+                GatewayConfig.RATE_ROUTES, "demo/api=5:1")).rateLimit();
+
+        assertEquals(Optional.empty(), settings.policies().forRoute(new RouteKey("demo", "web")));
+        assertTrue(settings.policies().forRoute(new RouteKey("demo", "api")).isPresent());
+    }
+
+    @Test
+    void shouldRefuseInvalidRateLimitSettingsWithoutEchoingThem() {
+
+        for (Map<String, String> environment : List.of(
+                Map.of(GatewayConfig.RATE_CAPACITY, "1000001"),
+                Map.of(GatewayConfig.RATE_PER_SECOND, "0"),
+                Map.of(GatewayConfig.RATE_MAX_KEYS, "99"),
+                Map.of(GatewayConfig.RATE_ROUTES, "demo/web=secret"),
+                Map.of(GatewayConfig.TRUSTED_PROXIES, "proxy.secret.example"),
+                Map.of(GatewayConfig.TRUSTED_PROXIES, "10.0.0.1,"))) {
+
+            IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                    () -> GatewayConfig.fromEnvironment(environment), environment.toString());
+            assertFalse(error.getMessage().contains("secret"), error.getMessage());
+        }
+    }
+
+    @Test
     void shouldRefuseAnUnknownBalancingModeWithoutEchoingIt() {
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
@@ -238,15 +301,19 @@ class GatewayConfigTest {
 
         assertThrows(IllegalArgumentException.class, () -> new GatewayConfig(
                 new InetSocketAddress("0.0.0.0", 8090), url,
-                Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH));
+                Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH,
+                GatewayConfig.DEFAULT_RATE_LIMIT));
 
         assertThrows(IllegalArgumentException.class, () -> new GatewayConfig(
-                loopback, url, Duration.ofMillis(50), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH));
+                loopback, url, Duration.ofMillis(50), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH,
+                GatewayConfig.DEFAULT_RATE_LIMIT));
 
         assertThrows(NullPointerException.class, () -> new GatewayConfig(
-                loopback, null, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH));
+                loopback, null, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH,
+                GatewayConfig.DEFAULT_RATE_LIMIT));
 
         assertThrows(NullPointerException.class, () -> new GatewayConfig(
-                loopback, url, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, null, Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH));
+                loopback, url, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, null, Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN, GatewayConfig.DEFAULT_HEALTH,
+                GatewayConfig.DEFAULT_RATE_LIMIT));
     }
 }

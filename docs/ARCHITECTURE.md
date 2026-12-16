@@ -141,7 +141,7 @@ Its connections use TCP_NODELAY, so an answer on a keep-alive
 connection is not delayed by Nagle's algorithm.
 See ADR-181 to ADR-188.
 
-Its responsibilities after D4.06:
+Its responsibilities after D4.10:
 
 - Validated configuration from CLOUDFORGE_GATEWAY_* variables.
 - A loopback listener, 127.0.0.1:8090 by default.
@@ -166,8 +166,9 @@ Its responsibilities after D4.06:
 - Health probes of every backend on separate probe threads, with
   failure and recovery thresholds; only healthy backends are
   eligible.
-
-Rate limits are added by the later Day 04 tasks. The gateway does not access PostgreSQL.
+- Rate limits per route and client address with token buckets,
+  a bounded number of keys and 429 with Retry-After before a
+  request is forwarded. The gateway does not access PostgreSQL.
 
 ### Durable Persistence
 
