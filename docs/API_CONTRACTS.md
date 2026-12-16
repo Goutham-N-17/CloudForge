@@ -2305,3 +2305,41 @@ backend already acted on it. A failed request does not change the
 health of its backend; only probes do. Requests that reach a
 backend between its failure and the probe that confirms it can
 fail, so exactly-once execution is not promised.
+
+## D4.10 - Rate Limits
+
+| Variable | Default | Allowed values |
+|---|---|---|
+| CLOUDFORGE_GATEWAY_RATE_CAPACITY | 100 | 0 to 1000000; 0 means no default limit |
+| CLOUDFORGE_GATEWAY_RATE_PER_SECOND | 50 | 1 to 1000000 |
+| CLOUDFORGE_GATEWAY_RATE_ROUTES | Empty | project/application=capacity:perSecond or project/application=off, separated by commas |
+| CLOUDFORGE_GATEWAY_RATE_MAX_KEYS | 10000 | 100 to 1000000 |
+| CLOUDFORGE_GATEWAY_TRUSTED_PROXIES | Empty | Up to 64 IP addresses separated by commas |
+
+Each route has one budget per client address. The client address
+is the TCP peer, or, for a trusted proxy, the rightmost address of
+X-Forwarded-For that is not a trusted proxy.
+
+Response 429 when the budget of the client is used up:
+
+    Retry-After: 1
+    Cache-Control: no-store
+
+```json
+{
+  "timestamp": "2026-12-16T10:15:30Z",
+  "status": 429,
+  "code": "RATE_LIMITED",
+  "message": "The request rate limit was exceeded"
+}
+```
+
+Retry-After is the time until the next token, in whole seconds,
+rounded up. The body names neither the client nor the backend.
+
+| Request | Takes a token |
+|---|---|
+| /gateway/health | No |
+| Invalid target or unknown route | No |
+| Known route, limit on | Yes, also when the backend then fails |
+| Known route, limit off | No |

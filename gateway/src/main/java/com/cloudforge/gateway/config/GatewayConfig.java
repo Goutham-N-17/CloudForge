@@ -2,15 +2,22 @@ package com.cloudforge.gateway.config;
 
 import com.cloudforge.gateway.balance.BalancingMode;
 import com.cloudforge.gateway.health.HealthPolicy;
+import com.cloudforge.gateway.limit.ClientIdentity;
+import com.cloudforge.gateway.limit.RateLimitPolicies;
+import com.cloudforge.gateway.limit.RateLimitPolicy;
+import com.cloudforge.gateway.limit.RateLimitSettings;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.time.Duration;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -30,7 +37,8 @@ public record GatewayConfig(
         String gatewayToken,
         Duration routePollInterval,
         BalancingMode balancing,
-        HealthPolicy health
+        HealthPolicy health,
+        RateLimitSettings rateLimit
 ) {
 
     public static final String HOST = "CLOUDFORGE_GATEWAY_HOST";
@@ -47,6 +55,15 @@ public record GatewayConfig(
     public static final String HEALTH_TIMEOUT_MS = "CLOUDFORGE_GATEWAY_HEALTH_TIMEOUT_MS";
     public static final String HEALTH_FAILURES = "CLOUDFORGE_GATEWAY_HEALTH_FAILURES";
     public static final String HEALTH_SUCCESSES = "CLOUDFORGE_GATEWAY_HEALTH_SUCCESSES";
+    public static final String RATE_CAPACITY = "CLOUDFORGE_GATEWAY_RATE_CAPACITY";
+    public static final String RATE_PER_SECOND = "CLOUDFORGE_GATEWAY_RATE_PER_SECOND";
+    public static final String RATE_ROUTES = "CLOUDFORGE_GATEWAY_RATE_ROUTES";
+    public static final String RATE_MAX_KEYS = "CLOUDFORGE_GATEWAY_RATE_MAX_KEYS";
+    public static final String TRUSTED_PROXIES = "CLOUDFORGE_GATEWAY_TRUSTED_PROXIES";
+
+    /** 100 requests at once and 50 a second per route and client, 10,000 keys, no trusted proxy. */
+    public static final RateLimitSettings DEFAULT_RATE_LIMIT = new RateLimitSettings(
+            new RateLimitPolicies(Optional.of(RateLimitPolicy.perSecond(100, 50)), Map.of()), 10_000, Set.of());
 
     /** One probe a second, 500 ms to answer, down after 3 failures, up after 2 successes. */
     public static final HealthPolicy DEFAULT_HEALTH =
@@ -89,6 +106,7 @@ public record GatewayConfig(
         Objects.requireNonNull(routePollInterval, "Route poll interval is required");
         Objects.requireNonNull(balancing, "Balancing mode is required");
         Objects.requireNonNull(health, "Health policy is required");
+        Objects.requireNonNull(rateLimit, "Rate limit settings are required");
 
         if (listenAddress.isUnresolved()
                 || !listenAddress.getAddress().isLoopbackAddress()) {
@@ -125,7 +143,8 @@ public record GatewayConfig(
                 + ", gatewayToken=" + (hasGatewayToken() ? "<set>" : "<none>")
                 + ", routePollInterval=" + routePollInterval
                 + ", balancing=" + balancing.configName()
-                + ", health=" + health + "]";
+                + ", health=" + health
+                + ", rateLimit=" + rateLimit + "]";
     }
 
     public static GatewayConfig fromEnvironment() {
@@ -157,8 +176,62 @@ public record GatewayConfig(
                 Duration.ofMillis(parseInteger(environment, ROUTE_POLL_MS,
                         DEFAULT_ROUTE_POLL_MS, MIN_ROUTE_POLL_MS, MAX_ROUTE_POLL_MS)),
                 parseBalancing(environment.get(BALANCING)),
-                parseHealth(environment)
+                parseHealth(environment),
+                parseRateLimit(environment)
         );
+    }
+
+    // ========================================================
+    // Rate limits
+    // ========================================================
+
+    static RateLimitSettings parseRateLimit(Map<String, String> environment) {
+
+        RateLimitPolicy defaults = DEFAULT_RATE_LIMIT.policies().defaultPolicy().orElseThrow();
+
+        int capacity = parseInteger(environment, RATE_CAPACITY,
+                defaults.capacity(), 0, RateLimitPolicy.MAX_TOKENS);
+        int perSecond = parseInteger(environment, RATE_PER_SECOND,
+                defaults.refillTokens(), 1, RateLimitPolicy.MAX_TOKENS);
+        int maxKeys = parseInteger(environment, RATE_MAX_KEYS,
+                DEFAULT_RATE_LIMIT.maxKeys(), RateLimitSettings.MIN_KEYS, RateLimitSettings.MAX_KEYS);
+
+        Optional<RateLimitPolicy> defaultPolicy = capacity == 0
+                ? Optional.empty()
+                : Optional.of(RateLimitPolicy.perSecond(capacity, perSecond));
+
+        RateLimitPolicies policies;
+
+        try {
+            policies = new RateLimitPolicies(defaultPolicy,
+                    RateLimitPolicies.parseOverrides(environment.get(RATE_ROUTES)));
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException(RATE_ROUTES
+                    + " must list project/application=capacity:perSecond or project/application=off");
+        }
+
+        return new RateLimitSettings(policies, maxKeys, parseTrustedProxies(environment.get(TRUSTED_PROXIES)));
+    }
+
+    static Set<InetAddress> parseTrustedProxies(String value) {
+
+        Set<InetAddress> proxies = new LinkedHashSet<>();
+
+        if (value == null || value.isBlank()) {
+            return proxies;
+        }
+
+        for (String part : value.split(",", -1)) {
+            proxies.add(ClientIdentity.parseLiteral(part).orElseThrow(() -> new IllegalArgumentException(
+                    TRUSTED_PROXIES + " must list IP addresses separated by commas")));
+        }
+
+        if (proxies.size() > RateLimitSettings.MAX_TRUSTED_PROXIES) {
+            throw new IllegalArgumentException(TRUSTED_PROXIES + " must list at most "
+                    + RateLimitSettings.MAX_TRUSTED_PROXIES + " addresses");
+        }
+
+        return proxies;
     }
 
     // ========================================================

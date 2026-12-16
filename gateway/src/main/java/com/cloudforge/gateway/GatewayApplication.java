@@ -10,6 +10,10 @@ import com.cloudforge.gateway.health.HttpHealthProbe;
 import com.cloudforge.gateway.http.ErrorResponses;
 import com.cloudforge.gateway.http.GatewayServer;
 import com.cloudforge.gateway.http.RouteDispatcher;
+import com.cloudforge.gateway.limit.ClientIdentity;
+import com.cloudforge.gateway.limit.MonotonicClock;
+import com.cloudforge.gateway.limit.RateLimiter;
+import com.cloudforge.gateway.limit.RateLimitingDispatcher;
 import com.cloudforge.gateway.proxy.BackendSelector;
 import com.cloudforge.gateway.proxy.ProxyDispatcher;
 import com.cloudforge.gateway.proxy.ReverseProxy;
@@ -56,7 +60,8 @@ public final class GatewayApplication {
         GatewayServer server;
 
         try {
-            server = start(config.get(), dispatcher(new LoadBalancer(registry, health, config.get().balancing().newStrategy()), proxy), log);
+            server = start(config.get(), rateLimited(config.get(), registry,
+                    dispatcher(new LoadBalancer(registry, health, config.get().balancing().newStrategy()), proxy)), log);
         } catch (IOException exception) {
             routes.ifPresent(RoutePoller::close);
             health.close();
@@ -136,6 +141,20 @@ public final class GatewayApplication {
     /** The monitor that decides which backends may receive requests. */
     static HealthMonitor health(GatewayConfig config, BackendRegistry registry, Consumer<String> log) {
         return new HealthMonitor(registry, new HttpHealthProbe(config.health().timeout()), config.health(), log);
+    }
+
+    /**
+     * Charges every request of a known route to its client before the
+     * next dispatcher, as the rate limit settings say.
+     */
+    static RouteDispatcher rateLimited(GatewayConfig config, BackendRegistry registry, RouteDispatcher next) {
+        return new RateLimitingDispatcher(
+                route -> !registry.current().backends(route).isEmpty(),
+                config.rateLimit().policies(),
+                new RateLimiter(MonotonicClock.SYSTEM, config.rateLimit().maxKeys()),
+                new ClientIdentity(config.rateLimit().trustedProxies()),
+                new ErrorResponses(Clock.systemUTC()),
+                next);
     }
 
     static RouteDispatcher dispatcher(BackendSelector selector, ReverseProxy proxy) {

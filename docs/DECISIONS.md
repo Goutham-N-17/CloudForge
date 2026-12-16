@@ -4609,3 +4609,39 @@ instead of letting them through.
 **Consequence:** While the table is full of buckets that owe
 tokens, new clients of a route share one budget. Memory is bounded
 by the number of keys and the number of routes.
+
+## ADR-195 - Gateway Rate Limit Policies and Pipeline
+
+**Status:** Accepted
+
+**Date:** 2026-12-16
+
+**Context:** ADR-185 fixes the identity and the bounds of the rate
+limiter. Policies, their precedence and the place of the limiter
+among the steps of a request remain to be decided.
+
+**Decision:** A default policy applies to every route: 100 tokens
+of capacity and 50 tokens a second per route and client, set with
+CLOUDFORGE_GATEWAY_RATE_CAPACITY and
+CLOUDFORGE_GATEWAY_RATE_PER_SECOND; a capacity of 0 removes the
+default. CLOUDFORGE_GATEWAY_RATE_ROUTES overrides single routes
+with project/application=capacity:perSecond or turns their limit
+off; an override wins over the default. Policies are read at start.
+A request passes the steps in this order: route syntax, route in
+the table, rate limit, healthy backend, forwarding. An unknown
+route therefore takes no token. A request over its budget receives
+429 RATE_LIMITED with Retry-After and never reaches a backend. A
+request that passed keeps its token whatever happens later, so
+failed backend requests count. /gateway/health is not limited.
+X-Forwarded-For is read only from peers listed in
+CLOUDFORGE_GATEWAY_TRUSTED_PROXIES, as IP addresses: walking from
+the right, the first address that is not a trusted proxy is the
+client, and a malformed header leaves the peer as the client.
+
+**Rationale:** Limiting before the health check protects the
+gateway also while no backend is healthy. Counting failed requests
+keeps a client from probing a failing route without limit.
+Literal addresses only avoid name lookups in the request path.
+
+**Consequence:** Clients behind one untrusted proxy share its
+budget. Changing a policy needs a restart of the gateway.
