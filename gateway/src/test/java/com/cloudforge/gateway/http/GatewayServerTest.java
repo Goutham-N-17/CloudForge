@@ -396,6 +396,40 @@ class GatewayServerTest {
     }
 
     @Test
+    void shouldEnableNoDelayBeforeTheListenerIsCreated() throws Exception {
+
+        start(1, RouteDispatcher.NONE);
+
+        assertEquals("true", System.getProperty(GatewayServer.NO_DELAY_PROPERTY));
+    }
+
+    @Test
+    void shouldKeepAnExplicitNoDelaySetting() {
+
+        String previous = System.getProperty(GatewayServer.NO_DELAY_PROPERTY);
+
+        try {
+            System.setProperty(GatewayServer.NO_DELAY_PROPERTY, "false");
+
+            GatewayServer.enableNoDelay();
+
+            assertEquals("false", System.getProperty(GatewayServer.NO_DELAY_PROPERTY));
+
+            System.clearProperty(GatewayServer.NO_DELAY_PROPERTY);
+
+            GatewayServer.enableNoDelay();
+
+            assertEquals("true", System.getProperty(GatewayServer.NO_DELAY_PROPERTY));
+        } finally {
+            if (previous == null) {
+                System.clearProperty(GatewayServer.NO_DELAY_PROPERTY);
+            } else {
+                System.setProperty(GatewayServer.NO_DELAY_PROPERTY, previous);
+            }
+        }
+    }
+
+    @Test
     void shouldRequireAtLeastOnePermit() {
 
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,

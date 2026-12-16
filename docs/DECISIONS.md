@@ -4400,6 +4400,16 @@ answers available while every permit is in use.
 80 request threads. Every gateway test also runs on one
 processor before a push.
 
+**Amendment (2026-12-16):** The listener of the JDK writes the
+headers and the body of an answer separately and leaves Nagle's
+algorithm on unless sun.net.httpserver.nodelay is set. On a
+keep-alive connection, the last part of every answer waited for
+the delayed acknowledgement of the client: in Ubuntu WSL, about
+44 ms for each /gateway/health answer and 48 ms for each proxied
+answer. The gateway now sets the property to true before it
+creates its listener, unless it was set explicitly. The JDK reads
+it once per process, when the first listener is created.
+
 ## ADR-189 - Gateway Route Updates
 
 **Status:** Accepted

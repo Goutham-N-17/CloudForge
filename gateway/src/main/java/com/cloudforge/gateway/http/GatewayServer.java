@@ -35,6 +35,14 @@ import java.util.function.Consumer;
  * checks and rejections are answered while every permit is in use.
  * When the pool and its queue are full, the listener closes new
  * connections.
+ *
+ * <p>The listener of the JDK writes the headers and the body of an
+ * answer separately and leaves Nagle's algorithm on unless
+ * sun.net.httpserver.nodelay is set. On a keep-alive connection
+ * the last part of every answer then waits for the delayed
+ * acknowledgement of the client, about 40 ms on Linux. The gateway
+ * therefore enables TCP_NODELAY before it creates its listener,
+ * unless the property was set explicitly.
  */
 public final class GatewayServer implements AutoCloseable {
 
@@ -45,6 +53,9 @@ public final class GatewayServer implements AutoCloseable {
     );
 
     static final String ALLOWED_METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
+
+    /** Read once by the JDK, when the first listener of the process is created. */
+    static final String NO_DELAY_PROPERTY = "sun.net.httpserver.nodelay";
 
     private static final int BACKLOG = 128;
 
@@ -82,6 +93,16 @@ public final class GatewayServer implements AutoCloseable {
         this.errors = errors;
         this.log = log;
         this.shutdownGrace = shutdownGrace;
+    }
+
+    /**
+     * Turns Nagle's algorithm off for the connections of the listener,
+     * unless sun.net.httpserver.nodelay was set explicitly.
+     */
+    static void enableNoDelay() {
+        if (System.getProperty(NO_DELAY_PROPERTY) == null) {
+            System.setProperty(NO_DELAY_PROPERTY, "true");
+        }
     }
 
     public static GatewayServer start(
@@ -122,6 +143,8 @@ public final class GatewayServer implements AutoCloseable {
         }
 
         Objects.requireNonNull(executor, "Executor is required");
+
+        enableNoDelay();
 
         HttpServer server;
 
