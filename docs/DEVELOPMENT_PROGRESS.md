@@ -4055,8 +4055,8 @@ D3.12 was merged through pull request #33.
 | D4.04 Round robin | Completed |
 | D4.05 Active-backup | Completed |
 | D4.06 Backend health monitoring | Completed |
-| D4.07 Failover and error handling | Implemented |
-| D4.08 Token bucket | Planned |
+| D4.07 Failover and error handling | Completed |
+| D4.08 Token bucket | Implemented |
 | D4.09 Bounded client limiter | Planned |
 | D4.10 Rate limit policies | Planned |
 | D4.11 Real workload gateway E2E and benchmarks | Planned |
@@ -4497,3 +4497,43 @@ down, and HEALTHY again 1956 ms after docker start began.
 | Gateway suite, 30 runs on one CPU | 30/30 |
 | Distributed E2E gate, three runs | 3 x 25/25 |
 | Maven clean verify duration | 2 min 58 s |
+
+D4.07 was merged through pull request #41.
+
+## D4.08 - Token Bucket
+
+Added the token bucket of the gateway rate limiter, not yet
+applied to requests. A bucket keeps its balance as an exact
+integer, refills by elapsed monotonic time, caps at its capacity,
+and refuses a request without taking tokens. A refused request
+learns the exact time until a token is available, rounded up to
+whole seconds for Retry-After. See ADR-193.
+
+The fake-clock tests cover exactly B passes at frozen time, no
+debit on refusal, refill at the configured rate, fractions kept
+between requests, a year of idle time, the time until the next
+token down to one nanosecond, rounding to whole seconds, larger
+costs, time that runs backwards, a wrapping nanosecond counter
+and the largest allowed budget.
+
+The bucket is not used by request handling yet, so the packaged
+gateway answered as after D4.07: 50/50 round robin and
+active-backup to the older deployment with two nginx containers,
+UNHEALTHY 2964 ms after docker stop began with 503 while down, and
+HEALTHY again 1992 ms after docker start began.
+
+| Verification | Result |
+|---|---:|
+| New tests | 14 |
+| Maven clean verify tests | 9840 |
+| Passed during clean verify | 9787 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 290 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5829 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, three runs | 3 x 25/25 |
+| Maven clean verify duration | 3 min 1 s |

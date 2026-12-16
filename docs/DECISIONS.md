@@ -4542,3 +4542,36 @@ that are replaced, not reused, make stale results easy to reject.
 **Consequence:** A backend that answers / with a server error is
 treated as down even if other paths work. Health is local to one
 gateway and separate from the workload state of the Control Plane.
+
+## ADR-193 - Gateway Token Bucket Arithmetic
+
+**Status:** Accepted
+
+**Date:** 2026-12-16
+
+**Context:** ADR-185 limits requests with token buckets. Refill
+by elapsed time must not drift through rounding, must not
+overflow, and must not depend on the wall clock, which can jump.
+
+**Decision:** A policy has a capacity B, a number of refill tokens
+r and a refill period P between 1 ms and 1 hour; B and r are
+between 1 and 1,000,000. A bucket starts full. Its balance is an
+integer in units where one token is worth P in nanoseconds, and
+every elapsed nanosecond adds r units, capped at B tokens. The
+largest balance, 3.6 x 10^18 units, fits in a long, and the refill
+is computed so that no intermediate value can overflow. Time comes
+from an injectable monotonic clock, System.nanoTime() in
+production; differences are taken by subtraction, so the counter
+may wrap, and time that runs backwards adds nothing. Refill, check
+and debit happen under the lock of the bucket, and a refused
+request takes nothing. A refused request learns the exact time
+until enough tokens are available; Retry-After rounds it up to
+whole seconds. A cost above the capacity is refused as invalid,
+because it could never pass.
+
+**Rationale:** Integer units make refill exact: no fraction of a
+token is lost between requests, and tests with a fake clock give
+exact expected counts.
+
+**Consequence:** At frozen time exactly B unit-cost requests pass
+from a full bucket. The bucket is local to one gateway process.
