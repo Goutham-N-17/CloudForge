@@ -4052,8 +4052,8 @@ D3.12 was merged through pull request #33.
 | D4.01 Gateway foundation and contracts | Completed |
 | D4.02 Reverse proxy | Completed |
 | D4.03 Backends from the Control Plane | Completed |
-| D4.04 Round robin | Implemented |
-| D4.05 Active-backup | Planned |
+| D4.04 Round robin | Completed |
+| D4.05 Active-backup | Implemented |
 | D4.06 Backend health monitoring | Planned |
 | D4.07 Failover and error handling | Planned |
 | D4.08 Token bucket | Planned |
@@ -4357,3 +4357,50 @@ of the routes API:
 | Gateway suite, 30 runs on one CPU | 30/30 |
 | Distributed E2E gate, three runs | 3 x 25/25 |
 | Maven clean verify duration | 3 min 17 s |
+
+D4.04 was merged through pull request #38.
+
+## D4.05 - Active-Backup
+
+Added active-backup selection, chosen for all routes with
+CLOUDFORGE_GATEWAY_BALANCING=active-backup; round-robin stays the
+default. The oldest deployment of a route is its primary and the
+others are backups in table order. A request goes to the first
+eligible backend, so failover and failback follow eligibility
+alone, without a cooldown. An unknown mode stops the gateway with
+exit code 2 and a message that names the variable, not the value.
+See ADR-191.
+
+The transition tests cover a healthy primary, primary failure,
+backup failure, failure of the primary and the first backup,
+primary recovery, removal of the primary from the table, equal
+creation times and 4000 concurrent selections after a failover,
+which all went to the first backup.
+
+The packaged gateway was started in Ubuntu WSL in front of two
+nginx containers, both backends of one route from a stub of the
+routes API; the first is the older deployment:
+
+| Runtime check | Result |
+|---|---|
+| Executable gateway jar | 2566988 bytes |
+| Default mode, 100 sequential requests | 100 x 200; 50 and 50, strictly alternating |
+| active-backup, 100 sequential requests | 100 x 200; 100 to the older backend, 0 to the other |
+| Requests logged twice | 0 in both modes |
+| CLOUDFORGE_GATEWAY_BALANCING=least-secret | Exit code 2, configured value not printed |
+
+| Verification | Result |
+|---|---:|
+| New tests | 15 |
+| Maven clean verify tests | 9798 |
+| Passed during clean verify | 9745 |
+| Skipped by design during clean verify | 53 |
+| Failures and errors | 0 |
+| Test suites | 286 |
+| Separate distributed E2E run | 25/25 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5787 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, three runs | 3 x 25/25 |
+| Maven clean verify duration | 2 min 59 s |

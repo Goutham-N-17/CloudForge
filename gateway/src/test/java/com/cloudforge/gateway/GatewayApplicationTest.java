@@ -2,6 +2,7 @@ package com.cloudforge.gateway;
 
 import com.cloudforge.gateway.backend.BackendRegistry;
 import com.cloudforge.gateway.backend.RoutePoller;
+import com.cloudforge.gateway.balance.BalancingMode;
 import com.cloudforge.gateway.config.GatewayConfig;
 import com.cloudforge.gateway.http.GatewayServer;
 import com.cloudforge.gateway.http.RouteDispatcher;
@@ -62,7 +63,7 @@ class GatewayApplicationTest {
                 1024,
                 4,
                 "",
-                Duration.ofSeconds(2));
+                Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN);
 
         try (GatewayServer server = GatewayApplication.start(config, RouteDispatcher.NONE, logs::add)) {
 
@@ -91,7 +92,7 @@ class GatewayApplicationTest {
                 1024,
                 4,
                 "",
-                Duration.ofSeconds(2));
+                Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN);
 
         try (ReverseProxy proxy = GatewayApplication.proxy(config, logs::add);
              GatewayServer server = GatewayApplication.start(

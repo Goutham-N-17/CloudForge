@@ -2239,9 +2239,23 @@ use.
 |---|---|
 | Route not in the route table | 404 ROUTE_NOT_FOUND |
 | Route with backends, none eligible | 503 NO_HEALTHY_BACKEND |
-| Route with eligible backends | Forwarded to the next backend in round robin |
+| Route with eligible backends, round-robin | Forwarded to the next backend in round robin |
+| Route with eligible backends, active-backup | Forwarded to the first eligible backend, oldest first |
 
 Backends of a route are taken in the order of the routes API,
 oldest deployment first. Requests of one route rotate over its
 eligible backends; every route has its own rotation. A request
 that fails at its backend is not sent to another backend.
+
+## D4.05 - Balancing Mode
+
+| Variable | Default | Allowed values |
+|---|---|---|
+| CLOUDFORGE_GATEWAY_BALANCING | round-robin | round-robin or active-backup |
+
+The mode applies to every route of the gateway. In active-backup
+the oldest deployment of a route is its primary; the others are
+backups in the order of the routes API. A request goes to the
+primary while it is eligible and to the first eligible backup
+otherwise. The primary receives requests again as soon as it is
+eligible.

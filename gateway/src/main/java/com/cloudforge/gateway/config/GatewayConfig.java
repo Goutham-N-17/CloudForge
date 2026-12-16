@@ -1,5 +1,7 @@
 package com.cloudforge.gateway.config;
 
+import com.cloudforge.gateway.balance.BalancingMode;
+
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -25,7 +27,8 @@ public record GatewayConfig(
         int maxRequestBodyBytes,
         int maxConcurrentRequests,
         String gatewayToken,
-        Duration routePollInterval
+        Duration routePollInterval,
+        BalancingMode balancing
 ) {
 
     public static final String HOST = "CLOUDFORGE_GATEWAY_HOST";
@@ -37,6 +40,7 @@ public record GatewayConfig(
     public static final String MAX_CONCURRENT_REQUESTS = "CLOUDFORGE_GATEWAY_MAX_CONCURRENT_REQUESTS";
     public static final String GATEWAY_TOKEN = "CLOUDFORGE_GATEWAY_TOKEN";
     public static final String ROUTE_POLL_MS = "CLOUDFORGE_GATEWAY_ROUTE_POLL_MS";
+    public static final String BALANCING = "CLOUDFORGE_GATEWAY_BALANCING";
 
     static final String DEFAULT_HOST = "127.0.0.1";
     static final int DEFAULT_PORT = 8090;
@@ -70,6 +74,7 @@ public record GatewayConfig(
         Objects.requireNonNull(upstreamRequestTimeout, "Request timeout is required");
         Objects.requireNonNull(gatewayToken, "Gateway token is required, empty when absent");
         Objects.requireNonNull(routePollInterval, "Route poll interval is required");
+        Objects.requireNonNull(balancing, "Balancing mode is required");
 
         if (listenAddress.isUnresolved()
                 || !listenAddress.getAddress().isLoopbackAddress()) {
@@ -104,7 +109,8 @@ public record GatewayConfig(
                 + ", maxRequestBodyBytes=" + maxRequestBodyBytes
                 + ", maxConcurrentRequests=" + maxConcurrentRequests
                 + ", gatewayToken=" + (hasGatewayToken() ? "<set>" : "<none>")
-                + ", routePollInterval=" + routePollInterval + "]";
+                + ", routePollInterval=" + routePollInterval
+                + ", balancing=" + balancing.configName() + "]";
     }
 
     public static GatewayConfig fromEnvironment() {
@@ -134,8 +140,26 @@ public record GatewayConfig(
                         DEFAULT_MAX_CONCURRENT_REQUESTS, 1, MAX_CONCURRENCY_LIMIT),
                 environment.getOrDefault(GATEWAY_TOKEN, ""),
                 Duration.ofMillis(parseInteger(environment, ROUTE_POLL_MS,
-                        DEFAULT_ROUTE_POLL_MS, MIN_ROUTE_POLL_MS, MAX_ROUTE_POLL_MS))
+                        DEFAULT_ROUTE_POLL_MS, MIN_ROUTE_POLL_MS, MAX_ROUTE_POLL_MS)),
+                parseBalancing(environment.get(BALANCING))
         );
+    }
+
+    // ========================================================
+    // Balancing
+    // ========================================================
+
+    static BalancingMode parseBalancing(String value) {
+
+        if (value == null) {
+            return BalancingMode.ROUND_ROBIN;
+        }
+
+        try {
+            return BalancingMode.fromConfig(value);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException(BALANCING + " must be round-robin or active-backup");
+        }
     }
 
     // ========================================================

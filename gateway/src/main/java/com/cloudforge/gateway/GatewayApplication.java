@@ -5,7 +5,6 @@ import com.cloudforge.gateway.backend.ControlPlaneRouteSource;
 import com.cloudforge.gateway.backend.RoutePoller;
 import com.cloudforge.gateway.balance.BackendEligibility;
 import com.cloudforge.gateway.balance.LoadBalancer;
-import com.cloudforge.gateway.balance.RoundRobinStrategy;
 import com.cloudforge.gateway.config.GatewayConfig;
 import com.cloudforge.gateway.http.ErrorResponses;
 import com.cloudforge.gateway.http.GatewayServer;
@@ -55,7 +54,7 @@ public final class GatewayApplication {
         GatewayServer server;
 
         try {
-            server = start(config.get(), dispatcher(new LoadBalancer(registry, BackendEligibility.ALL, new RoundRobinStrategy()), proxy), log);
+            server = start(config.get(), dispatcher(new LoadBalancer(registry, BackendEligibility.ALL, config.get().balancing().newStrategy()), proxy), log);
         } catch (IOException exception) {
             routes.ifPresent(RoutePoller::close);
             proxy.close();

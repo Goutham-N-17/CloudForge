@@ -4473,3 +4473,35 @@ mixes two tables.
 **Consequence:** When the backends of a route change, the
 rotation continues over the new list from the current counter,
 so fairness holds only over a fixed set of backends.
+
+## ADR-191 - Gateway Active-Backup Selection
+
+**Status:** Accepted
+
+**Date:** 2026-12-16
+
+**Context:** ADR-184 allows active-backup instead of round
+robin. Priorities must be stable and unambiguous, and recovery
+of the primary must follow one agreed policy.
+
+**Decision:** CLOUDFORGE_GATEWAY_BALANCING selects round-robin,
+the default, or active-backup for every route of the gateway.
+In active-backup the priority of a backend is its position in
+the route table: the oldest deployment is the primary, the next
+oldest the first backup, ties broken by deployment identifier.
+Priorities are derived and never configured, so two backends
+cannot share one. Every request goes to the first eligible
+backend in that order. When the primary becomes eligible again it
+receives the next request, without a cooldown. When the primary
+leaves the route table, the first backup becomes the primary.
+
+**Rationale:** Deriving priority from the deployment order needs
+no extra configuration and gives every gateway the same primary.
+Eligibility, decided by the health monitor of D4.06, is the only
+input to failover and failback, so the selection itself keeps no
+state.
+
+**Consequence:** A primary that fails and recovers repeatedly
+moves traffic back and forth; the recovery threshold of the
+health monitor bounds how often. The mode applies to all routes
+of one gateway process.
