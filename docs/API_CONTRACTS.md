@@ -2259,3 +2259,24 @@ backups in the order of the routes API. A request goes to the
 primary while it is eligible and to the first eligible backup
 otherwise. The primary receives requests again as soon as it is
 eligible.
+
+## D4.06 - Backend Health
+
+| State | Meaning | Receives requests |
+|---|---|---|
+| UNKNOWN | Discovered, no probe has decided yet | No |
+| HEALTHY | First success, or recovered | Yes |
+| UNHEALTHY | Failed the failure threshold in a row | No |
+
+A probe is GET / on 127.0.0.1:{hostPort} with the User-Agent
+cloudforge-gateway-health. An answer below 500 counts as a success.
+
+| Variable | Default | Allowed values |
+|---|---|---|
+| CLOUDFORGE_GATEWAY_HEALTH_INTERVAL_MS | 1000 | 100 to 60000 |
+| CLOUDFORGE_GATEWAY_HEALTH_TIMEOUT_MS | 500 | 50 to the interval |
+| CLOUDFORGE_GATEWAY_HEALTH_FAILURES | 3 | 1 to 10 |
+| CLOUDFORGE_GATEWAY_HEALTH_SUCCESSES | 2 | 1 to 10 |
+
+The gateway logs every change of state with the deployment
+identifier and the backend address.

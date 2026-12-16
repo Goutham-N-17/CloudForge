@@ -3,9 +3,10 @@ package com.cloudforge.gateway;
 import com.cloudforge.gateway.backend.BackendRegistry;
 import com.cloudforge.gateway.backend.ControlPlaneRouteSource;
 import com.cloudforge.gateway.backend.RoutePoller;
-import com.cloudforge.gateway.balance.BackendEligibility;
 import com.cloudforge.gateway.balance.LoadBalancer;
 import com.cloudforge.gateway.config.GatewayConfig;
+import com.cloudforge.gateway.health.HealthMonitor;
+import com.cloudforge.gateway.health.HttpHealthProbe;
 import com.cloudforge.gateway.http.ErrorResponses;
 import com.cloudforge.gateway.http.GatewayServer;
 import com.cloudforge.gateway.http.RouteDispatcher;
@@ -51,12 +52,14 @@ public final class GatewayApplication {
         BackendRegistry registry = new BackendRegistry();
         ReverseProxy proxy = proxy(config.get(), log);
         Optional<RoutePoller> routes = routes(config.get(), registry, log);
+        HealthMonitor health = health(config.get(), registry, log);
         GatewayServer server;
 
         try {
-            server = start(config.get(), dispatcher(new LoadBalancer(registry, BackendEligibility.ALL, config.get().balancing().newStrategy()), proxy), log);
+            server = start(config.get(), dispatcher(new LoadBalancer(registry, health, config.get().balancing().newStrategy()), proxy), log);
         } catch (IOException exception) {
             routes.ifPresent(RoutePoller::close);
+            health.close();
             proxy.close();
             System.err.println("Gateway could not listen on "
                     + config.get().listenAddress() + ": " + exception.getClass().getSimpleName());
@@ -65,12 +68,14 @@ public final class GatewayApplication {
         }
 
         routes.ifPresent(poller -> poller.start(config.get().routePollInterval()));
+        health.start();
 
         CountDownLatch stopped = new CountDownLatch(1);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             log.accept("Gateway stopping");
             routes.ifPresent(RoutePoller::close);
+            health.close();
             server.close();
             proxy.close();
             log.accept("Gateway stopped");
@@ -126,6 +131,11 @@ public final class GatewayApplication {
                         config.upstreamRequestTimeout()),
                 registry,
                 log));
+    }
+
+    /** The monitor that decides which backends may receive requests. */
+    static HealthMonitor health(GatewayConfig config, BackendRegistry registry, Consumer<String> log) {
+        return new HealthMonitor(registry, new HttpHealthProbe(config.health().timeout()), config.health(), log);
     }
 
     static RouteDispatcher dispatcher(BackendSelector selector, ReverseProxy proxy) {

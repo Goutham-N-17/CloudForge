@@ -1,6 +1,7 @@
 package com.cloudforge.gateway.config;
 
 import com.cloudforge.gateway.balance.BalancingMode;
+import com.cloudforge.gateway.health.HealthPolicy;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -28,7 +29,8 @@ public record GatewayConfig(
         int maxConcurrentRequests,
         String gatewayToken,
         Duration routePollInterval,
-        BalancingMode balancing
+        BalancingMode balancing,
+        HealthPolicy health
 ) {
 
     public static final String HOST = "CLOUDFORGE_GATEWAY_HOST";
@@ -41,6 +43,14 @@ public record GatewayConfig(
     public static final String GATEWAY_TOKEN = "CLOUDFORGE_GATEWAY_TOKEN";
     public static final String ROUTE_POLL_MS = "CLOUDFORGE_GATEWAY_ROUTE_POLL_MS";
     public static final String BALANCING = "CLOUDFORGE_GATEWAY_BALANCING";
+    public static final String HEALTH_INTERVAL_MS = "CLOUDFORGE_GATEWAY_HEALTH_INTERVAL_MS";
+    public static final String HEALTH_TIMEOUT_MS = "CLOUDFORGE_GATEWAY_HEALTH_TIMEOUT_MS";
+    public static final String HEALTH_FAILURES = "CLOUDFORGE_GATEWAY_HEALTH_FAILURES";
+    public static final String HEALTH_SUCCESSES = "CLOUDFORGE_GATEWAY_HEALTH_SUCCESSES";
+
+    /** One probe a second, 500 ms to answer, down after 3 failures, up after 2 successes. */
+    public static final HealthPolicy DEFAULT_HEALTH =
+            new HealthPolicy(Duration.ofSeconds(1), Duration.ofMillis(500), 3, 2);
 
     static final String DEFAULT_HOST = "127.0.0.1";
     static final int DEFAULT_PORT = 8090;
@@ -59,6 +69,9 @@ public record GatewayConfig(
     static final int MIN_ROUTE_POLL_MS = 200;
     static final int MAX_ROUTE_POLL_MS = 60_000;
     static final int MAX_TOKEN_LENGTH = 512;
+    static final int MIN_HEALTH_INTERVAL_MS = 100;
+    static final int MAX_HEALTH_INTERVAL_MS = 60_000;
+    static final int MIN_HEALTH_TIMEOUT_MS = 50;
 
     private static final Pattern IPV4 = Pattern.compile(
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}"
@@ -75,6 +88,7 @@ public record GatewayConfig(
         Objects.requireNonNull(gatewayToken, "Gateway token is required, empty when absent");
         Objects.requireNonNull(routePollInterval, "Route poll interval is required");
         Objects.requireNonNull(balancing, "Balancing mode is required");
+        Objects.requireNonNull(health, "Health policy is required");
 
         if (listenAddress.isUnresolved()
                 || !listenAddress.getAddress().isLoopbackAddress()) {
@@ -110,7 +124,8 @@ public record GatewayConfig(
                 + ", maxConcurrentRequests=" + maxConcurrentRequests
                 + ", gatewayToken=" + (hasGatewayToken() ? "<set>" : "<none>")
                 + ", routePollInterval=" + routePollInterval
-                + ", balancing=" + balancing.configName() + "]";
+                + ", balancing=" + balancing.configName()
+                + ", health=" + health + "]";
     }
 
     public static GatewayConfig fromEnvironment() {
@@ -141,8 +156,32 @@ public record GatewayConfig(
                 environment.getOrDefault(GATEWAY_TOKEN, ""),
                 Duration.ofMillis(parseInteger(environment, ROUTE_POLL_MS,
                         DEFAULT_ROUTE_POLL_MS, MIN_ROUTE_POLL_MS, MAX_ROUTE_POLL_MS)),
-                parseBalancing(environment.get(BALANCING))
+                parseBalancing(environment.get(BALANCING)),
+                parseHealth(environment)
         );
+    }
+
+    // ========================================================
+    // Health probes
+    // ========================================================
+
+    static HealthPolicy parseHealth(Map<String, String> environment) {
+
+        int interval = parseInteger(environment, HEALTH_INTERVAL_MS,
+                (int) DEFAULT_HEALTH.interval().toMillis(), MIN_HEALTH_INTERVAL_MS, MAX_HEALTH_INTERVAL_MS);
+        int timeout = parseInteger(environment, HEALTH_TIMEOUT_MS,
+                (int) DEFAULT_HEALTH.timeout().toMillis(), MIN_HEALTH_TIMEOUT_MS, MAX_HEALTH_INTERVAL_MS);
+        int failures = parseInteger(environment, HEALTH_FAILURES,
+                DEFAULT_HEALTH.failureThreshold(), 1, HealthPolicy.MAX_THRESHOLD);
+        int successes = parseInteger(environment, HEALTH_SUCCESSES,
+                DEFAULT_HEALTH.recoveryThreshold(), 1, HealthPolicy.MAX_THRESHOLD);
+
+        if (timeout > interval) {
+            throw new IllegalArgumentException(
+                    HEALTH_TIMEOUT_MS + " must not be greater than " + HEALTH_INTERVAL_MS);
+        }
+
+        return new HealthPolicy(Duration.ofMillis(interval), Duration.ofMillis(timeout), failures, successes);
     }
 
     // ========================================================

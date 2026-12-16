@@ -4505,3 +4505,40 @@ state.
 moves traffic back and forth; the recovery threshold of the
 health monitor bounds how often. The mode applies to all routes
 of one gateway process.
+
+## ADR-192 - Gateway Health Monitor
+
+**Status:** Accepted
+
+**Date:** 2026-12-16
+
+**Context:** ADR-184 fixes the probe interval, timeout and
+thresholds. Probes must not compete with requests, must not pile
+up behind a slow backend, and a late result must not change the
+state of a backend that was removed or added again meanwhile.
+
+**Decision:** Each probe round aligns the tracked backends with the
+route table: a new backend starts UNKNOWN, a removed one is
+forgotten. Each backend without a probe in progress is probed once
+with an HTTP GET of / on four dedicated probe threads; a scheduler
+thread starts the next round one interval after the previous round
+started its probes. Any answer below 500 is a success; a server
+error, a refused or reset connection or no answer within the
+timeout is a failure, and the body is never read. The first success
+makes an UNKNOWN backend HEALTHY, failureThreshold consecutive
+failures make it UNHEALTHY, and recoveryThreshold consecutive
+successes make an UNHEALTHY backend HEALTHY again. Only HEALTHY
+backends are eligible. A result applies only to the record it was
+started for; a result for a backend that was removed, or removed and
+added again, is discarded. The values are read from
+CLOUDFORGE_GATEWAY_HEALTH_* variables, with the defaults of
+ADR-184.
+
+**Rationale:** One probe per backend at a time bounds probe work by
+the number of backends, so a slow backend cannot build a backlog.
+Separate threads keep probes away from request handling. Records
+that are replaced, not reused, make stale results easy to reject.
+
+**Consequence:** A backend that answers / with a server error is
+treated as down even if other paths work. Health is local to one
+gateway and separate from the workload state of the Control Plane.
