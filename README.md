@@ -19,7 +19,7 @@ platform services.
 | Day 03 - Container and Workload Orchestration | Completed and delivered |
 | Day 04 - Load Balancer and Rate Limiter | In progress |
 
-Current milestone: D4.04 - Round Robin.
+Current milestone: D4.05 - Active-Backup.
 
 ### Latest Verification Baseline
 
@@ -826,6 +826,7 @@ for detailed verification and delivery history.
 | Gateway reverse proxy | Completed |
 | Gateway backends from the Control Plane | Completed |
 | Gateway round robin | Completed |
+| Gateway active-backup | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -841,7 +842,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 190 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions and the Day 04 gateway decisions.
+The project documents 191 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions and the Day 04 gateway decisions.
 
 ## Security and Development Notes
 

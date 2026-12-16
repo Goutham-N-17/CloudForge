@@ -1,5 +1,6 @@
 package com.cloudforge.gateway.config;
 
+import com.cloudforge.gateway.balance.BalancingMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -172,6 +173,27 @@ class GatewayConfigTest {
     }
 
     @Test
+    void shouldReadTheBalancingMode() {
+
+        assertEquals(BalancingMode.ROUND_ROBIN, GatewayConfig.fromEnvironment(Map.of()).balancing());
+        assertEquals(BalancingMode.ACTIVE_BACKUP, GatewayConfig.fromEnvironment(
+                Map.of(GatewayConfig.BALANCING, "active-backup")).balancing());
+        assertEquals(BalancingMode.ROUND_ROBIN, GatewayConfig.fromEnvironment(
+                Map.of(GatewayConfig.BALANCING, "round-robin")).balancing());
+        assertTrue(GatewayConfig.fromEnvironment(Map.of(GatewayConfig.BALANCING, "active-backup"))
+                .toString().contains("balancing=active-backup"));
+    }
+
+    @Test
+    void shouldRefuseAnUnknownBalancingModeWithoutEchoingIt() {
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> GatewayConfig.fromEnvironment(Map.of(GatewayConfig.BALANCING, "least-secret")));
+
+        assertEquals("CLOUDFORGE_GATEWAY_BALANCING must be round-robin or active-backup", error.getMessage());
+    }
+
+    @Test
     void shouldValidateDirectConstruction() {
 
         InetSocketAddress loopback = new InetSocketAddress("127.0.0.1", 8090);
@@ -179,15 +201,15 @@ class GatewayConfigTest {
 
         assertThrows(IllegalArgumentException.class, () -> new GatewayConfig(
                 new InetSocketAddress("0.0.0.0", 8090), url,
-                Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2)));
+                Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN));
 
         assertThrows(IllegalArgumentException.class, () -> new GatewayConfig(
-                loopback, url, Duration.ofMillis(50), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2)));
+                loopback, url, Duration.ofMillis(50), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN));
 
         assertThrows(NullPointerException.class, () -> new GatewayConfig(
-                loopback, null, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2)));
+                loopback, null, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, "", Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN));
 
         assertThrows(NullPointerException.class, () -> new GatewayConfig(
-                loopback, url, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, null, Duration.ofSeconds(2)));
+                loopback, url, Duration.ofSeconds(1), Duration.ofSeconds(10), 1, 1, null, Duration.ofSeconds(2), BalancingMode.ROUND_ROBIN));
     }
 }
