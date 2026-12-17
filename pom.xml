@@ -34,6 +34,7 @@
         <module>control-plane</module>
         <module>node-agent</module>
         <module>gateway</module>
+        <module>message-broker</module>
     </modules>
 
 </project>

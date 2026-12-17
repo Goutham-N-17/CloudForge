@@ -4724,3 +4724,290 @@ the development database.
 **Consequence:** The benchmark runs only on request. The
 development database stays at V3 until the next Control Plane
 start.
+
+## ADR-198 - Broker Module and Process
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** Day 05 adds a persistent event broker. An outage of
+the broker must not break the orchestration path, and no Control
+Plane transaction may depend on the broker being available.
+
+**Decision:** A new Maven module, message-broker, builds a
+separate plain Java process like the gateway: the HTTP server of
+the JDK, Jackson, a bounded pool of platform threads, TCP_NODELAY
+and no Spring. It listens on 127.0.0.1:8091 by default and accepts
+only loopback listener addresses. Invalid configuration ends it
+with exit code 2 before anything is opened; storage that cannot be
+used or a listener that cannot be bound end it with exit code 3.
+The Control Plane, the Agent and the gateway do not call the
+broker in Day 05.
+
+**Rationale:** A separate process keeps record traffic and disk
+I/O out of the Control Plane. Reusing the design of the gateway
+keeps one model for the plain Java processes of the project.
+
+**Consequence:** The reactor has five modules and the build
+produces a fourth executable jar. One broker instance runs at a
+time. Publishing Control Plane events to the broker, for example
+through a transactional outbox, is future work.
+
+## ADR-199 - Broker Storage Ownership
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** The broker owns the bytes of its records, its topic
+metadata and the progress of consumer groups. The Control Plane is
+the only component that accesses PostgreSQL. Linux releases every
+lock of a process on a file when any channel of that file is
+closed, and /mnt/c in WSL is a 9p share of a Windows drive.
+
+**Decision:** The broker keeps all its data in the directory
+CLOUDFORGE_BROKER_DATA_DIR and uses no database and no migration.
+The directory must be an absolute normalized path; its parent
+belongs to the broker user and is not writable by others; the
+directory has the permissions rwx------; no component of its path
+is a symbolic link; and its file system is local and persistent.
+9p, drvfs, NFS, CIFS, SMB, vboxsf, FUSE, tmpfs, ramfs and similar
+file systems are refused, for the parent before anything is
+created and again for the directory. An exclusive lock on
+broker.lock makes one process the only writer; the identities of
+the locks the process holds are checked before a channel is
+opened, as in the Agent. broker.format marks storage format 1; a
+directory with other files and no mark, or with an unknown mark,
+is refused. Small files are replaced through a forced temporary
+file, an atomic rename and a forced directory.
+
+**Rationale:** Independent storage keeps the broker and the
+Control Plane free of each other's failures. A forced write on a
+shared or network file system does not give the guarantee the
+broker promises, and a memory file system loses everything at a
+restart. The format mark prevents the broker from taking over a
+directory that holds other data.
+
+**Consequence:** Topics, logs and offsets share one storage device
+and one failure domain. Nothing is replicated or backed up. A
+killed broker releases its lock with the process.
+
+## ADR-200 - Broker Authentication and Ownership
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** Producers, consumers and administrators must be
+authenticated, and topics and groups must be limited to their
+owners. Clients must not be able to name files.
+
+**Decision:** Callers send bearer tokens. The configuration holds
+only SHA-256 hashes, computed over the UTF-8 bytes of the token as
+in the Control Plane: one administrator hash and up to 100 client
+id=hash entries, each hash belonging to one principal. The broker
+compares the hash of a token with every configured hash in
+constant time, and authenticates every request below /api/v1
+before its path is matched to a resource. The administrator
+creates and lists topics. Every topic has one owning client fixed
+at creation; only the owner publishes, reads and commits offsets.
+Consumer groups belong to the committing client. A topic of
+another client is answered as missing. Names have 1 to 63
+characters of a-z, 0-9, ., _ and -, start with a letter and never
+become file names.
+
+**Rationale:** Hashes in the configuration cannot be used as
+tokens. Authenticating before matching paths and hiding foreign
+topics reveal nothing about other clients. Internal identifiers as
+file names make path traversal through names impossible.
+
+**Consequence:** Changing a token needs a restart. A topic cannot
+be shared by several clients in v1. Tokens travel over plain HTTP
+and are therefore accepted on loopback only.
+
+## ADR-201 - Broker HTTP Contract and Errors
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** Clients need a stable contract for topic
+administration, publishing, explicit-offset fetching and offset
+commits, with bounded errors.
+
+**Decision:** The broker speaks JSON over HTTP below /api/v1 and
+serves /broker/health without a token. Record keys and values
+travel as Base64 with padding. Path segments may contain only
+unreserved characters; percent-encoding, empty and dot segments
+and absolute-form targets receive 400. The API accepts GET and
+POST. A fixed number of permits bounds the API requests handled
+at once; without one the broker answers 503 BROKER_BUSY with
+Retry-After: 1. Errors use the format of the Control Plane and the
+gateway with 17 fixed codes and messages.
+
+**Rationale:** HTTP and JSON match the rest of the project and
+need no client library. Strict path rules leave no room for
+encoded traversal. Fixed messages keep input and internals out of
+responses.
+
+**Consequence:** The broker is not compatible with the Kafka wire
+protocol. Base64 adds about a third to the size of binary data.
+
+## ADR-202 - Broker Partitioning, Ordering and Durability
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** Producers need to know when a record is safe, which
+order holds and what a retry can cause.
+
+**Decision:** The partition count of a topic is fixed at creation.
+A publish request carries 1 to 100 records for one partition: the
+partition named in the request, else the partition of the key by
+Murmur3 32-bit with seed 0 and floorMod, else the next partition in
+turn. Appends to a partition are serialized; offsets are assigned
+under the same lock and the records of a request get consecutive
+offsets. With CLOUDFORGE_BROKER_SYNC=always, the default, the
+broker writes the batch, forces it to the device, makes it
+readable and then answers; with os it answers after the write,
+before the force. A failed write or force fences the partition
+until the broker restarts. A lost answer can lead to duplicates
+when the client retries; event IDs are stored but not
+deduplicated. Order is guaranteed only within a partition.
+
+**Rationale:** One force per batch makes the cost of durability
+per request rather than per record; D5.00 measured a forced
+1 KiB append at 1.764 ms (median) on the WSL disk. Fencing keeps
+an uncertain offset from being reused.
+
+**Consequence:** Delivery is at-least-once when clients commit
+after processing; exactly-once is not provided. The os policy can
+lose acknowledged records when the operating system stops.
+
+## ADR-203 - Broker Record Format and Recovery
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** A crash can leave an incomplete record at the end of
+a log, and storage can be damaged. Recovery must keep every
+acknowledged record and must not skip data silently.
+
+**Decision:** Records use frame version 1, big-endian: frame
+length (int32, bytes after the field), CRC32C over the bytes after
+the checksum (int32), version (int8), attributes (int8), offset
+(int64), broker timestamp in milliseconds (int64), event ID length
+and ASCII bytes (int16, -1 when absent), key length and bytes
+(int32, -1 when absent), value length and bytes (int32); 36 bytes
+are fixed. At startup every frame is checked. An incomplete last
+frame is cut off only when the bytes after the last valid frame
+are no more than one largest batch. A complete frame with a wrong
+checksum, offset, version or length quarantines the partition:
+nothing is deleted, the partition answers 503
+PARTITION_UNAVAILABLE and the health reports DEGRADED, while other
+partitions keep working. The offset index is kept in memory with
+one entry per 64 KiB of log and rebuilt from the log at every
+start. A topic exists once topics.json names it; directories of
+unfinished creations are removed at startup.
+
+**Rationale:** Lengths before data allow validation before
+allocation, and the checksum finds damage. Limiting truncation to
+one batch means only the write in progress at a crash can be cut.
+An index without files cannot be stale.
+
+**Consequence:** Startup reads every log completely, so its time
+grows with the stored data. A damaged partition needs an operator.
+
+## ADR-204 - Broker Consumer-Group Offsets
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** Consumer groups must resume after a restart without
+moving backwards or affecting each other.
+
+**Decision:** A group commits the next offset to read, per client,
+group, topic and partition. A commit names one topic and one or
+more partitions and is stored as one record of the journal
+offsets.log, forced before the answer, so it applies completely or
+not at all. An offset must lie between 0 and the log end offset.
+An offset lower than the committed one fails the whole request
+with 409 OFFSET_REGRESSION; the same offset again succeeds without
+a change. The journal is rewritten in compacted form when it
+exceeds 16 MiB. There is no reset in v1; a client can read from
+any offset or start a new group. One consumer per group and
+partition is assumed and not enforced; there is no rebalancing
+and no member fencing.
+
+**Rationale:** A journal appends small records and reuses the
+framing and recovery of the logs. Monotonic commits stop a late or
+repeated commit from undoing progress.
+
+**Consequence:** Two consumers of one group and partition can
+process the same records. The journal is replayed at startup.
+
+## ADR-205 - Broker Resource Bounds
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** Memory, disk, open files and request handling must be
+bounded, and a full broker must reject data instead of dropping it.
+
+**Decision:** Values have at most 1 MiB, keys 256 bytes and event
+IDs 128 characters; a batch has at most 100 records and 4 MiB of
+key, value and event ID bytes. A topic has 1 to 32 partitions, the
+broker at most 100 topics and 256 partitions, each with one open
+log file. A partition log has at most 1 GiB, and publishing stops
+when less than 512 MiB of the device is free; both answer 507
+STORAGE_FULL. A fetch returns at most 1000 records and 8 MiB, but
+always at least one record when one exists. At most 64 API
+requests are handled at once. Every limit is configurable within
+fixed bounds, and limits that contradict each other stop the
+broker at startup.
+
+**Rationale:** Fixed bounds keep allocation proportional to the
+limits instead of to client input. Returning one record that alone
+exceeds the fetch size keeps a consumer from stalling on a large
+record.
+
+**Consequence:** Records are never deleted by age or size in v1,
+so a partition that reaches its limit accepts no more records.
+
+## ADR-206 - Broker Verification Thresholds
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** The broker must be shown to keep its promises under
+restart, concurrency and faults, with thresholds fixed before the
+results are known.
+
+**Decision:** Unit and integration tests of the module run in the
+existing clean verify step with temporary directories on the local
+disk. Process tests start the broker as its own process. The
+restart tests kill the broker with SIGKILL 20 times while records
+are published and require every acknowledged record intact, with
+contiguous offsets and the committed group offsets. Concurrency
+tests publish 8 x 2000 records to one and to four partitions and
+require offsets without gaps or duplicates while concurrent
+readers never see a partial record. Injected short writes and
+failed writes or forces must never be reported as success, and
+damaged logs must be quarantined. Before every push the broker
+suite runs five times on two CPUs together with every existing
+gate. The benchmark runs on request with 1 KiB records, 1 and 4
+partitions, 1, 4 and 16 producers and both sync policies, and
+reports measured numbers only.
+
+**Rationale:** Real processes and real kills test the guarantees
+as an operator relies on them; repeated runs on few CPUs expose
+timing-dependent tests before CI does.
+
+**Consequence:** The broker suite takes longer than a unit test
+suite, and the benchmark does not run in CI.

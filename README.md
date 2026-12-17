@@ -17,12 +17,13 @@ platform services.
 | Day 01 - Control Plane and Database | Completed and delivered |
 | Day 02 - Node Agent and Command Engine | Completed and delivered |
 | Day 03 - Container and Workload Orchestration | Completed and delivered |
-| Day 04 - Load Balancer and Rate Limiter | Completed |
+| Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
+| Day 05 - Persistent Event Broker | In progress |
 
-Current milestone: D4.12 - Final Acceptance, Packaging and Handoff.
+Current milestone: D5.01 - Broker Contract and Foundation.
 
-Day 05 - Persistent Event Broker begins after its
-architecture is approved.
+The Day 05 broker architecture was approved on 2026-12-17 and is
+recorded in ADR-198 to ADR-206.
 
 ### Latest Verification Baseline
 
@@ -157,9 +158,8 @@ and WORKLOAD_RESTART.
 
 - Database provisioning.
 - Platform monitoring dashboards.
-- Gateway and rate limiting.
-- Message broker and event streaming.
-- Load balancing and failover.
+- Event broker publishing, fetching and consumer-group
+  offsets (Day 05, in progress).
 - Storage orchestration and redundancy.
 - Production-scale high availability.
 
@@ -218,6 +218,8 @@ flowchart TD
 | common | Shared contracts, enumerations and constants |
 | control-plane | Authentication, node management, durable commands and persistence |
 | node-agent | Enrollment, resource collection, heartbeats and command execution |
+| gateway | HTTP reverse proxy, load balancing, health checks and rate limits |
+| message-broker | Persistent event broker with partitioned logs and consumer-group offsets |
 
 ### Core Persistence Architecture
 
@@ -370,6 +372,10 @@ schema definitions and persistence invariants.
     |   |-- src/main/java/
     |   |-- src/test/java/
     |   |-- pom.xml
+    |-- message-broker/
+    |   |-- src/main/java/
+    |   |-- src/test/java/
+    |   |-- pom.xml
     |-- scripts/
     |   |-- benchmark-gateway.sh
     |   |-- demo-workload-lifecycle.sh
@@ -384,11 +390,10 @@ schema definitions and persistence invariants.
     |-- .env.example
     |-- README.md
 
-The common, control-plane, node-agent and gateway modules
-are active Maven reactor modules.
+The common, control-plane, node-agent, gateway and
+message-broker modules are active Maven reactor modules.
 
-Message broker and advanced infrastructure services remain
-planned components.
+Advanced infrastructure services remain planned components.
 
 
 ## Local Development Prerequisites
@@ -609,6 +614,41 @@ answers through /apps/demo/web/. See
 [API Contracts](docs/API_CONTRACTS.md) for the routing rules,
 error codes and CLOUDFORGE_GATEWAY_* variables.
 
+## Start the Message Broker
+
+The broker is a separate process that listens on
+127.0.0.1:8091 by default and keeps its data in a private
+directory on a local Linux file system. Its configuration holds
+only SHA-256 hashes of the administrator and client tokens:
+
+```bash
+read -r BROKER_ADMIN_TOKEN < <(
+    openssl rand 32 | basenc --base64url | tr -d '='
+)
+read -r BROKER_CLIENT_TOKEN < <(
+    openssl rand 32 | basenc --base64url | tr -d '='
+)
+export CLOUDFORGE_BROKER_ADMIN_TOKEN_HASH=$(
+    printf '%s' "$BROKER_ADMIN_TOKEN" | sha256sum | cut -d' ' -f1
+)
+export CLOUDFORGE_BROKER_CLIENTS="billing=$(
+    printf '%s' "$BROKER_CLIENT_TOKEN" | sha256sum | cut -d' ' -f1
+)"
+```
+
+```bash
+mkdir -p -m 700 "$HOME/.cloudforge"
+export CLOUDFORGE_BROKER_DATA_DIR="$HOME/.cloudforge/broker"
+java -jar message-broker/target/message-broker-0.1.0-SNAPSHOT.jar
+curl -s http://127.0.0.1:8091/broker/health
+```
+
+The data directory must not be on /mnt/c or another shared,
+network or memory file system. A second broker on the same
+directory exits with code 3. See
+[API Contracts](docs/API_CONTRACTS.md) for the broker contract
+and every CLOUDFORGE_BROKER_* variable.
+
 ## Health Endpoints
 
 | Endpoint | Purpose |
@@ -616,6 +656,7 @@ error codes and CLOUDFORGE_GATEWAY_* variables.
 | GET /api/v1/health | Control Plane health response |
 | GET /actuator/health | Application and dependency health |
 | GET /gateway/health | Gateway health response |
+| GET /broker/health | Broker health response |
 
 
 ## Automated Tests
@@ -857,6 +898,7 @@ for detailed verification and delivery history.
 | Final Day 04 engineering acceptance | Passed |
 | Day 04 documentation and technical handoff | Completed |
 | Load balancer and rate limiter | Completed |
+| Broker contract and foundation | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -872,7 +914,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 197 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions and the Day 04 gateway and final acceptance decisions.
+The project documents 206 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
 
 ## Security and Development Notes
 
