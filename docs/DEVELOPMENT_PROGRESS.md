@@ -4802,8 +4802,8 @@ D4.12 was merged through pull request #46.
 | Task | Status |
 |---|---|
 | D5.00 Baseline inspection and architecture review | Complete |
-| D5.01 Broker contract and foundation | Implemented |
-| D5.02 Topic registry | Pending |
+| D5.01 Broker contract and foundation | Completed |
+| D5.02 Topic registry | Implemented |
 | D5.03 Partition selection | Pending |
 | D5.04 Append-only partition storage | Pending |
 | D5.05 Record framing and startup recovery | Pending |
@@ -4929,3 +4929,65 @@ With the busy loops, the corrected gateway suite passed
 | Gateway suite, 30 runs on one CPU | 30/30 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 3 min 20 s |
+
+D5.01 was merged through pull request #47.
+
+## D5.02 - Topic Registry
+
+Added the topic registry and the topic resources of the broker.
+The administrator creates topics with a fixed partition count for
+one configured client; the administrator lists every topic and a
+client its own. Topics are kept in topics.json with one private
+directory per topic named after an internal identifier, and they
+survive SIGTERM, SIGKILL and restarts. See ADR-207.
+
+| Requirement | Implementation |
+|---|---|
+| Topic identity | Validated name, partition count and owner; random UUID for the directory; the name is never used in a path |
+| Durable metadata | topics.json replaced atomically and forced, rw-------; strict reading |
+| Uniqueness and quotas | Serialized creation; same settings return the topic, other settings 409; topic and partition quotas |
+| Creation lifecycle | Directory before metadata; visible only after the metadata is durable; empty leftover directories removed at startup |
+| Lookup and access | Administrator or owner only; another client's topic answered as missing; partition numbers checked |
+| Failure behavior | A failed directory leaves nothing; a failed metadata write disables creation until restart |
+| Unsafe storage | Missing topic directory, data without metadata, links, foreign entries or invalid metadata stop the broker with exit code 3, nothing deleted |
+
+The packaged broker was started in Ubuntu WSL:
+
+| Runtime check | Result |
+|---|---|
+| Executable jar | 2575243 bytes, 31 broker classes |
+| Topics of an empty broker | 200 {"topics":[]} |
+| Create as client, as administrator, again, with other settings, for an unknown owner | 403, 201, 200 with the same body, 409, 400 |
+| Owner reads the topic | 200, same body as the creation |
+| Data directory | broker.format, broker.lock, topics and topics.json |
+| Permissions of topics.json, topics and the topic directory | 600, 700, 700 |
+| Topic name in a file path | 0 |
+| Topic after SIGKILL and restart | Loaded and returned unchanged |
+| Damaged topics.json | Exit code 3, file and topic directory unchanged |
+| Earlier D5.01 runtime checks | All passed |
+| Runtime checks | 43/43 passed |
+
+Six safeguards were removed one at a time in a copy of the
+source: the creation lock, the check for data in a directory
+without metadata, the owner check of lookups, the disabling of
+creation after a failed metadata write, the check for missing
+topic directories and the duplicate name check. Each time at
+least one test failed.
+
+| Verification | Result |
+|---|---:|
+| New tests | 182 |
+| Broker tests | 412 |
+| Maven clean verify tests | 10291 |
+| Passed during clean verify | 10234 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 309 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28, second attempt; the inner Docker engine did not start in the first |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6276, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 3 min 15 s |

@@ -191,9 +191,14 @@ Its responsibilities after D5.01:
   matched.
 - A limit of concurrent API requests, a health endpoint,
   /broker/health, and fixed JSON error responses.
+- A topic registry (D5.02): topics with a fixed partition count
+  and one owning client, created by the administrator, kept in
+  topics.json with one directory per topic named after an
+  internal identifier, and visible only to the administrator and
+  the owner. See ADR-207.
 
-Topics, partition logs, publishing, fetching and consumer-group
-offsets follow in D5.02 to D5.10.
+Partition logs, publishing, fetching and consumer-group offsets
+follow in D5.03 to D5.10.
 
 ```mermaid
 flowchart LR

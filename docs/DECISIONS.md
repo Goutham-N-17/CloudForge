@@ -5011,3 +5011,43 @@ timing-dependent tests before CI does.
 
 **Consequence:** The broker suite takes longer than a unit test
 suite, and the benchmark does not run in CI.
+
+## ADR-207 - Broker Topic Registry
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** Topics must survive restarts and crashes, concurrent
+creation must not produce two topics or directories for one name,
+and a client must not learn about the topics of another client.
+
+**Decision:** The registry keeps all topics in topics.json, which
+is replaced atomically, and gives each topic a random UUID that
+names its directory below topics/. Creation is serialized: the
+directory is created and forced first, then the metadata is
+replaced, and only then is the topic visible. Lookups read an
+immutable snapshot without a lock. A create request for an
+existing name returns the existing topic when the partition count
+and owner match and is refused with 409 TOPIC_EXISTS otherwise.
+Quotas count topics and partitions at creation; topics stored
+under higher limits stay. The owner must be a configured client
+when the topic is created; a topic whose owner is no longer
+configured stays and is listed by the administrator. A failed
+metadata write disables creation until restart, because its
+durable result is unknown. At startup the broker removes only an
+empty directory that no topic names; a missing topic directory, a
+directory without metadata that holds files, another entry in
+topics/ or invalid metadata stop the broker with exit code 3
+without deleting anything. Answers never contain the identifier.
+
+**Rationale:** Creating the directory before the metadata means a
+crash leaves at most an empty directory, which is safe to remove.
+Refusing everything else keeps data that an operator may need.
+Answering the topic of another client like a missing one avoids
+revealing names.
+
+**Consequence:** Topic creation costs two forced directory
+updates and one forced file. Topics cannot be deleted or
+resized in v1. After a metadata write failure, topics can be
+created again only after a restart.
