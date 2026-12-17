@@ -2616,3 +2616,36 @@ The internal identifier of a topic is never returned. A partition
 in a path is a whole number without sign or leading zeros, lower
 than the partition count; otherwise 400 INVALID_REQUEST or 404
 PARTITION_NOT_FOUND, from D5.06.
+
+## D5.03 - Broker Partition Selection
+
+See ADR-208. The publish request of D5.06 uses these rules.
+
+| Request | Partition |
+|---|---|
+| Names a partition | That partition, whether or not a key is given |
+| Has a key and names no partition | floorMod(Murmur3 x86 32-bit of the key bytes with seed 0, partition count) |
+| Has neither | The next partition of the topic in turn |
+
+| Rule | Detail |
+|---|---|
+| Key bytes | The Base64-decoded bytes exactly as sent; no character encoding is applied. An empty key is a key and maps to partition 0 |
+| Hash | MurmurHash3 x86 32-bit, blocks read as little-endian integers, seed 0, interpreted as a signed 32-bit integer |
+| Mapping | Floor modulo, never negative: a hash of -1 on 7 partitions maps to 6 |
+| Stability | The partition count of a topic never changes, so a key keeps its partition across requests, restarts and broker versions |
+| Turns | One counter per topic holds the next partition; it starts at 0 when the broker starts and never exceeds the partition count |
+| Named partition | Below 0: 400 INVALID_REQUEST; at or above the partition count: 404 PARTITION_NOT_FOUND |
+
+Examples, with the key bytes in hexadecimal:
+
+| Key | Hash | 4 partitions | 7 partitions | 32 partitions |
+|---|---:|---:|---:|---:|
+| empty | 0 | 0 | 0 | 0 |
+| 74657374 ("test") | -1167338989 | 3 | 2 | 19 |
+| 6f726465722d3432 ("order-42") | 1259446670 | 2 | 6 | 14 |
+| fffe0080 | -1762844945 | 3 | 6 | 15 |
+
+Order is guaranteed within a partition only. Records of different
+partitions have no order among each other, and concurrent
+requests have no order among each other, also within one
+partition. Keyed and named requests do not advance the turn.

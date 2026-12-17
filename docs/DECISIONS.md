@@ -5051,3 +5051,38 @@ revealing names.
 updates and one forced file. Topics cannot be deleted or
 resized in v1. After a metadata write failure, topics can be
 created again only after a restart.
+
+## ADR-208 - Broker Partition Selection
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** The partition of a record decides its order relative
+to other records. Records with one key must land in one partition
+every time, records without a key should spread evenly, and the
+choice must not serialize concurrent producers.
+
+**Decision:** A partition named in the request wins, then the
+key, then the turn of the topic. The key partition is
+floorMod(MurmurHash3 x86 32-bit of the raw key bytes with seed 0,
+partition count). Each topic has an atomic counter that holds the
+next partition between 0 and the partition count minus 1 and is
+advanced by compare-and-set; counters are created once per topic
+and start at 0 at every broker start. A named partition below 0
+is invalid and one at or above the partition count does not
+exist.
+
+**Rationale:** MurmurHash3 is a fast, well-distributed and
+widely implemented hash, so clients in other languages can
+compute the same partition. Hashing bytes avoids differences in
+character encoding. Floor modulo cannot yield a negative
+partition, unlike Math.abs of Integer.MIN_VALUE. A counter that
+wraps at the partition count can never overflow and keeps the
+distribution exact under concurrency without a lock.
+
+**Consequence:** The Java hash was compared with the reference
+implementation on 100000 random keys. The turn restarts at
+partition 0 after a restart, and keyed traffic can be uneven when
+few keys dominate. Partition counts stay fixed, as changing them
+would move keys.
