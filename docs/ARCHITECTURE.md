@@ -555,16 +555,17 @@ production security deployment.
 
 | Verification | Result |
 |---|---:|
-| Automated tests passed | 9608 |
-| Automated test suites | 269 |
-| Distributed E2E tests | 25/25 |
+| Automated tests passed | 9878 |
+| Automated test suites | 296 |
+| Distributed E2E tests | 28/28 |
 | Real Docker runtime tests | 28/28 |
 | Test failures | 0 |
 | Test errors | 0 |
-| Skipped tests | 0 |
+| Skipped tests | 1, the on-request gateway benchmark |
 | Database migrations | 4 |
-| Executable artifact integrity | 2/2 |
+| Executable artifact integrity | 3/3 |
 | Workload lifecycle demonstration | 3/3 runs |
+| Gateway benchmark tolerances | Passed |
 | Scoped security review | Passed |
 
 Detailed verification measurements and their limitations

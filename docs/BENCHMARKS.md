@@ -2285,3 +2285,222 @@ without backup traffic, failover and recovery, and a limiter
 within 0.5% of its upper bound. The gateway adds measurable
 latency and CPU per proxied request, mainly in its backend
 HTTP client.
+
+
+## D4.12 - Final Day 04 Engineering Acceptance
+
+Measured on 2026-12-17 (IST) on a Linux copy of main at
+d1ed064, the merge of pull request #45.
+
+| Component | Configuration |
+|---|---|
+| Operating system | Ubuntu 24.04.1 LTS on WSL2, kernel 6.6.87.2 |
+| Architecture | AMD64 |
+| Java runtime | OpenJDK 21.0.13.1 |
+| Maven | 3.9.16 |
+| Spring Boot | 3.5.16 |
+| PostgreSQL | 17.12 |
+| Docker Engine | 29.10.0, and 29.4.1 inside a temporary container |
+| Development database | cloudforge |
+| Isolated test database | cloudforge_test |
+
+### Source and implementation inventory
+
+| Module | Production Java files | Test-source Java files |
+|---|---:|---:|
+| Common | 12 | 7 |
+| Control Plane | 172 | 188 |
+| Node Agent | 90 | 88 |
+| Gateway | 44 | 26 |
+| Total | 318 | 309 |
+
+Total Java source files: 627, against 543 at the end of
+Day 03.
+
+Before D4.12, Day 04 changed 99 files with 12773
+insertions and 32 deletions through pull requests #34
+to #45. Day 04 added no database migration.
+
+### Final executable packaging
+
+    ./mvnw -B clean package -DskipTests
+
+Packaging completed in 19 seconds with BUILD SUCCESS for
+all five reactor projects.
+
+| Artifact | Size in bytes | Integrity | SHA-256 |
+|---|---:|---|---|
+| control-plane-0.1.0-SNAPSHOT.jar | 57963822 | Passed | 988cf474d6027940b57bf772cb0a9b57b49894490d5bd3f55d76cb1c1d0f6510 |
+| node-agent-0.1.0-SNAPSHOT.jar | 2767096 | Passed | 5dd842514016d4f3adc74109d94cbdc4ba698ec6199d4065dcd52cc4712766dd |
+| gateway-0.1.0-SNAPSHOT.jar | 2599717 | Passed | 67875f26a8f4f6aac9d1b3be0a39d2443d7228f92fa5fbfbe1965ff7c17b45a3 |
+
+The gateway executable holds 54 CloudForge classes and,
+apart from its manifest, only the bundled Jackson library.
+The Control Plane executable holds the four migrations.
+
+The fingerprints identify the verified local build and do
+not establish reproducible builds. The three executables
+were unchanged after the regression.
+
+### Complete Linux regression
+
+The regression ran with the packaged Agent and gateway and
+with the E2E and Docker tests enabled:
+
+    export AGENT_JAR="$(realpath node-agent/target/node-agent-0.1.0-SNAPSHOT.jar)"
+    export GATEWAY_JAR="$(realpath gateway/target/gateway-0.1.0-SNAPSHOT.jar)"
+    JDK_JAVA_OPTIONS="-XX:-EnableDynamicAgentLoading" \
+    ./mvnw -B test \
+        -Dcloudforge.e2e.enabled=true \
+        "-Dcloudforge.e2e.agent.jar=$AGENT_JAR" \
+        "-Dcloudforge.e2e.gateway.jar=$GATEWAY_JAR" \
+        -Dcloudforge.docker.enabled=true
+
+| Module | Tests | Passed | Skipped | Suites |
+|---|---:|---:|---:|---:|
+| Common | 260 | 260 | 0 | 7 |
+| Control Plane | 4015 | 4014 | 1 | 179 |
+| Node Agent | 5342 | 5342 | 0 | 86 |
+| Gateway | 262 | 262 | 0 | 24 |
+| Total | 9879 | 9878 | 1 | 296 |
+
+Failures: 0.
+
+Errors: 0.
+
+The skipped test is GatewayBenchmarkE2eTest, which runs
+only through scripts/benchmark-gateway.sh.
+
+| Distributed suite | Tests |
+|---|---:|
+| CommandExecutionE2eTest | 20 |
+| WorkloadLifecycleE2eTest | 5 |
+| GatewayE2eTest | 3 |
+| DockerWorkloadRuntimeIntegrationTest | 28 |
+
+### Regression duration comparison
+
+| Regression | Tests | Duration |
+|---|---:|---:|
+| Final Day 03, 2026-12-15 | 9608 | 10 minutes 26 seconds |
+| Final Day 04, 2026-12-17 | 9879 | 12 minutes 59 seconds |
+
+Of the 153 seconds of increase, GatewayE2eTest took 95.4
+seconds and the gateway module 12.1 seconds. Both durations
+were measured once on the same machine.
+
+| Reactor project | Duration |
+|---|---:|
+| Common | 3.390 seconds |
+| Control Plane | 8 minutes 37 seconds |
+| Node Agent | 4 minutes 3 seconds |
+| Gateway | 12.136 seconds |
+
+### Timing-sensitive test stability
+
+Before the D4.12 push, the gates ran:
+
+| Gate | Result |
+|---|---|
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5864 run, 0 failures |
+| Distributed E2E gate, three runs | 3 x 28/28 |
+
+During D4.11, one E2E run failed after the host slept for
+about eight hours in the middle of a workload test; both
+repeats on the same build passed.
+
+### Development database migration
+
+Day 04 added no migration. A pg_dump copy of the
+development database was restored into a temporary
+PostgreSQL 17 container and started with the Day 04
+Control Plane executable.
+
+| Check | Result |
+|---|---|
+| Dump and restore errors | 0 and 0 |
+| Migration history before | V1 to V3, successful |
+| Control Plane health | UP after 8965 ms |
+| Migration history after | V1 to V4, successful |
+| Tables before and after | 6 and 13 |
+| Row counts of the six earlier tables | Preserved |
+
+The development database itself was only read. It
+remains at V3 with its 2 nodes until the next Control
+Plane start applies V4.
+
+### Workload lifecycle demonstration
+
+scripts/demo-workload-lifecycle.sh ran three times against
+a temporary PostgreSQL database with the packaged
+artifacts.
+
+| Run | Result | Duration |
+|---|---|---:|
+| 1 | Passed | 50 seconds |
+| 2 | Passed | 51 seconds |
+| 3 | Passed | 46 seconds |
+
+No operator or enrollment token appeared in the output or
+the logs of any run. The demonstration containers and the
+temporary databases were removed, and the containers and
+volumes of the host were unchanged.
+
+### Scoped security verification
+
+| Security verification | Result |
+|---|---:|
+| Tracked text files scanned | 658 |
+| Private keys, cloud keys or access tokens | 0 |
+| Quoted secret-like values outside tests | 1 |
+| Quoted secret-like values in tests | 2 |
+| Sensitive files tracked or ever added | 0 |
+| Migrations changed after their first commit | 0 |
+| Whitespace errors in Day 04 changes | 0 |
+| Trailing-space lines in tracked text files | 0 |
+
+The value outside tests is the name of the variable
+CLOUDFORGE_GATEWAY_TOKEN. The test values are the synthetic
+gateway token of a route source test and the duplicate-token
+string of a DTO boundary test.
+
+The gateway accepts only a loopback listen address, sends
+its token only to the configured Control Plane URL and does
+not print it. The Control Plane stores only the SHA-256 hash of
+the gateway token. The D4.11 runtime gates found no token in
+the gateway or Control Plane logs.
+
+.env.example is the only tracked environment file and holds
+a placeholder. .env is ignored by Git.
+
+The workflow requests read access to repository contents,
+uses no repository secrets and has no pull_request_target
+trigger. Actions are referenced by major version tags.
+
+No dependency or container image scanning is configured.
+
+### Measurement and acceptance limitations
+
+- The measurements describe local development verification,
+  not production performance or capacity.
+- Automated test counts do not represent code coverage.
+- The gateway benchmark runs on request, not in CI; its
+  results are in D4.11.
+- The gateway runs on the host of the containers and reaches
+  only loopback-published ports; cross-node routing is not
+  implemented.
+- Docker 29.4.1 ran inside a temporary Docker-in-Docker
+  container. Its engine did not start on the first attempt
+  in the D4.09 and D4.11 gates; each run passed
+  when repeated. It started on the first attempt in the
+  D4.12 gates.
+- The credential scan was heuristic and not a complete
+  audit of the Git history.
+
+### Acceptance conclusion
+
+The final Day 04 build, complete regression, migration of
+a development database copy, workload lifecycle
+demonstration and scoped security verification passed
+within the defined implementation scope.

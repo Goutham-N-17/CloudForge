@@ -1,3 +1,421 @@
+# CloudForge - Day 04 Technical Handoff
+
+**Date:** 2026-12-17 (IST)
+
+**Next sprint:** Day 05 - Persistent Event Broker
+
+**Status:** Local engineering acceptance passed.
+Final GitHub delivery of D4.12 is in progress.
+
+## 1. Delivery Baseline
+
+- Repository: https://github.com/Goutham-N-17/CloudForge
+- Day 04 baseline: 872f4fa, the merge of pull request #33.
+- Last merged implementation: d1ed064, pull request #45.
+- D4.00 through D4.11: completed and merged.
+- D4.12: final acceptance, packaging and handoff, delivered
+  through its own pull request.
+
+| Task | Pull request | Merge commit |
+|---|---:|---|
+| D4.00 Baseline inspection and D4.01 Gateway foundation | #34 | 66c6e1d |
+| D4.02 Reverse proxy | #35 | 8cc87ec |
+| D4.03 Backends from the Control Plane | #36 | 3e578f4 |
+| Gateway listener without Nagle delay | #37 | 2f72866 |
+| D4.04 Round robin | #38 | 3ded494 |
+| D4.05 Active-backup | #39 | f24286e |
+| D4.06 Backend health monitoring | #40 | 6c09656 |
+| D4.07 Failover and error handling | #41 | 1933c31 |
+| D4.08 Token bucket | #42 | a351c46 |
+| D4.09 Bounded client limiter | #43 | b8366f8 |
+| D4.10 Rate limit policies | #44 | a82b3bf |
+| D4.11 Real workload gateway E2E and benchmarks | #45 | d1ed064 |
+
+The D4.12 merge commit and its main branch CI result must
+be read from GitHub after delivery.
+
+## 2. Current Architecture
+
+CloudForge consists of four Maven modules:
+
+| Module | Responsibility |
+|---|---|
+| common | Shared contracts and utilities |
+| control-plane | Nodes, commands, deployments, scheduling, reconciliation and gateway routes |
+| node-agent | Resource collection, command execution and Docker containers |
+| gateway | HTTP reverse proxy, load balancing, health checks and rate limits |
+
+The Control Plane remains a modular monolith and the only
+component that accesses PostgreSQL.
+
+The gateway is a separate plain Java process without Spring.
+It listens on 127.0.0.1:8090 by default and reads its routes
+every 2 seconds from GET /api/v1/gateway/routes with a
+gateway token. It keeps no state in a database: routes,
+health states and rate limit buckets live in its memory.
+
+The gateway forwards /apps/{project}/{application}/{rest} to
+127.0.0.1:{hostPort} of each RUNNING deployment of the
+application, because containers publish their ports on the
+loopback address of the host.
+
+## 3. Verified Day 04 Implementation
+
+- Gateway module with a validated configuration that accepts
+  only a loopback listen address.
+- Reverse proxy for GET, HEAD, POST, PUT, PATCH, DELETE and
+  OPTIONS with path, query and body, hop-by-hop header
+  removal, X-Forwarded headers, body limits and timeouts.
+- Routes from a read-only Control Plane endpoint protected by
+  a separate gateway token whose SHA-256 hash the Control
+  Plane stores.
+- Round robin among healthy backends, exact under
+  concurrency.
+- Active-backup with the oldest deployment as primary and
+  automatic failback.
+- Health probes every second with a 500 ms timeout, down
+  after 3 failures, up after 2 successes; a new backend is
+  UNKNOWN until its first success.
+- 503 NO_HEALTHY_BACKEND without a healthy backend and no
+  automatic retries.
+- Token bucket on monotonic time with Retry-After rounded up.
+- Per-route, per-client limits in a bounded table of 10000
+  keys by default; only full buckets are evicted and a shared
+  overflow bucket applies when the table is full.
+- 429 RATE_LIMITED; the client is the TCP peer, and
+  X-Forwarded-For is read only from configured trusted
+  proxies.
+- Gateway E2E tests with two real nginx workloads, and an
+  on-request benchmark with tolerances fixed in the test.
+
+## 4. Engineering Acceptance
+
+| Metric | Verified result |
+|---|---:|
+| Production Java files | 318 |
+| Test-source Java files | 309 |
+| Total Java source files | 627 |
+| Automated tests | 9879 |
+| Passing automated tests | 9878 |
+| Executed test suites | 296 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped tests | 1, the on-request benchmark |
+| Distributed E2E tests | 28/28 |
+| Real Docker runtime tests, Docker 29.10.0 | 28/28 |
+| Real Docker runtime tests, Docker 29.4.1 | 28/28 |
+| Workload lifecycle demonstration runs | 3/3 |
+| Executable artifact integrity | 3/3 |
+| Database migrations | 4 |
+| Architecture decision records | 197 |
+
+The E2E and Docker tests are included in the complete
+regression of 9879 tests.
+
+Final Linux regression duration: 12 minutes 59 seconds.
+
+Clean packaging duration: 19 seconds.
+
+Test counts are not code coverage measurements.
+
+Gateway benchmark of D4.11, 16 client threads, 20 seconds
+per mode:
+
+| Measurement | Result |
+|---|---:|
+| Requests a second, direct to one backend | 886.7 |
+| Requests a second, round robin | 322.8 |
+| Requests a second, active-backup | 400.6 |
+| Round robin distribution | 3714 / 3714 |
+| Active-backup distribution | 9548 / 0 |
+| Limiter accepted of its upper bound | 1695 of 1703 |
+| Failover under load | 4488 ms |
+| Recovery under load | 1484 ms |
+
+See D4.11 and D4.12 in BENCHMARKS.md for the measurements
+and their limitations.
+
+## 5. Development Environment
+
+Windows repository:
+
+    C:\SEM-07\Cloud_Project
+
+Ubuntu WSL repository:
+
+    /mnt/c/SEM-07/Cloud_Project
+
+| Component | Verified environment |
+|---|---|
+| Linux distribution | Ubuntu 24.04.1 LTS |
+| WSL kernel | 6.6.87.2-microsoft-standard-WSL2 |
+| Java and javac | 21.0.13.1 |
+| Maven Wrapper distribution | 3.9.16 |
+| Spring Boot | 3.5.16 |
+| PostgreSQL | 17.12 |
+| Docker client | 29.10.1 |
+| Docker server | 29.10.0 |
+| Docker API | 1.57 |
+| Docker Compose | 5.8.0 |
+| Storage driver | overlay2 |
+| Cgroup driver and version | systemd, 2 |
+
+Observed on 2026-12-17: 12 logical CPUs and 7 GiB of
+memory visible to WSL. These are environment snapshots,
+not workload capacity.
+
+## 6. Docker Runtime Prerequisites
+
+- The Agent user needs access to the Docker socket.
+- The E2E tests, the benchmark and the demonstration use
+  nginx:alpine and pull it when it is missing.
+- Published container ports bind to 127.0.0.1 only, so the
+  gateway must run on the host of the containers.
+- CloudForge containers are named cloudforge-<workloadId>
+  and carry the labels com.cloudforge.managed,
+  com.cloudforge.node-id, com.cloudforge.workload-id and
+  com.cloudforge.generation.
+- The Agent never removes containers. Stopped containers
+  remain until an operator removes them.
+- Remove only containers whose labels name a node of the
+  current test or demonstration.
+
+## 7. PostgreSQL Baseline
+
+| Database | Purpose | Migration version |
+|---|---|---|
+| cloudforge | Development runtime | V3 |
+| cloudforge_test | Automated tests | V4 |
+
+Day 04 added no migration. The development database keeps
+its 2 nodes. The Control Plane applies V4 at its next start;
+D4.12 verified this again on a copy of the database with the
+Day 04 executable.
+
+Migrations V1 to V4 are immutable. Day 05 schema changes
+require a new migration.
+
+Never use cloudforge_test for manual runs or the
+demonstration, and never use cloudforge for tests.
+
+## 8. API Contracts
+
+Control Plane endpoint added in Day 04:
+
+| Method | Path | Caller |
+|---|---|---|
+| GET | /api/v1/gateway/routes | Gateway |
+
+Gateway endpoints, on 127.0.0.1:8090 by default:
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET, HEAD | /gateway/health | Gateway health |
+| GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS | /apps/{project}/{application}/{rest} | Forwarded to a backend of the application |
+
+The routes endpoint requires the gateway token as a bearer
+token; the Control Plane stores its SHA-256 hash in
+CLOUDFORGE_GATEWAY_TOKEN_HASH. It lists deployments that are
+desired and last observed RUNNING on a READY node with a host
+port, oldest first, without node data.
+
+Gateway errors: 400 INVALID_REQUEST, 404 ROUTE_NOT_FOUND,
+405 METHOD_NOT_ALLOWED, 413 PAYLOAD_TOO_LARGE, 429
+RATE_LIMITED, 500 INTERNAL_ERROR, 502 BAD_GATEWAY, 503
+NO_HEALTHY_BACKEND, 503 GATEWAY_BUSY and 504 GATEWAY_TIMEOUT.
+
+The Day 01 to Day 03 endpoints are unchanged. See
+API_CONTRACTS.md for the routing rules, the response bodies
+and every CLOUDFORGE_GATEWAY_* variable.
+
+## 9. Gateway Routing, Health and Limits
+
+- The gateway replaces its routes only with a complete valid
+  answer that is not older than the routes in use. A failed
+  poll, for example while the Control Plane is unreachable,
+  keeps the routes in use.
+- One balancing mode applies to every route:
+  CLOUDFORGE_GATEWAY_BALANCING is round-robin or
+  active-backup.
+- Health states are kept per backend. A backend removed from
+  the routes loses its state; one that returns starts as
+  UNKNOWN.
+- A request is sent to one backend only. A failed request is
+  answered with 502 or 504, never retried.
+- Limits apply per route and client address. A route can have
+  its own capacity and rate or no limit through
+  CLOUDFORGE_GATEWAY_RATE_ROUTES.
+- /gateway/health is never limited.
+- Limits and health states are per gateway process and are
+  lost when it restarts.
+
+## 10. Operating Instructions
+
+Use Ubuntu WSL for builds, Docker and runtime verification,
+and Windows PowerShell for Git delivery.
+
+Build:
+
+    ./mvnw -B clean package -DskipTests
+
+Complete regression against cloudforge_test:
+
+    export AGENT_JAR="$(realpath node-agent/target/node-agent-0.1.0-SNAPSHOT.jar)"
+    export GATEWAY_JAR="$(realpath gateway/target/gateway-0.1.0-SNAPSHOT.jar)"
+    JDK_JAVA_OPTIONS="-XX:-EnableDynamicAgentLoading" \
+    ./mvnw -B test \
+        -Dcloudforge.e2e.enabled=true \
+        "-Dcloudforge.e2e.agent.jar=$AGENT_JAR" \
+        "-Dcloudforge.e2e.gateway.jar=$GATEWAY_JAR" \
+        -Dcloudforge.docker.enabled=true
+
+Distributed E2E gate, as in CI:
+
+    bash scripts/verify-command-e2e.sh
+
+Gateway benchmark, against cloudforge_test after a full
+build:
+
+    bash scripts/benchmark-gateway.sh
+
+Start the gateway with the gateway token, after the Control
+Plane was started with its hash:
+
+    java -jar gateway/target/gateway-0.1.0-SNAPSHOT.jar
+
+Workload lifecycle demonstration, with the PostgreSQL
+settings of a database used only for demonstrations:
+
+    bash scripts/demo-workload-lifecycle.sh
+
+Do not expose the local Control Plane or the gateway
+publicly.
+
+## 11. Preserved Executable Artifacts
+
+| Artifact | SHA-256 |
+|---|---|
+| control-plane-0.1.0-SNAPSHOT.jar | 988cf474d6027940b57bf772cb0a9b57b49894490d5bd3f55d76cb1c1d0f6510 |
+| node-agent-0.1.0-SNAPSHOT.jar | 5dd842514016d4f3adc74109d94cbdc4ba698ec6199d4065dcd52cc4712766dd |
+| gateway-0.1.0-SNAPSHOT.jar | 67875f26a8f4f6aac9d1b3be0a39d2443d7228f92fa5fbfbe1965ff7c17b45a3 |
+
+The fingerprints identify the verified local build and do
+not establish reproducible builds.
+
+## 12. Security and Known Limitations
+
+Verified protections added in Day 04:
+
+- Gateway token stored only as a SHA-256 hash in the Control
+  Plane, accepted only on the routes endpoint, and refused
+  there for the operator token and node credentials.
+- The routes endpoint returns no node identifiers, hostnames
+  or addresses.
+- The gateway listens on a loopback address only and accepts
+  a plain HTTP Control Plane URL only for a loopback host.
+- Configuration errors stop the gateway with exit code 2 and
+  name the variable without its value.
+- Rejected dot segments and absolute-form targets; no
+  backend addresses or exception details in error messages.
+- Spoofed X-Forwarded-For from an untrusted client is
+  ignored and not forwarded.
+- Rate limit storage is bounded.
+
+Known limitations:
+
+- HTTP only: no TLS termination, WebSocket or HTTP/2.
+- One gateway process: no gateway high availability, and
+  limits are not shared between gateway processes.
+- The gateway reaches only loopback-published ports on its
+  own host; cross-node routing is not implemented.
+- Requests are not retried on another backend; a request to
+  a backend that fails before it is marked UNHEALTHY fails.
+- A proxied request costs about 1.7 ms of gateway CPU,
+  mostly in the JDK HttpClient that sends it; through the
+  gateway, round robin reached about a third of the direct
+  throughput in the D4.11 benchmark.
+- One balancing mode for all routes.
+- The benchmark measures one development machine and runs
+  on request, not in CI.
+- The Day 03 limitations remain: missing workloads are
+  reported, not corrected; workloads are not moved when a
+  node fails; one operator token; no dependency or image
+  scanning; exactly-once external side effects are not
+  guaranteed.
+
+## 13. Day 05 Development Direction
+
+The development playbook defines Day 05 as a persistent
+event broker: publish to partitioned append-only logs, fetch
+by logical offset, persist consumer-group progress and
+recover safely after a restart.
+
+1. D5.00 Baseline inspection and architecture review.
+2. D5.01 Broker contract and foundation.
+3. D5.02 Topic registry.
+4. D5.03 Partition selection.
+5. D5.04 Append-only partition storage.
+6. D5.05 Record framing and startup recovery.
+7. D5.06 Producer API.
+8. D5.07 Consumer fetch API.
+9. D5.08 Logical offset index.
+10. D5.09 Persistent consumer-group offsets.
+11. D5.10 Consumer-group semantics.
+12. D5.11 Restart, concurrency and fault testing.
+13. D5.12 Benchmark, documentation and delivery.
+
+Proposed scope: a single broker process with exclusive
+storage ownership, partition-local ordering, explicit fetch
+and offset commits and bounded local persistence. It is not
+Kafka wire-compatible, replicated, highly available or
+exactly-once. Broker outages must not break the existing
+orchestration path.
+
+Decisions that need approval before code or migrations:
+module placement, HTTP contracts with authentication and
+ownership, an immutable partition count, payload and storage
+limits, record format and checksum, sync and acknowledgement
+policy, offset commit semantics, startup recovery and
+corruption handling, and testing thresholds.
+
+This is the playbook sequence, not an approved Day 05
+design.
+
+## 14. Starting Day 05
+
+Begin only after the D4.12 delivery is verified on GitHub.
+
+Synchronize local main with the verified remote main and
+confirm that the working tree is clean.
+
+Read:
+
+- README.md
+- docs/ARCHITECTURE.md
+- docs/API_CONTRACTS.md
+- docs/DATABASE_DESIGN.md
+- docs/DECISIONS.md
+- docs/BENCHMARKS.md
+- docs/DEVELOPMENT_PROGRESS.md
+- docs/DAILY_HANDOFF.md
+- The development playbook
+
+Source code and applied migrations remain authoritative
+for exact implementation details.
+
+---
+
+**Historical checkpoint notice**
+
+The Day 03 technical handoff follows below.
+
+Its environment snapshots, test counts, implementation status
+and pending tasks describe the earlier Day 03 checkpoint.
+
+The Day 04 handoff above defines the current baseline.
+
+---
+
 # CloudForge - Day 03 Technical Handoff
 
 **Date:** 2026-12-15 (IST)
