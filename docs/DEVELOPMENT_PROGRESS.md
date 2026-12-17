@@ -4803,8 +4803,8 @@ D4.12 was merged through pull request #46.
 |---|---|
 | D5.00 Baseline inspection and architecture review | Complete |
 | D5.01 Broker contract and foundation | Completed |
-| D5.02 Topic registry | Implemented |
-| D5.03 Partition selection | Pending |
+| D5.02 Topic registry | Completed |
+| D5.03 Partition selection | Implemented |
 | D5.04 Append-only partition storage | Pending |
 | D5.05 Record framing and startup recovery | Pending |
 | D5.06 Producer API | Pending |
@@ -4991,3 +4991,63 @@ least one test failed.
 | Gateway suite, 30 runs on one CPU | 30/30 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 3 min 15 s |
+
+D5.02 was merged through pull request #48. GitHub answered the
+first merge requests with server errors; the merge succeeded when
+retried with the same head commit.
+
+## D5.03 - Partition Selection
+
+Added the partition selector of the broker. A partition named in
+the request wins, then the partition of the record key, then the
+next partition of the topic in turn. See ADR-208. The producer
+API of D5.06 uses it.
+
+| Requirement | Implementation |
+|---|---|
+| Keyed routing | MurmurHash3 x86 32-bit over the raw key bytes, seed 0; floor modulo, never negative |
+| Unkeyed routing | One atomic counter per topic holding the next partition; compare-and-set, no overflow |
+| Explicit partition | Precedence over the key; below 0 invalid, beyond the topic PARTITION_NOT_FOUND |
+| Ordering semantics | Order within a partition only; none across partitions or concurrent producers |
+| No global lock | Keyed selection is a pure function; counters are read without a lock after their creation |
+
+The Java hash was compared with the mmh3 library, which wraps
+the reference C implementation, on 100000 random keys of 0 to
+300 bytes: 0 differences. The tests also check the published test
+vectors of MurmurHash3.
+
+| Selection test | Result |
+|---|---|
+| Fixed keys against reference partitions | 10/10 |
+| 10000 keys with a second selector, as after a restart | Same partitions |
+| 12 boundary hashes, including Integer.MIN_VALUE, on 1 to 256 partitions | All within the topic |
+| 80000 keys on 8 partitions | Every partition between 9000 and 11000 |
+| 3000000 turns on 7 partitions | Exact sequence |
+| 16 threads x 10003 turns on 7 partitions | Counts differ by at most 1; next turn continues |
+| Named partitions 0 to 31; -1 and 4 on 4 partitions | Accepted; INVALID_PARTITION and PARTITION_NOT_FOUND |
+
+Seven faults were introduced one at a time in a copy of the
+source: remainder instead of floor modulo, a counter update that
+is not atomic, another hash seed, the key before the named
+partition, negative partitions accepted, one block byte read
+wrongly and the length not mixed into the hash. Each time at
+least one test failed.
+
+| Verification | Result |
+|---|---:|
+| New tests | 49 |
+| Broker tests | 461 |
+| Maven clean verify tests | 10340 |
+| Passed during clean verify | 10283 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 311 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6325, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged broker runtime checks | 43/43 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 3 min 56 s |

@@ -196,9 +196,13 @@ Its responsibilities after D5.01:
   topics.json with one directory per topic named after an
   internal identifier, and visible only to the administrator and
   the owner. See ADR-207.
+- Partition selection (D5.03): a partition named in the request,
+  else the partition of the key by Murmur3 over its bytes, else
+  the next partition of the topic in turn, without a lock. See
+  ADR-208.
 
 Partition logs, publishing, fetching and consumer-group offsets
-follow in D5.03 to D5.10.
+follow in D5.04 to D5.10.
 
 ```mermaid
 flowchart LR
