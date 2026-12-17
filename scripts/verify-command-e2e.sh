@@ -7,7 +7,7 @@ set -euo pipefail
 #
 # Prerequisite:
 # A successful full Maven build must have packaged the
-# current Node Agent executable.
+# current Node Agent and gateway executables.
 # ============================================================
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,11 +16,15 @@ cd "$ROOT_DIR"
 
 AGENT_JAR="$ROOT_DIR/node-agent/target/node-agent-0.1.0-SNAPSHOT.jar"
 
+GATEWAY_JAR="$ROOT_DIR/gateway/target/gateway-0.1.0-SNAPSHOT.jar"
+
 REPORTS="$ROOT_DIR/control-plane/target/surefire-reports"
 
 COMMAND_REPORT="$REPORTS/TEST-com.cloudforge.controlplane.command.e2e.CommandExecutionE2eTest.xml"
 
 WORKLOAD_REPORT="$REPORTS/TEST-com.cloudforge.controlplane.command.e2e.WorkloadLifecycleE2eTest.xml"
+
+GATEWAY_REPORT="$REPORTS/TEST-com.cloudforge.controlplane.command.e2e.GatewayE2eTest.xml"
 
 # ============================================================
 # 1. Environment validation
@@ -51,6 +55,12 @@ if [[ ! -r "$AGENT_JAR" ]]; then
     exit 1
 fi
 
+if [[ ! -r "$GATEWAY_JAR" ]]; then
+    echo "ERROR: Gateway executable JAR is missing or not readable."
+    echo "Run ./mvnw -B clean verify first."
+    exit 1
+fi
+
 # The workload lifecycle tests start real containers.
 if ! docker version --format '{{.Server.Version}}' > /dev/null; then
     echo "ERROR: Docker Engine is not reachable."
@@ -61,6 +71,7 @@ echo "Database: ${POSTGRES_DB}"
 echo "Database host: ${POSTGRES_HOST:-127.0.0.1}"
 echo "Database port: ${POSTGRES_PORT:-5433}"
 echo "Agent executable: $AGENT_JAR"
+echo "Gateway executable: $GATEWAY_JAR"
 
 # ============================================================
 # 2. Verify executable packaging
@@ -123,28 +134,63 @@ print("Agent executable packaging: PASS")
 
 PY
 
+python3 - "$GATEWAY_JAR" <<'PY'
+
+import sys
+from zipfile import ZipFile
+
+with ZipFile(sys.argv[1]) as archive:
+
+    entries = set(archive.namelist())
+
+    required = {
+        "com/cloudforge/gateway/GatewayApplication.class",
+        "com/cloudforge/gateway/balance/LoadBalancer.class",
+        "com/cloudforge/gateway/health/HealthMonitor.class",
+        "com/cloudforge/gateway/limit/RateLimiter.class",
+    }
+
+    missing = required - entries
+
+    if missing:
+        raise SystemExit(f"Missing gateway classes: {sorted(missing)}")
+
+    for prefix in ("org/junit/", "org/opentest4j/", "org/springframework/"):
+        if any(entry.startswith(prefix) for entry in entries):
+            raise SystemExit(f"Unexpected dependency packaged into gateway: {prefix}")
+
+    manifest = archive.read("META-INF/MANIFEST.MF").decode("utf-8")
+
+    if "Main-Class: com.cloudforge.gateway.GatewayApplication" not in manifest:
+        raise SystemExit("Invalid gateway executable entry point")
+
+print("Gateway executable packaging: PASS")
+
+PY
+
 # ============================================================
 # 3. Remove any stale E2E test report
 # ============================================================
 
-rm -f "$COMMAND_REPORT" "$WORKLOAD_REPORT"
+rm -f "$COMMAND_REPORT" "$WORKLOAD_REPORT" "$GATEWAY_REPORT"
 
 # ============================================================
 # 4. Execute actual E2E tests
 # ============================================================
 
 ./mvnw -B -pl control-plane -am \
-    -Dtest=CommandExecutionE2eTest,WorkloadLifecycleE2eTest \
+    -Dtest=CommandExecutionE2eTest,WorkloadLifecycleE2eTest,GatewayE2eTest \
     -Dsurefire.failIfNoSpecifiedTests=false \
     -Dcloudforge.e2e.enabled=true \
     "-Dcloudforge.e2e.agent.jar=$AGENT_JAR" \
+    "-Dcloudforge.e2e.gateway.jar=$GATEWAY_JAR" \
     test
 
 # ============================================================
 # 5. Verify fresh test report
 # ============================================================
 
-python3 - "$COMMAND_REPORT" "$WORKLOAD_REPORT" <<'PY'
+python3 - "$COMMAND_REPORT" "$WORKLOAD_REPORT" "$GATEWAY_REPORT" <<'PY'
 
 import sys
 from pathlib import Path
@@ -154,6 +200,7 @@ import xml.etree.ElementTree as ET
 suites = [
     (Path(sys.argv[1]), 20),
     (Path(sys.argv[2]), 5),
+    (Path(sys.argv[3]), 3),
 ]
 
 print("=" * 60)

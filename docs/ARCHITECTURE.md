@@ -521,8 +521,6 @@ production security deployment.
 - Replacement of a deployment by a newer release.
 - Database provisioning.
 - Monitoring dashboards.
-- Gateway forwarding, load balancing, failover and rate
-  limiting (Day 04).
 - Message broker and event streaming.
 - Storage orchestration and redundancy.
 - Distributed coordination and high availability.
@@ -2524,9 +2522,9 @@ Database observations independently verify durable result state.
 
 ### Verification boundaries
 
-The complete distributed E2E suite contains twenty-five
-tests: twenty command tests and, since D3.11, five workload
-tests.
+The complete distributed E2E suite contains twenty-eight
+tests: twenty command tests, since D3.11 five workload tests
+and, since D4.11, three gateway tests with real workloads.
 
 Seven independent proxy tests verify HTTP forwarding,
 interception, concurrent heartbeat traffic and cleanup.
