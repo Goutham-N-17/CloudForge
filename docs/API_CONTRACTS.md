@@ -2649,3 +2649,31 @@ Order is guaranteed within a partition only. Records of different
 partitions have no order among each other, and concurrent
 requests have no order among each other, also within one
 partition. Keyed and named requests do not advance the turn.
+
+
+## D5.04 - Broker Partition Storage
+
+D5.04 adds no endpoint. It fixes the results the publish request
+of D5.06 will return when it appends to a partition. See ADR-209.
+
+| Append result | Response in D5.06 |
+|---|---|
+| Written and, with the sync policy always, forced | Success with the first offset |
+| Batch passes the partition size limit or the free disk minimum | 507 STORAGE_FULL; nothing is written |
+| Partition fenced after a failed write or force | 503 PARTITION_UNAVAILABLE until restart |
+| Partition quarantined at startup | 503 PARTITION_UNAVAILABLE |
+
+| Bound | Default | Enforced by |
+|---|---:|---|
+| Value | 1 MiB | The append checks every record |
+| Key | 256 bytes | The append checks every record |
+| Batch | 100 records, 4 MiB | The append checks the batch |
+| Partition log | 1 GiB | The append, before writing |
+| Free disk | 512 MiB | The append, before writing |
+| Open log channels | 256 | One per partition, bounded by the total partition quota |
+| Requests in flight | 64 | The concurrency limit of D5.01 |
+
+A refused append writes nothing and never reports success. An
+acknowledged record keeps its offset after a restart; with the
+sync policy os an acknowledged record survives a process crash
+but not the loss of power.

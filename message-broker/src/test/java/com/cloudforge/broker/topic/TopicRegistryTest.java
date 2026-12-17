@@ -408,7 +408,7 @@ class TopicRegistryTest {
 
         assertEquals(List.of(kept.id().toString()), entries(topics()));
         assertEquals(1, restarted.topicCount());
-        assertTrue(logs.contains("Removed 1 empty topic directories of an unfinished creation"), logs.toString());
+        assertTrue(logs.contains("Removed 1 topic directories of an unfinished creation"), logs.toString());
     }
 
     @Test
@@ -427,6 +427,36 @@ class TopicRegistryTest {
     }
 
     @Test
+    void shouldRemoveTheUnfinishedPartitionsOfACreation() throws Exception {
+
+        Topic kept = open().create(INVOICES, 1, BILLING).topic();
+        Path orphan = topics().resolve(UUID.randomUUID().toString());
+        Files.createDirectory(orphan, PosixFilePermissions.asFileAttribute(TopicRegistry.PRIVATE_DIRECTORY));
+        TopicRegistry.completePartitions(orphan, 3);
+        Files.delete(orphan.resolve("2").resolve(TopicRegistry.PARTITION_LOG_FILE));
+
+        TopicRegistry restarted = open();
+
+        assertEquals(List.of(kept.id().toString()), entries(topics()));
+        assertEquals(1, restarted.topicCount());
+        assertTrue(logs.contains("Removed 1 topic directories of an unfinished creation"), logs.toString());
+    }
+
+    @Test
+    void shouldRefuseAnUnfinishedCreationWhosePartitionLogHoldsData() throws Exception {
+
+        open();
+        Path orphan = topics().resolve(UUID.randomUUID().toString());
+        Files.createDirectory(orphan, PosixFilePermissions.asFileAttribute(TopicRegistry.PRIVATE_DIRECTORY));
+        TopicRegistry.completePartitions(orphan, 2);
+        Path log = Files.write(orphan.resolve("1").resolve(TopicRegistry.PARTITION_LOG_FILE), new byte[] {7});
+
+        assertEquals("A topic directory without metadata holds data", failure());
+        assertArrayEquals(new byte[] {7}, Files.readAllBytes(log));
+        assertEquals(List.of("0", "1"), entries(orphan));
+    }
+
+    @Test
     void shouldRefuseADirectoryWithoutMetadataThatHoldsData() throws Exception {
 
         open();
@@ -439,9 +469,145 @@ class TopicRegistryTest {
     }
 
     @Test
+    void shouldCreateAPrivateDirectoryAndEmptyLogForEveryPartition() throws Exception {
+
+        TopicRegistry registry = open();
+        Topic topic = registry.create(INVOICES, 3, BILLING).topic();
+        Path directory = registry.directory(topic);
+
+        assertEquals(List.of("0", "1", "2"), entries(directory));
+
+        for (int partition = 0; partition < 3; partition++) {
+            Path file = registry.partitionLogFile(topic, partition);
+            assertEquals(directory.resolve(Integer.toString(partition)).resolve("partition.log"), file);
+            assertEquals(List.of("partition.log"), entries(file.getParent()));
+            assertEquals("rwx------", permissions(file.getParent()));
+            assertEquals("rw-------", permissions(file));
+            assertEquals(0, Files.size(file));
+        }
+
+        assertThrows(IllegalArgumentException.class, () -> registry.partitionLogFile(topic, 3));
+        assertThrows(IllegalArgumentException.class, () -> registry.partitionLogFile(topic, -1));
+    }
+
+    @Test
+    void shouldCreateThePartitionsOfATopicStoredWithoutThem() throws Exception {
+
+        Topic topic = open().create(INVOICES, 2, BILLING).topic();
+        Path directory = topics().resolve(topic.id().toString());
+        deletePartitions(directory);
+
+        TopicRegistry restarted = open();
+
+        assertEquals(List.of("0", "1"), entries(directory));
+        assertEquals(0, Files.size(restarted.partitionLogFile(topic, 1)));
+        assertEquals("rw-------", permissions(restarted.partitionLogFile(topic, 1)));
+        assertTrue(logs.contains("Created the missing partition logs of 1 topics"), logs.toString());
+
+        logs.clear();
+        open();
+        assertFalse(logs.stream().anyMatch(line -> line.startsWith("Created the missing")), logs.toString());
+    }
+
+    @Test
+    void shouldCompleteThePartitionsOfAnUpgradeThatStoppedPartWay() throws Exception {
+
+        Topic topic = open().create(INVOICES, 4, BILLING).topic();
+        Path directory = topics().resolve(topic.id().toString());
+        Files.delete(directory.resolve("3").resolve(TopicRegistry.PARTITION_LOG_FILE));
+        Files.delete(directory.resolve("3"));
+        Files.delete(directory.resolve("2").resolve(TopicRegistry.PARTITION_LOG_FILE));
+
+        open();
+
+        assertEquals(List.of("0", "1", "2", "3"), entries(directory));
+        assertTrue(Files.isRegularFile(directory.resolve("2").resolve(TopicRegistry.PARTITION_LOG_FILE)));
+        assertTrue(Files.isRegularFile(directory.resolve("3").resolve(TopicRegistry.PARTITION_LOG_FILE)));
+    }
+
+    @Test
+    void shouldRefuseAMissingPartitionLogOfATopicWithData() throws Exception {
+
+        Topic topic = open().create(INVOICES, 2, BILLING).topic();
+        Path directory = topics().resolve(topic.id().toString());
+        Path kept = Files.write(directory.resolve("0").resolve(TopicRegistry.PARTITION_LOG_FILE), new byte[] {1});
+        Files.delete(directory.resolve("1").resolve(TopicRegistry.PARTITION_LOG_FILE));
+
+        assertEquals("A partition log of a topic is missing", failure());
+        assertEquals(List.of(), entries(directory.resolve("1")));
+        assertArrayEquals(new byte[] {1}, Files.readAllBytes(kept));
+    }
+
+    @Test
+    void shouldRefuseUnexpectedEntriesInATopicDirectory() throws Exception {
+
+        Topic topic = open().create(INVOICES, 2, BILLING).topic();
+        Path directory = topics().resolve(topic.id().toString());
+        Path extra = Files.createDirectory(directory.resolve("2"),
+                PosixFilePermissions.asFileAttribute(TopicRegistry.PRIVATE_DIRECTORY));
+
+        assertEquals("A partition directory of a topic is not valid", failure());
+
+        Files.delete(extra);
+        Path file = Files.createFile(directory.resolve("notes"));
+        assertEquals("A partition directory of a topic is not valid", failure());
+
+        Files.delete(file);
+        Path stray = Files.createFile(directory.resolve("0").resolve("partition.log.old"));
+        assertEquals("A partition directory of a topic is not valid", failure());
+
+        Files.delete(stray);
+        open();
+    }
+
+    @Test
+    void shouldRefusePartitionsThatAreNotPrivate() throws Exception {
+
+        Topic topic = open().create(INVOICES, 1, BILLING).topic();
+        Path partition = topics().resolve(topic.id().toString()).resolve("0");
+        Path file = partition.resolve(TopicRegistry.PARTITION_LOG_FILE);
+
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
+        assertEquals("A partition log of a topic is not valid", failure());
+
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+        Files.setPosixFilePermissions(partition, PosixFilePermissions.fromString("rwxr-xr-x"));
+        assertEquals("A partition directory of a topic is not valid", failure());
+
+        Files.setPosixFilePermissions(partition, TopicRegistry.PRIVATE_DIRECTORY);
+        Files.delete(file);
+        Path outside = Files.write(temporary.resolve("outside.log"), new byte[] {1});
+        Files.createSymbolicLink(file, outside);
+        assertEquals("A partition log of a topic is not valid", failure());
+        assertArrayEquals(new byte[] {1}, Files.readAllBytes(outside));
+    }
+
+    @Test
+    void shouldCheckEveryTopicBeforeCreatingMissingPartitions() throws Exception {
+
+        TopicRegistry registry = open();
+        Topic upgraded = registry.create(INVOICES, 2, BILLING).topic();
+        Topic damaged = registry.create(PAYMENTS, 1, BILLING).topic();
+        Path upgradedDirectory = topics().resolve(upgraded.id().toString());
+        deletePartitions(upgradedDirectory);
+        Files.createFile(topics().resolve(damaged.id().toString()).resolve("notes"));
+
+        assertEquals("A partition directory of a topic is not valid", failure());
+        assertEquals(List.of(), entries(upgradedDirectory));
+    }
+
+    private static void deletePartitions(Path directory) throws IOException {
+        for (String partition : entries(directory)) {
+            Files.delete(directory.resolve(partition).resolve(TopicRegistry.PARTITION_LOG_FILE));
+            Files.delete(directory.resolve(partition));
+        }
+    }
+
+    @Test
     void shouldRefuseMissingTopicDirectories() throws Exception {
 
         Topic topic = open().create(INVOICES, 1, BILLING).topic();
+        deletePartitions(topics().resolve(topic.id().toString()));
         Files.delete(topics().resolve(topic.id().toString()));
 
         assertEquals("A topic directory is missing", failure());
@@ -690,12 +856,14 @@ class TopicRegistryTest {
         volatile boolean failMetadataAfterReplace;
 
         @Override
-        public void createDirectory(Path directory) throws IOException {
+        public void createTopic(Path directory, int partitions) throws IOException {
             if (failDirectory) {
-                Files.createDirectory(directory);
+                // Fails part way: the topic directory and its first partition exist.
+                Files.createDirectory(directory, PosixFilePermissions.asFileAttribute(TopicRegistry.PRIVATE_DIRECTORY));
+                TopicRegistry.completePartitions(directory, 1);
                 throw new IOException("injected");
             }
-            TopicRegistry.DURABLE_FILES.createDirectory(directory);
+            TopicRegistry.DURABLE_FILES.createTopic(directory, partitions);
         }
 
         @Override
@@ -717,7 +885,7 @@ class TopicRegistryTest {
         TopicRegistry registry = open(files);
         files.failDirectory = true;
 
-        assertEquals(TopicException.Reason.STORAGE_FAILED, refused(() -> registry.create(INVOICES, 1, BILLING)));
+        assertEquals(TopicException.Reason.STORAGE_FAILED, refused(() -> registry.create(INVOICES, 3, BILLING)));
         assertEquals(List.of(), entries(topics()));
         assertEquals(List.of(), registry.list(Principal.ADMIN));
         assertFalse(Files.exists(metadata()));
@@ -751,7 +919,7 @@ class TopicRegistryTest {
         assertFalse(failing.create(PAYMENTS, 1, BILLING).created());
         assertArrayEquals(stored, Files.readAllBytes(metadata()));
 
-        // The restart removes the empty directory of the failed creation.
+        // The restart removes the unfinished directory of the failed creation.
         TopicRegistry restarted = open();
         assertEquals(List.of(existing), restarted.list(Principal.ADMIN));
         assertEquals(List.of(existing.id().toString()), entries(topics()));

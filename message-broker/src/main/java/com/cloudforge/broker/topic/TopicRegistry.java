@@ -39,12 +39,14 @@ import java.util.regex.Pattern;
  * The topics of the broker, kept in topics.json in the data
  * directory with one directory per topic below topics/.
  *
- * <p>A topic is created in this order: its directory is created
- * and made durable, then the new metadata replaces topics.json
- * atomically, and only then does the topic become visible. A crash
- * in between leaves an empty directory that no metadata names; the
- * next start removes it. A directory that no metadata names but that
- * holds files is never removed: the broker refuses to start.
+ * <p>A topic is created in this order: its directory, one directory
+ * per partition and an empty log file in each are created and made
+ * durable, then the new metadata replaces topics.json atomically,
+ * and only then does the topic become visible. A crash in between
+ * leaves a directory that no metadata names and that holds no
+ * record; the next start removes it. A directory that no metadata
+ * names but that holds anything else is never removed: the broker
+ * refuses to start.
  *
  * <p>Creation is serialized; lookups read an immutable snapshot and
  * take no lock. A metadata write that fails leaves the durable state
@@ -57,16 +59,26 @@ public final class TopicRegistry {
     public static final String METADATA_FILE = "topics.json";
     public static final String TOPICS_DIRECTORY = "topics";
 
+    /** Name of the record log in the directory of each partition. */
+    public static final String PARTITION_LOG_FILE = "partition.log";
+
     static final Set<PosixFilePermission> PRIVATE_DIRECTORY =
             Set.copyOf(PosixFilePermissions.fromString("rwx------"));
+
+    static final Set<PosixFilePermission> PRIVATE_FILE =
+            Set.copyOf(PosixFilePermissions.fromString("rw-------"));
 
     private static final Pattern PARTITION = Pattern.compile("0|[1-9][0-9]{0,2}");
 
     /** File operations of a topic creation; replaced in tests to inject failures. */
     interface TopicFiles {
 
-        /** Creates a private directory and makes its entry durable. */
-        void createDirectory(Path directory) throws IOException;
+        /**
+         * Creates the private directory of a topic with a private
+         * directory and an empty log file per partition, and makes
+         * them durable.
+         */
+        void createTopic(Path directory, int partitions) throws IOException;
 
         /** Replaces a file atomically and durably. */
         void replace(Path target, byte[] content) throws IOException;
@@ -75,8 +87,9 @@ public final class TopicRegistry {
     static final TopicFiles DURABLE_FILES = new TopicFiles() {
 
         @Override
-        public void createDirectory(Path directory) throws IOException {
+        public void createTopic(Path directory, int partitions) throws IOException {
             Files.createDirectory(directory, PosixFilePermissions.asFileAttribute(PRIVATE_DIRECTORY));
+            completePartitions(directory, partitions);
             AtomicFiles.forceDirectory(directory.getParent());
         }
 
@@ -244,9 +257,9 @@ public final class TopicRegistry {
             Path directory = topicsDirectory.resolve(topic.id().toString());
 
             try {
-                files.createDirectory(directory);
+                files.createTopic(directory, partitions);
             } catch (IOException | RuntimeException exception) {
-                removeEmptyDirectory(directory);
+                removeUnfinishedTopic(directory);
                 log.accept("Topic directory could not be created: " + exception.getClass().getSimpleName());
                 throw new TopicException(TopicException.Reason.STORAGE_FAILED);
             }
@@ -258,7 +271,7 @@ public final class TopicRegistry {
             } catch (IOException | RuntimeException exception) {
                 // The new metadata may or may not be durable. The
                 // directory stays: a restart either finds the topic
-                // with its directory or removes the empty directory.
+                // with its directory or removes the unfinished one.
                 creationDisabled = true;
                 log.accept("Topic metadata could not be written: " + exception.getClass().getSimpleName()
                         + "; topic creation is disabled until restart");
@@ -285,16 +298,17 @@ public final class TopicRegistry {
         }
     }
 
-    private static void removeEmptyDirectory(Path directory) {
+    private static void removeUnfinishedTopic(Path directory) {
         try {
-            if (Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
-                Files.delete(directory);
+            if (Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) && isUnfinishedTopic(directory)) {
+                deleteUnfinishedTopic(directory);
                 AtomicFiles.forceDirectory(directory.getParent());
             }
         } catch (IOException | RuntimeException ignored) {
-            // The next start removes an empty directory without metadata.
+            // The next start removes the directory of an unfinished creation.
         }
     }
+
 
     // ========================================================
     // Lookup
@@ -352,6 +366,16 @@ public final class TopicRegistry {
     /** The directory of a topic. */
     public Path directory(Topic topic) {
         return topicsDirectory.resolve(topic.id().toString());
+    }
+
+    /** The log file of a partition of a topic, named after internal identifiers only. */
+    public Path partitionLogFile(Topic topic, int partition) {
+
+        if (partition < 0 || partition >= topic.partitions()) {
+            throw new IllegalArgumentException("The partition is not part of the topic");
+        }
+
+        return directory(topic).resolve(Integer.toString(partition)).resolve(PARTITION_LOG_FILE);
     }
 
     /** Number of topics. */
@@ -423,9 +447,9 @@ public final class TopicRegistry {
     }
 
     /**
-     * Removes empty directories that no topic names, and refuses
-     * storage in which a topic directory is missing or in which
-     * topics/ holds anything else.
+     * Removes directories of unfinished creations that no topic names,
+     * and refuses storage in which a topic or partition directory is
+     * missing or in which topics/ holds anything else.
      */
     private static void reconcileDirectories(Path topicsDirectory, List<Topic> topics, UserPrincipal user,
                                              Consumer<String> log) throws IOException {
@@ -455,19 +479,171 @@ public final class TopicRegistry {
         }
 
         for (Path orphan : orphans) {
-            if (!isEmpty(orphan)) {
+            if (!isUnfinishedTopic(orphan)) {
                 throw new StorageException("A topic directory without metadata holds data");
             }
         }
 
+        List<Topic> incomplete = new ArrayList<>();
+
+        for (Topic topic : topics) {
+            if (!hasAllPartitions(topicsDirectory.resolve(topic.id().toString()), topic, user)) {
+                incomplete.add(topic);
+            }
+        }
+
+        // Every directory is checked before any is changed.
+        for (Topic topic : incomplete) {
+            completePartitions(topicsDirectory.resolve(topic.id().toString()), topic.partitions());
+        }
+
         for (Path orphan : orphans) {
-            Files.delete(orphan);
+            deleteUnfinishedTopic(orphan);
         }
 
         if (!orphans.isEmpty()) {
             AtomicFiles.forceDirectory(topicsDirectory);
-            log.accept("Removed " + orphans.size() + " empty topic directories of an unfinished creation");
+            log.accept("Removed " + orphans.size() + " topic directories of an unfinished creation");
         }
+
+        if (!incomplete.isEmpty()) {
+            log.accept("Created the missing partition logs of " + incomplete.size() + " topics");
+        }
+    }
+
+    /**
+     * Checks the directory of a stored topic: every entry must be a
+     * private directory of a partition of the topic that holds nothing
+     * or a private log file. Returns whether every partition has its
+     * log. A topic may lack partition logs only while none of its logs
+     * holds data: a topic stored before partition logs existed, or
+     * one whose upgrade stopped part way.
+     */
+    private static boolean hasAllPartitions(Path directory, Topic topic, UserPrincipal user) throws IOException {
+
+        int logs = 0;
+        boolean data = false;
+
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
+            for (Path entry : entries) {
+
+                String name = entry.getFileName().toString();
+
+                if (!PARTITION.matcher(name).matches()
+                        || Integer.parseInt(name) >= topic.partitions()
+                        || !isPrivateDirectory(entry, user)) {
+                    throw new StorageException("A partition directory of a topic is not valid");
+                }
+
+                Optional<PosixFileAttributes> file = partitionLog(entry, user);
+
+                if (file.isPresent()) {
+                    logs++;
+                    data |= file.get().size() > 0;
+                }
+            }
+        }
+
+        if (logs == topic.partitions()) {
+            return true;
+        }
+
+        if (data) {
+            throw new StorageException("A partition log of a topic is missing");
+        }
+
+        return false;
+    }
+
+    /** The attributes of the private log file of a partition directory, if it has one. */
+    private static Optional<PosixFileAttributes> partitionLog(Path partitionDirectory, UserPrincipal user)
+            throws IOException {
+
+        PosixFileAttributes found = null;
+
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(partitionDirectory)) {
+            for (Path entry : entries) {
+
+                if (!PARTITION_LOG_FILE.equals(entry.getFileName().toString())) {
+                    throw new StorageException("A partition directory of a topic is not valid");
+                }
+
+                found = Files.readAttributes(entry, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+
+                if (!found.isRegularFile() || !found.owner().equals(user)
+                        || !found.permissions().equals(PRIVATE_FILE)) {
+                    throw new StorageException("A partition log of a topic is not valid");
+                }
+            }
+        }
+
+        return Optional.ofNullable(found);
+    }
+
+    /** Creates the partition directories and empty log files a topic directory lacks. */
+    static void completePartitions(Path directory, int partitions) throws IOException {
+
+        for (int partition = 0; partition < partitions; partition++) {
+
+            Path partitionDirectory = directory.resolve(Integer.toString(partition));
+
+            if (!Files.exists(partitionDirectory, LinkOption.NOFOLLOW_LINKS)) {
+                Files.createDirectory(partitionDirectory, PosixFilePermissions.asFileAttribute(PRIVATE_DIRECTORY));
+            }
+
+            Path file = partitionDirectory.resolve(PARTITION_LOG_FILE);
+
+            if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+                Files.createFile(file, PosixFilePermissions.asFileAttribute(PRIVATE_FILE));
+            }
+
+            AtomicFiles.forceDirectory(partitionDirectory);
+        }
+
+        AtomicFiles.forceDirectory(directory);
+    }
+
+    /**
+     * Whether a directory holds nothing but partition directories that
+     * are empty or hold an empty log file, as a creation leaves them
+     * before its metadata is written.
+     */
+    private static boolean isUnfinishedTopic(Path directory) throws IOException {
+
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
+            for (Path entry : entries) {
+
+                if (!PARTITION.matcher(entry.getFileName().toString()).matches()
+                        || !Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
+                    return false;
+                }
+
+                try (DirectoryStream<Path> files = Files.newDirectoryStream(entry)) {
+                    for (Path file : files) {
+                        PosixFileAttributes attributes =
+                                Files.readAttributes(file, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                        if (!PARTITION_LOG_FILE.equals(file.getFileName().toString())
+                                || !attributes.isRegularFile() || attributes.size() != 0) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static void deleteUnfinishedTopic(Path directory) throws IOException {
+
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
+            for (Path entry : entries) {
+                Files.deleteIfExists(entry.resolve(PARTITION_LOG_FILE));
+                Files.delete(entry);
+            }
+        }
+
+        Files.delete(directory);
     }
 
     private static boolean isCanonicalId(String name) {
@@ -486,12 +662,6 @@ public final class TopicRegistry {
         return attributes.isDirectory()
                 && attributes.owner().equals(user)
                 && attributes.permissions().equals(PRIVATE_DIRECTORY);
-    }
-
-    private static boolean isEmpty(Path directory) throws IOException {
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
-            return !entries.iterator().hasNext();
-        }
     }
 
     /** The topic of the name, whatever the principal; for logging and tests. */

@@ -7,6 +7,7 @@ import com.cloudforge.broker.http.BrokerApi;
 import com.cloudforge.broker.http.BrokerServer;
 import com.cloudforge.broker.http.ErrorResponses;
 import com.cloudforge.broker.http.TopicResource;
+import com.cloudforge.broker.log.PartitionLogs;
 import com.cloudforge.broker.storage.StorageException;
 import com.cloudforge.broker.storage.StorageRoot;
 import com.cloudforge.broker.topic.TopicRegistry;
@@ -27,10 +28,12 @@ import java.util.function.Consumer;
  * Entry point of the broker process.
  *
  * <p>The broker reads its configuration, locks its data directory,
- * reads its topics and then listens. Invalid configuration ends the process with exit
- * code 2 before anything is opened; storage that cannot be used or a
+ * reads its topics, opens and checks every partition log and then
+ * listens. Invalid configuration ends the process with exit code 2
+ * before anything is opened; storage that cannot be used or a
  * listener that cannot be bound end it with exit code 3. On SIGTERM
- * the listener stops first and the data directory is released last.
+ * the listener stops first, then the partition logs are closed and
+ * the data directory is released last.
  */
 public final class BrokerApplication {
 
@@ -55,6 +58,7 @@ public final class BrokerApplication {
 
         StorageRoot storage;
         TopicRegistry topics;
+        PartitionLogs partitions;
 
         try {
             storage = openStorage(config.get(), log);
@@ -66,6 +70,7 @@ public final class BrokerApplication {
 
         try {
             topics = openTopics(config.get(), storage, log);
+            partitions = openPartitions(config.get(), topics, log);
         } catch (StorageException exception) {
             storage.close();
             System.err.println("Broker storage could not be opened: " + exception.getMessage());
@@ -78,6 +83,7 @@ public final class BrokerApplication {
         try {
             server = start(config.get(), api(topics), log);
         } catch (IOException exception) {
+            partitions.close();
             storage.close();
             System.err.println("Broker could not listen on "
                     + config.get().listenAddress() + ": " + exception.getClass().getSimpleName());
@@ -90,6 +96,7 @@ public final class BrokerApplication {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             log.accept("Broker stopping");
             server.close();
+            partitions.close();
             storage.close();
             log.accept("Broker stopped");
             stopped.countDown();
@@ -149,6 +156,26 @@ public final class BrokerApplication {
         }
 
         return topics;
+    }
+
+    /**
+     * Opens and checks the log of every partition. A damaged log is
+     * quarantined and left unchanged; the broker still starts.
+     */
+    static PartitionLogs openPartitions(BrokerConfig config, TopicRegistry topics, Consumer<String> log)
+            throws StorageException {
+
+        PartitionLogs partitions = PartitionLogs.open(topics, config.limits(), config.sync(), Clock.systemUTC(), log);
+
+        log.accept("Partition logs opened: " + partitions.openCount());
+
+        long quarantined = partitions.quarantinedCount();
+
+        if (quarantined > 0) {
+            log.accept(quarantined + " partitions are quarantined");
+        }
+
+        return partitions;
     }
 
     /** The API resources of the broker. */
