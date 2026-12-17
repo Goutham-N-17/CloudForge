@@ -28,12 +28,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HttpHealthProbeTest {
 
     private final HttpHealthProbe probe = new HttpHealthProbe(Duration.ofMillis(500));
+
+    /**
+     * For answers that must count as a success. The first request of a
+     * new HTTP client loads and compiles much of the client, which on
+     * one busy CPU took longer than the 500 ms of the default probe.
+     */
+    private final HttpHealthProbe patientProbe = new HttpHealthProbe(Duration.ofSeconds(10));
+
     private final List<AutoCloseable> resources = new ArrayList<>();
 
     @AfterEach
     void close() throws Exception {
 
         probe.close();
+        patientProbe.close();
 
         for (AutoCloseable resource : resources) {
             resource.close();
@@ -53,13 +62,13 @@ class HttpHealthProbeTest {
             exchange.close();
         });
 
-        assertTrue(probe.check(backend(port)));
+        assertTrue(patientProbe.check(backend(port)));
 
         status.set(404);
-        assertTrue(probe.check(backend(port)));
+        assertTrue(patientProbe.check(backend(port)));
 
         status.set(302);
-        assertTrue(probe.check(backend(port)));
+        assertTrue(patientProbe.check(backend(port)));
 
         assertEquals("/", path.get());
         assertEquals("cloudforge-gateway-health", agents.getFirst());
@@ -140,7 +149,7 @@ class HttpHealthProbeTest {
 
         long started = System.nanoTime();
 
-        assertTrue(probe.check(backend(port)));
+        assertTrue(patientProbe.check(backend(port)));
         assertTrue(Duration.ofNanos(System.nanoTime() - started).toMillis() < 4_000);
     }
 

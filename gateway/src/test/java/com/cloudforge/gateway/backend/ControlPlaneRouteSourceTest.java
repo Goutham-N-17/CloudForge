@@ -138,7 +138,7 @@ class ControlPlaneRouteSourceTest {
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
             }
-        });
+        }, Duration.ofMillis(500));
 
         assertFailure("The Control Plane did not answer in time");
     }
@@ -149,7 +149,16 @@ class ControlPlaneRouteSourceTest {
                 URI.create("http://127.0.0.1:8080"), "", Duration.ofSeconds(1), Duration.ofSeconds(1)));
     }
 
+    /**
+     * Starts the Control Plane stand-in with a request timeout that an
+     * answer meets also on one busy CPU, where the first request of a
+     * new HTTP client took longer than 500 ms.
+     */
     private void start(Handler handler) throws IOException {
+        start(handler, Duration.ofSeconds(10));
+    }
+
+    private void start(Handler handler, Duration requestTimeout) throws IOException {
 
         controlPlane = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         controlPlane.createContext("/", exchange -> {
@@ -164,7 +173,7 @@ class ControlPlaneRouteSourceTest {
 
         source = new ControlPlaneRouteSource(
                 URI.create("http://127.0.0.1:" + controlPlane.getAddress().getPort()),
-                TOKEN, Duration.ofSeconds(1), Duration.ofMillis(500));
+                TOKEN, Duration.ofSeconds(1), requestTimeout);
     }
 
     private void assertFailure(String message) {
