@@ -20,10 +20,10 @@ platform services.
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
 | Day 05 - Persistent Event Broker | In progress |
 
-Current milestone: D5.01 - Broker Contract and Foundation.
+Current milestone: D5.02 - Topic Registry.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
-recorded in ADR-198 to ADR-206.
+recorded in ADR-198 to ADR-206; the topic registry in ADR-207.
 
 ### Latest Verification Baseline
 
@@ -649,6 +649,18 @@ directory exits with code 3. See
 [API Contracts](docs/API_CONTRACTS.md) for the broker contract
 and every CLOUDFORGE_BROKER_* variable.
 
+The administrator creates a topic for a configured client; the
+client lists and reads its own topics:
+
+```bash
+curl -s -H "Authorization: Bearer $BROKER_ADMIN_TOKEN" \
+    -H 'Content-Type: application/json' \
+    -d '{"name":"invoices","partitions":4,"owner":"billing"}' \
+    http://127.0.0.1:8091/api/v1/topics
+curl -s -H "Authorization: Bearer $BROKER_CLIENT_TOKEN" \
+    http://127.0.0.1:8091/api/v1/topics/invoices
+```
+
 ## Health Endpoints
 
 | Endpoint | Purpose |
@@ -899,6 +911,7 @@ for detailed verification and delivery history.
 | Day 04 documentation and technical handoff | Completed |
 | Load balancer and rate limiter | Completed |
 | Broker contract and foundation | Completed |
+| Broker topic registry | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -914,7 +927,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 206 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
+The project documents 207 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
 
 ## Security and Development Notes
 

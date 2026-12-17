@@ -2354,9 +2354,9 @@ partitioned append-only logs. It listens on http://127.0.0.1:8091
 by default. See ADR-198 to ADR-206.
 
 D5.01 adds the listener, authentication, the path rules, the
-error format and the configuration. The resources follow in later
-Day 05 tasks; until then every authenticated API request receives
-404 NOT_FOUND.
+error format and the configuration. D5.02 adds the topic
+resources; an authenticated request for a resource that does not
+exist yet receives 404 NOT_FOUND.
 
 ### Terms
 
@@ -2539,3 +2539,80 @@ taken over.
 |---:|---|
 | 2 | Invalid configuration; the message names the variable but not its value |
 | 3 | The data directory cannot be used or is locked by another broker, or the listener cannot be bound |
+
+## D5.02 - Broker Topics
+
+See ADR-207. Requests with a query string receive 400
+INVALID_REQUEST.
+
+### POST /api/v1/topics
+
+Administrator only; a client receives 403 FORBIDDEN before its
+body is read.
+
+```http
+POST /api/v1/topics
+Authorization: Bearer {administrator token}
+Content-Type: application/json
+
+{"name":"invoices","partitions":4,"owner":"billing"}
+```
+
+| Field | Rule |
+|---|---|
+| name | Topic name rule |
+| partitions | Whole number from 1 to CLOUDFORGE_BROKER_MAX_PARTITIONS_PER_TOPIC, fixed after creation |
+| owner | A client of CLOUDFORGE_BROKER_CLIENTS |
+
+The body must be a JSON object of at most 4096 bytes with exactly
+these fields, without repeated keys or text after it, sent as
+application/json with charset=utf-8 at most.
+
+Response 201 with Location: /api/v1/topics/invoices:
+
+```json
+{
+  "name": "invoices",
+  "partitions": 4,
+  "owner": "billing",
+  "createdAt": "2026-12-17T10:00:00.123Z"
+}
+```
+
+| Case | Result |
+|---|---|
+| A topic of the name with the same partitions and owner exists | 200 with the existing topic |
+| A topic of the name exists with other settings | 409 TOPIC_EXISTS |
+| The topic or total partition quota would be exceeded | 409 QUOTA_EXCEEDED |
+| Invalid name, partition count, owner or body | 400 INVALID_REQUEST |
+| Body not declared as JSON | 415 UNSUPPORTED_MEDIA_TYPE |
+| Body larger than 4096 bytes | 413 PAYLOAD_TOO_LARGE |
+| The topic could not be stored | 500 INTERNAL_ERROR; the topic was not created |
+| A metadata write failed earlier | 500 INTERNAL_ERROR until the broker restarts |
+
+Concurrent requests for the same name create one topic: every
+request with the same settings receives that topic, and every
+request with other settings 409 TOPIC_EXISTS. Repeated requests
+are checked against the limits in force.
+
+### GET /api/v1/topics
+
+The administrator receives every topic, a client its own topics,
+sorted by name:
+
+```json
+{"topics":[{"name":"invoices","partitions":4,"owner":"billing","createdAt":"2026-12-17T10:00:00.123Z"}]}
+```
+
+### GET /api/v1/topics/{topic}
+
+Response 200 with the topic for the administrator and the owner.
+A topic of another client and a missing topic both receive 404
+TOPIC_NOT_FOUND with the same body. A name that breaks the name
+rule receives 400 INVALID_REQUEST; other methods receive 405 with
+Allow: GET.
+
+The internal identifier of a topic is never returned. A partition
+in a path is a whole number without sign or leading zeros, lower
+than the partition count; otherwise 400 INVALID_REQUEST or 404
+PARTITION_NOT_FOUND, from D5.06.

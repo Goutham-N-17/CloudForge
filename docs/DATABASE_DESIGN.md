@@ -1228,3 +1228,61 @@ Directories and files are named after internal identifiers, never
 after names chosen by clients. Small files are replaced through a
 temporary file that is forced to the device, renamed and followed
 by a forced directory.
+
+## D5.02 - Broker Topic Metadata
+
+D5.02 adds no migration and no table. Topics are kept in
+topics.json in the broker data directory:
+
+```json
+{
+  "version": 1,
+  "topics": [
+    {
+      "id": "6f0c2a54-8d1e-4c8a-9a51-3f4b2d7e9c10",
+      "name": "invoices",
+      "partitions": 4,
+      "owner": "billing",
+      "createdAt": "2026-12-17T10:00:00.123Z"
+    }
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| version | 1; another version stops the broker |
+| id | Random UUID in lowercase form, unique; names the topic directory |
+| name | Topic name rule, unique |
+| partitions | 1 to 256; fixed after creation |
+| owner | Client name rule; the owner need not be configured at startup |
+| createdAt | UTC instant in milliseconds |
+
+Topics are written sorted by name. The file has the permissions
+rw------- and is replaced atomically. An unknown or missing
+field, a repeated key, name or identifier, a value of the wrong
+type or text after the document stops the broker with exit code 3
+and leaves the file unchanged.
+
+| Path | Permissions | Content |
+|---|---|---|
+| topics.json | rw------- | Topic metadata |
+| topics/ | rwx------ | One directory per topic |
+| topics/{topic id}/ | rwx------ | Partition logs, from D5.04 |
+
+A topic is created in this order:
+
+1. The quota and the name are checked under the creation lock.
+2. topics/{topic id} is created and the topics directory is
+   forced.
+3. The new topics.json is written to topics.json.tmp, forced,
+   renamed over topics.json and the data directory is forced.
+4. The topic becomes visible to lookups.
+
+At startup the broker removes a leftover topics.json.tmp and the
+empty directory of a creation that stopped before step 3. It
+refuses to start when a topic directory is missing, when a
+directory without metadata holds files or when topics/ holds any
+other entry: a symbolic link, a file, a directory that is not
+named after a UUID or not private to the broker user. Nothing is
+deleted in these cases.

@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,6 +44,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BrokerProcessTest {
 
     private static final String ADMIN_TOKEN = "process-test-admin-token";
+
+    private static final String CLIENT_TOKEN = "process-test-billing-token";
 
     private static final Duration START_TIMEOUT = Duration.ofSeconds(30);
 
@@ -71,6 +74,7 @@ class BrokerProcessTest {
         environment.put(BrokerConfig.DATA_DIR, data().toString());
         environment.put(BrokerConfig.PORT, String.valueOf(port));
         environment.put(BrokerConfig.ADMIN_TOKEN_HASH, TokenHash.of(ADMIN_TOKEN).hex());
+        environment.put(BrokerConfig.CLIENTS, "billing=" + TokenHash.of(CLIENT_TOKEN).hex());
         return environment;
     }
 
@@ -155,6 +159,17 @@ class BrokerProcessTest {
         return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    private HttpResponse<String> post(int port, String path, String token, String body) throws Exception {
+
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
     @Test
     void shouldServeAndStopGracefullyOnSigterm() throws Exception {
 
@@ -163,7 +178,8 @@ class BrokerProcessTest {
 
         assertEquals(200, get(port, "/broker/health", null).statusCode());
         assertEquals(401, get(port, "/api/v1/topics", null).statusCode());
-        assertEquals(404, get(port, "/api/v1/topics", ADMIN_TOKEN).statusCode());
+        assertEquals(200, get(port, "/api/v1/topics", ADMIN_TOKEN).statusCode());
+        assertEquals(404, get(port, "/api/v1/records", ADMIN_TOKEN).statusCode());
 
         broker.process().destroy();
 
@@ -283,6 +299,60 @@ class BrokerProcessTest {
             assertTrue(broker.text().contains("Broker could not listen on"), broker.text());
         }
 
+        assertDoesNotThrow(() -> StorageRoot.open(data()).close());
+    }
+
+    @Test
+    void shouldKeepTopicsAfterSigkillAndRestart() throws Exception {
+
+        int port = freePort();
+        Started first = startListening(port);
+
+        HttpResponse<String> created = post(port, "/api/v1/topics", ADMIN_TOKEN,
+                "{\"name\":\"invoices\",\"partitions\":4,\"owner\":\"billing\"}");
+
+        assertEquals(201, created.statusCode(), created.body());
+        awaitOutput(first, "Topic created: invoices with 4 partitions for billing");
+
+        first.process().destroyForcibly();
+        exitCode(first);
+
+        int restartPort = freePort();
+        Started second = startListening(restartPort);
+
+        assertTrue(second.text().contains("Topics loaded: 1 topics with 4 partitions"), second.text());
+
+        HttpResponse<String> topic = get(restartPort, "/api/v1/topics/invoices", CLIENT_TOKEN);
+
+        assertEquals(200, topic.statusCode());
+        assertEquals(created.body(), topic.body());
+
+        HttpResponse<String> again = post(restartPort, "/api/v1/topics", ADMIN_TOKEN,
+                "{\"name\":\"invoices\",\"partitions\":4,\"owner\":\"billing\"}");
+
+        assertEquals(200, again.statusCode());
+        assertEquals(created.body(), again.body());
+        assertFalse(second.text().contains(CLIENT_TOKEN));
+    }
+
+    @Test
+    void shouldExitWithCodeThreeForInvalidTopicMetadataAndKeepIt() throws Exception {
+
+        StorageRoot.open(data()).close();
+
+        Path metadata = data().resolve("topics.json");
+        byte[] damaged = "{\"version\":1,\"topics\":[".getBytes(StandardCharsets.UTF_8);
+        Files.write(metadata, damaged);
+
+        Started broker = launch(validEnvironment(freePort()));
+
+        assertEquals(3, exitCode(broker));
+        assertTrue(broker.text().strip().endsWith(
+                "Broker storage could not be opened: The topic metadata is not valid"), broker.text());
+        assertFalse(broker.text().contains("Broker listening"), broker.text());
+        assertArrayEquals(damaged, Files.readAllBytes(metadata));
+
+        // The storage was released for the next attempt.
         assertDoesNotThrow(() -> StorageRoot.open(data()).close());
     }
 }
