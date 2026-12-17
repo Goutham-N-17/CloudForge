@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 /**
  * Entry point of the broker process.
@@ -81,7 +82,7 @@ public final class BrokerApplication {
         BrokerServer server;
 
         try {
-            server = start(config.get(), api(topics), log);
+            server = start(config.get(), api(topics), log, partitions::unavailableCount);
         } catch (IOException exception) {
             partitions.close();
             storage.close();
@@ -185,6 +186,15 @@ public final class BrokerApplication {
 
     static BrokerServer start(BrokerConfig config, ApiDispatcher dispatcher, Consumer<String> log)
             throws IOException {
+        return start(config, dispatcher, log, () -> 0);
+    }
+
+    /**
+     * Starts the listener. Its health reports DEGRADED while any
+     * partition refuses appends.
+     */
+    static BrokerServer start(BrokerConfig config, ApiDispatcher dispatcher, Consumer<String> log,
+                              LongSupplier unavailablePartitions) throws IOException {
 
         Objects.requireNonNull(config, "Configuration is required");
 
@@ -195,7 +205,8 @@ public final class BrokerApplication {
                 dispatcher,
                 new ErrorResponses(Clock.systemUTC()),
                 log,
-                SHUTDOWN_GRACE
+                SHUTDOWN_GRACE,
+                unavailablePartitions
         );
 
         log.accept("Broker listening on " + server.address().getAddress().getHostAddress()

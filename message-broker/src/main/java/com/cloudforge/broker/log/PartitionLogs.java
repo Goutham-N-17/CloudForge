@@ -121,6 +121,15 @@ public final class PartitionLogs implements AutoCloseable {
         return logs.size();
     }
 
+    /**
+     * Number of open partitions that refuse appends: quarantined at
+     * startup or fenced after a failed write. Read for every health
+     * request; it never names a topic.
+     */
+    public long unavailableCount() {
+        return logs.values().stream().filter(log -> log.state() != PartitionLog.State.AVAILABLE).count();
+    }
+
     /** Number of partitions quarantined at startup. */
     public long quarantinedCount() {
         return logs.values().stream().filter(log -> log.state() == PartitionLog.State.QUARANTINED).count();

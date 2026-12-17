@@ -209,8 +209,14 @@ Its responsibilities after D5.01:
   partition until restart; a damaged log is quarantined and left
   unchanged. See ADR-209.
 
-Health reporting of damaged partitions, publishing, fetching, the
-offset index and consumer-group offsets follow in D5.05 to D5.10.
+- Record framing and recovery (D5.05): version 1 frames with
+  CRC32C, lengths checked before any allocation, and a startup
+  scan that cuts only a provably incomplete tail. The health
+  endpoint reports DEGRADED with the number of partitions that
+  refuse appends, without naming them. See ADR-203.
+
+Publishing, fetching, the offset index and consumer-group offsets
+follow in D5.06 to D5.10.
 
 ```mermaid
 flowchart LR
