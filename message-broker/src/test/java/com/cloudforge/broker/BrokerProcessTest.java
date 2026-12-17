@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -321,6 +322,12 @@ class BrokerProcessTest {
         Started second = startListening(restartPort);
 
         assertTrue(second.text().contains("Topics loaded: 1 topics with 4 partitions"), second.text());
+        assertTrue(second.text().contains("Partition logs opened: 4"), second.text());
+
+        Path topicDirectory = onlyTopicDirectory();
+        for (int partition = 0; partition < 4; partition++) {
+            assertTrue(Files.isRegularFile(topicDirectory.resolve(Integer.toString(partition)).resolve("partition.log")));
+        }
 
         HttpResponse<String> topic = get(restartPort, "/api/v1/topics/invoices", CLIENT_TOKEN);
 
@@ -353,6 +360,65 @@ class BrokerProcessTest {
         assertArrayEquals(damaged, Files.readAllBytes(metadata));
 
         // The storage was released for the next attempt.
+        assertDoesNotThrow(() -> StorageRoot.open(data()).close());
+    }
+
+    private Path onlyTopicDirectory() throws IOException {
+        try (Stream<Path> entries = Files.list(data().resolve("topics"))) {
+            List<Path> topics = entries.toList();
+            assertEquals(1, topics.size(), topics.toString());
+            return topics.get(0);
+        }
+    }
+
+    private void createInvoicesAndStop(int partitions) throws Exception {
+
+        int port = freePort();
+        Started first = startListening(port);
+
+        HttpResponse<String> created = post(port, "/api/v1/topics", ADMIN_TOKEN,
+                "{\"name\":\"invoices\",\"partitions\":" + partitions + ",\"owner\":\"billing\"}");
+
+        assertEquals(201, created.statusCode(), created.body());
+
+        first.process().destroyForcibly();
+        exitCode(first);
+    }
+
+    @Test
+    void shouldStartWithADamagedPartitionQuarantinedAndKeepIt() throws Exception {
+
+        createInvoicesAndStop(3);
+
+        Path log = onlyTopicDirectory().resolve("2").resolve("partition.log");
+        byte[] damaged = {0x7f, 0x7f, 0x7f, 0x7f, 1, 2, 3};
+        Files.write(log, damaged);
+
+        int port = freePort();
+        Started second = startListening(port);
+
+        assertTrue(second.text().contains("Partition invoices/2 is quarantined: The frame length is impossible "
+                + "at byte 0; the log is left unchanged"), second.text());
+        assertTrue(second.text().contains("Partition logs opened: 3"), second.text());
+        assertTrue(second.text().contains("1 partitions are quarantined"), second.text());
+        assertEquals(200, get(port, "/api/v1/topics/invoices", CLIENT_TOKEN).statusCode());
+        assertArrayEquals(damaged, Files.readAllBytes(log));
+    }
+
+    @Test
+    void shouldExitWithCodeThreeForAnInvalidPartitionDirectoryAndKeepIt() throws Exception {
+
+        createInvoicesAndStop(2);
+
+        Path stray = Files.write(onlyTopicDirectory().resolve("0").resolve("partition.log.old"), new byte[] {9});
+
+        Started broker = launch(validEnvironment(freePort()));
+
+        assertEquals(3, exitCode(broker));
+        assertTrue(broker.text().strip().endsWith(
+                "Broker storage could not be opened: A partition directory of a topic is not valid"), broker.text());
+        assertFalse(broker.text().contains("Broker listening"), broker.text());
+        assertArrayEquals(new byte[] {9}, Files.readAllBytes(stray));
         assertDoesNotThrow(() -> StorageRoot.open(data()).close());
     }
 }

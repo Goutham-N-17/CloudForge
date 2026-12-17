@@ -20,11 +20,12 @@ platform services.
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
 | Day 05 - Persistent Event Broker | In progress |
 
-Current milestone: D5.03 - Partition Selection.
+Current milestone: D5.04 - Append-Only Partition Storage.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
-recorded in ADR-198 to ADR-206; the topic registry in ADR-207
-and partition selection in ADR-208.
+recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
+partition selection in ADR-208 and the partition log layout in
+ADR-209.
 
 ### Latest Verification Baseline
 
@@ -914,6 +915,7 @@ for detailed verification and delivery history.
 | Broker contract and foundation | Completed |
 | Broker topic registry | Completed |
 | Broker partition selection | Completed |
+| Broker partition storage | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -929,7 +931,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 208 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
+The project documents 209 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
 
 ## Security and Development Notes
 

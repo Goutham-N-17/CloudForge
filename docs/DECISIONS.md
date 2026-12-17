@@ -5086,3 +5086,43 @@ implementation on 100000 random keys. The turn restarts at
 partition 0 after a restart, and keyed traffic can be uneven when
 few keys dominate. Partition counts stay fixed, as changing them
 would move keys.
+
+
+## ADR-209 - Broker Partition Log Layout
+
+**Status:** Accepted
+
+**Date:** 2026-12-17
+
+**Context:** The storage plan of D5.01 put the log of a
+partition at topics/{topic id}/{partition}.log. The Day 05
+playbook asks for a dedicated directory per internal partition
+identity, which also leaves room for the offset index of D5.08
+and later segment files next to the log.
+
+**Decision:** Each partition has the directory
+topics/{topic id}/{partition}/ with the file partition.log. The
+directories and empty logs of a topic are created and forced
+before its metadata is written. Appends to one partition hold its
+lock while offsets are assigned, the frames are written until
+complete and, with the sync policy always, forced; the end is
+published after that. A failed write or force fences the
+partition until restart. Startup reads every frame, cuts off only
+a provably incomplete tail of at most one largest batch and
+quarantines a log with any other damage without changing it. The
+durability rules of ADR-202 and the frame format and recovery of
+ADR-203 are unchanged.
+
+**Rationale:** Paths made from a UUID and a number contain no
+client input. Creating the logs before the metadata keeps the
+existing rule that a visible topic always has its storage.
+Fencing instead of retrying means an offset whose bytes may be on
+disk is never given to a second record. Quarantine fails closed:
+an operator decides about damaged data, the broker never skips
+it.
+
+**Consequence:** Topic directories of D5.02 receive their
+partitions at the next start. A quarantined or fenced partition
+refuses appends while the others of the topic keep working; D5.05
+reports them in health. A record whose write failed may still be
+found after a restart, so producers retry with the same event ID.

@@ -200,9 +200,17 @@ Its responsibilities after D5.01:
   else the partition of the key by Murmur3 over its bytes, else
   the next partition of the topic in turn, without a lock. See
   ADR-208.
+- Append-only partition logs (D5.04): one private directory per
+  partition holding partition.log, opened and checked at startup.
+  Appends to one partition are serialized by its lock, which also
+  assigns the offsets; a batch is written completely, forced to
+  the device with the sync policy always and only then made
+  readable and acknowledged. A failed write or force fences the
+  partition until restart; a damaged log is quarantined and left
+  unchanged. See ADR-209.
 
-Partition logs, publishing, fetching and consumer-group offsets
-follow in D5.04 to D5.10.
+Health reporting of damaged partitions, publishing, fetching, the
+offset index and consumer-group offsets follow in D5.05 to D5.10.
 
 ```mermaid
 flowchart LR

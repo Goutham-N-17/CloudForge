@@ -4804,8 +4804,8 @@ D4.12 was merged through pull request #46.
 | D5.00 Baseline inspection and architecture review | Complete |
 | D5.01 Broker contract and foundation | Completed |
 | D5.02 Topic registry | Completed |
-| D5.03 Partition selection | Implemented |
-| D5.04 Append-only partition storage | Pending |
+| D5.03 Partition selection | Completed |
+| D5.04 Append-only partition storage | Implemented |
 | D5.05 Record framing and startup recovery | Pending |
 | D5.06 Producer API | Pending |
 | D5.07 Consumer fetch API | Pending |
@@ -5051,3 +5051,71 @@ least one test failed.
 | Packaged broker runtime checks | 43/43 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 3 min 56 s |
+
+
+D5.03 was merged through pull request #49.
+
+## D5.04 - Append-Only Partition Storage
+
+Added the partition logs of the broker: one private directory and
+log file per partition, appends that are serialized per partition
+and acknowledged only after the configured durability point, and
+a startup scan of every log. See ADR-209. The frame encoder and
+decoder of D5.05 were brought forward, as the log needs them; the
+fault fixtures and health reporting of D5.05 follow.
+
+| Requirement | Implementation |
+|---|---|
+| Storage layout | topics/{topic id}/{partition}/partition.log, private, made only from internal identifiers; created with the topic before its metadata |
+| Exclusive ownership | The data directory lock of D5.01; one channel per partition in one process |
+| Append discipline | One lock per partition; offsets assigned under it; the write repeats until the whole batch is written |
+| Acknowledgement | Sync policy always forces the data before the end is published and the append returns; os leaves flushing to the system |
+| Failure behavior | A failed write or force fences the partition until restart; no offset is reused in that run |
+| Disk full | STORAGE_FULL before writing when the partition limit or the free disk minimum would be passed |
+| Resource bounds | Value, key, batch and partition limits; one channel per partition within the total partition quota; the request limit of D5.01 |
+| Recovery | Every frame is checked at startup; only a provably incomplete tail is cut off; other damage quarantines the partition without changing it |
+
+| Test | Result |
+|---|---|
+| 8 producers x 2000 records, 1 partition, sync os | 16000 records on offsets 0 to 15999; none lost or repeated |
+| 8 producers x 2000 records, 4 partitions, sync os | 16000 records, each partition gap-free from 0; none lost or repeated |
+| 8 producers x 250 records, 1 and 4 partitions, sync always | 2000 records each; gap-free, every record read back after reopening |
+| Concurrent batches of 1 to 10 records | Each batch on consecutive offsets |
+| Writes limited to 1, 7, 36 and 37 bytes | Identical log, every record read back |
+| Failed write after 20 bytes, failed force, writes without progress | Partition fenced, no success reported; restart cuts the partial frame and resumes at the same offset |
+| Process killed with SIGKILL while appending with sync always, three times | The 300 acknowledgements read before each kill all found again; the log gap-free |
+| Incomplete last frame of 1 to 47 bytes, zero-filled tail | Cut off; the next offset is rebuilt |
+| Flipped byte inside the log, bad checksum of the last frame, other offset, version or attributes, impossible length, a tail over one batch | Quarantined, file unchanged |
+| Every single-bit change of a frame | Detected |
+| Damaged partition in a started broker | Quarantined, the broker starts, the file is unchanged |
+| Stray file in a partition directory | Exit code 3, nothing deleted |
+
+Fourteen faults were introduced one at a time in a copy of the
+source: appends without the partition lock, a short write not
+repeated, no force with the sync policy always, no fence after a
+failed write, the end published before the write, the partition
+limit ignored, the free disk check without the batch, the tail
+offset not checked, the tail size not bounded, the checksum not
+checked, a topic created without partitions, an unfinished
+creation with data removed, a missing log recreated beside data
+and changes before every topic was checked. Each time at least
+one test failed.
+
+| Verification | Result |
+|---|---:|
+| New tests | 106 |
+| Broker tests | 567 |
+| Maven clean verify tests | 10446 |
+| Passed during clean verify | 10389 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 317 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6431, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged broker runtime checks | 55/55 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 3 min 49 s |

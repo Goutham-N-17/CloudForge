@@ -62,8 +62,10 @@ public record BrokerLimits(
             (int) (8 * MIB)
     );
 
-    static final int MAX_VALUE_LIMIT = (int) (16 * MIB);
-    static final int MAX_KEY_LIMIT = 4_096;
+    /** Largest value the record format allows; the configured limit is at most this. */
+    public static final int MAX_VALUE_LIMIT = (int) (16 * MIB);
+    /** Largest key the record format allows; the configured limit is at most this. */
+    public static final int MAX_KEY_LIMIT = 4_096;
     static final int MAX_BATCH_RECORDS_LIMIT = 1_000;
     static final int MIN_BATCH_BYTES = (int) KIB;
     static final int MAX_BATCH_BYTES_LIMIT = (int) (64 * MIB);

@@ -1221,7 +1221,7 @@ CLOUDFORGE_BROKER_DATA_DIR, see ADR-199:
 | broker.lock | Exclusive lock of the broker process | D5.01 |
 | broker.format | Storage format version 1 | D5.01 |
 | topics.json | Topic metadata, replaced atomically | D5.02 |
-| topics/{topic id}/{partition}.log | Append-only record log of a partition | D5.04 |
+| topics/{topic id}/{partition}/partition.log | Append-only record log of a partition, see ADR-209 | D5.04 |
 | offsets.log | Append-only journal of consumer-group commits | D5.09 |
 
 Directories and files are named after internal identifiers, never
@@ -1286,3 +1286,93 @@ directory without metadata holds files or when topics/ holds any
 other entry: a symbolic link, a file, a directory that is not
 named after a UUID or not private to the broker user. Nothing is
 deleted in these cases.
+
+
+## D5.04 - Broker Partition Logs
+
+D5.04 adds no migration and no table. Each partition has its own
+directory, named only after internal identifiers, so no name a
+client chooses becomes part of a path. This replaces the planned
+topics/{topic id}/{partition}.log of D5.01. See ADR-209.
+
+| Path | Permissions | Content |
+|---|---|---|
+| topics/{topic id}/ | rwx------ | One directory per partition |
+| topics/{topic id}/{partition}/ | rwx------ | Partition number 0 to partitions - 1, without leading zeros |
+| topics/{topic id}/{partition}/partition.log | rw------- | Record frames, appended only |
+
+partition.log is a sequence of version 1 frames, in big-endian
+byte order:
+
+| Field | Type | Rule |
+|---|---|---|
+| length | int32 | Bytes after this field: 32 to 32 + 128 + 4096 + 16 MiB |
+| crc32c | int32 | CRC32C of every byte after this field |
+| version | int8 | 1 |
+| attributes | int8 | 0 |
+| offset | int64 | Previous offset + 1; the first record of a partition has 0 |
+| timestamp | int64 | Broker time of the append, milliseconds since the epoch |
+| eventIdLength | int16 | -1 without an event ID, else 1 to 128 |
+| eventId | bytes | Visible ASCII characters |
+| keyLength | int32 | -1 without a key, else 0 to 4096 |
+| key | bytes | Raw key bytes |
+| valueLength | int32 | 0 or more; the value ends the frame |
+| value | bytes | Raw value bytes |
+
+A frame takes 36 bytes plus its event ID, key and value. The
+format maxima are fixed by the format; the configured limits are
+lower and only apply to new appends.
+
+A topic is now created in this order:
+
+1. The quota and the name are checked under the creation lock.
+2. topics/{topic id} is created, then one directory and an empty
+   partition.log per partition; each partition directory, the
+   topic directory and the topics directory are forced.
+3. The new topics.json replaces the old one atomically.
+4. The topic becomes visible to lookups.
+
+An append to a partition:
+
+1. Checks the batch: 1 to 100 records, each value, key and the
+   whole batch within the configured limits.
+2. Takes the lock of the partition. A fenced or quarantined
+   partition refuses here.
+3. Refuses with STORAGE_FULL when the batch would pass the
+   partition size limit or leave less free disk than the minimum.
+4. Assigns the next offsets, encodes the frames into one buffer
+   and writes it at the end of the log, repeating the write until
+   every byte is written.
+5. Forces the data to the device with the sync policy always.
+6. Publishes the new end, so readers see the records, and returns
+   the first offset.
+
+A write or force that fails fences the partition: it refuses
+every append until the broker restarts, and the offsets after the
+last acknowledged record are never given to another record in
+that run.
+
+At startup every partition log is read from the start and every
+frame is checked. The end of the last valid frame is the end of
+the log, and the next offset follows from it.
+
+| Found after the last valid frame | Action |
+|---|---|
+| Nothing | The partition is available |
+| An incomplete frame of at most one largest batch whose header fields present are version 1, attributes 0 and the next offset | Cut off; the partition is available |
+| Only zero bytes, at most one largest batch | Cut off; the partition is available |
+| A complete frame that fails a check, an impossible length or any other incomplete data | The partition is quarantined; the file is left unchanged |
+
+At startup the broker also:
+
+- creates the partition directories and empty logs of a topic
+  whose logs are all missing or empty, as a topic created before
+  D5.04 has them;
+- removes the directory of a creation that stopped before step 3
+  when it holds only partition directories that are empty or
+  hold an empty log;
+- refuses to start, deleting nothing, when a topic directory holds
+  another entry, a partition outside the topic, a partition
+  directory or log that is not private to the broker user or a
+  symbolic link, or when a log is missing while another log of the
+  topic holds data.
