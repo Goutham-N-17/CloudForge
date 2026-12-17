@@ -1,0 +1,288 @@
+package com.cloudforge.broker;
+
+import com.cloudforge.broker.auth.TokenHash;
+import com.cloudforge.broker.config.BrokerConfig;
+import com.cloudforge.broker.storage.StorageException;
+import com.cloudforge.broker.storage.StorageRoot;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Runs the broker as a separate process, as an operator starts it,
+ * to verify exit codes, exclusive storage ownership across processes
+ * and the release of the storage after SIGTERM and SIGKILL.
+ */
+@Timeout(value = 120, unit = TimeUnit.SECONDS)
+class BrokerProcessTest {
+
+    private static final String ADMIN_TOKEN = "process-test-admin-token";
+
+    private static final Duration START_TIMEOUT = Duration.ofSeconds(30);
+
+    @TempDir
+    Path temporary;
+
+    private final List<Process> processes = new ArrayList<>();
+
+    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+
+    @AfterEach
+    void stopProcesses() throws InterruptedException {
+        for (Process process : processes) {
+            process.destroyForcibly();
+            process.waitFor(30, TimeUnit.SECONDS);
+        }
+    }
+
+    private Path data() {
+        return temporary.resolve("data");
+    }
+
+    private Map<String, String> validEnvironment(int port) {
+
+        Map<String, String> environment = new HashMap<>();
+        environment.put(BrokerConfig.DATA_DIR, data().toString());
+        environment.put(BrokerConfig.PORT, String.valueOf(port));
+        environment.put(BrokerConfig.ADMIN_TOKEN_HASH, TokenHash.of(ADMIN_TOKEN).hex());
+        return environment;
+    }
+
+    private record Started(Process process, Path output) {
+
+        /**
+         * The output without the note the java launcher prints when
+         * JDK_JAVA_OPTIONS is set, as in the full regression run.
+         */
+        String text() throws IOException {
+            return Files.readAllLines(output, StandardCharsets.UTF_8).stream()
+                    .filter(line -> !line.startsWith("NOTE: Picked up JDK_JAVA_OPTIONS"))
+                    .collect(Collectors.joining("\n"));
+        }
+    }
+
+    private Started launch(Map<String, String> settings) throws IOException {
+
+        ProcessBuilder builder = new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("java.class.path"),
+                BrokerApplication.class.getName());
+
+        // No inherited CloudForge setting may influence the process.
+        builder.environment().keySet().removeIf(key -> key.startsWith("CLOUDFORGE_"));
+        builder.environment().putAll(settings);
+
+        Path output = Files.createTempFile(temporary, "broker-", ".log");
+        builder.redirectErrorStream(true);
+        builder.redirectOutput(output.toFile());
+
+        Process process = builder.start();
+        processes.add(process);
+
+        return new Started(process, output);
+    }
+
+    private Started startListening(int port) throws Exception {
+
+        Started broker = launch(validEnvironment(port));
+        awaitOutput(broker, "Broker listening on 127.0.0.1:" + port);
+        return broker;
+    }
+
+    private static void awaitOutput(Started broker, String expected) throws Exception {
+
+        long deadline = System.nanoTime() + START_TIMEOUT.toNanos();
+
+        while (System.nanoTime() < deadline) {
+            if (broker.text().contains(expected)) {
+                return;
+            }
+            if (!broker.process().isAlive()) {
+                break;
+            }
+            Thread.sleep(20);
+        }
+
+        assertTrue(broker.text().contains(expected), "Missing \"" + expected + "\" in: " + broker.text());
+    }
+
+    private static int exitCode(Started broker) throws InterruptedException {
+        assertTrue(broker.process().waitFor(START_TIMEOUT.toSeconds(), TimeUnit.SECONDS), "The broker did not exit");
+        return broker.process().exitValue();
+    }
+
+    private static int freePort() throws IOException {
+        try (ServerSocket socket = new ServerSocket()) {
+            socket.bind(new InetSocketAddress("127.0.0.1", 0));
+            return socket.getLocalPort();
+        }
+    }
+
+    private HttpResponse<String> get(int port, String path, String token) throws Exception {
+
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
+
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void shouldServeAndStopGracefullyOnSigterm() throws Exception {
+
+        int port = freePort();
+        Started broker = startListening(port);
+
+        assertEquals(200, get(port, "/broker/health", null).statusCode());
+        assertEquals(401, get(port, "/api/v1/topics", null).statusCode());
+        assertEquals(404, get(port, "/api/v1/topics", ADMIN_TOKEN).statusCode());
+
+        broker.process().destroy();
+
+        assertEquals(143, exitCode(broker));
+        assertTrue(broker.text().contains("Broker stopping"), broker.text());
+        assertTrue(broker.text().contains("Broker stopped"), broker.text());
+        assertFalse(broker.text().contains(ADMIN_TOKEN));
+        assertFalse(broker.text().contains(TokenHash.of(ADMIN_TOKEN).hex()));
+
+        assertDoesNotThrow(() -> StorageRoot.open(data()).close());
+    }
+
+    @Test
+    void shouldRefuseASecondBrokerOnTheSameDataDirectory() throws Exception {
+
+        int port = freePort();
+        startListening(port);
+
+        Started second = launch(validEnvironment(freePort()));
+
+        assertEquals(3, exitCode(second));
+        assertEquals("Broker storage could not be opened: The data directory is in use by another broker",
+                second.text().strip());
+
+        // The lock is held across processes, also against this one.
+        StorageException error = assertThrows(StorageException.class, () -> StorageRoot.open(data()));
+        assertEquals("The data directory is in use by another broker", error.getMessage());
+
+        assertEquals(200, get(port, "/broker/health", null).statusCode());
+    }
+
+    @Test
+    void shouldKeepTheLockWhenTheSameProcessOpensTheDirectoryAgain() throws Exception {
+
+        try (StorageRoot held = StorageRoot.open(data())) {
+
+            // On Linux, closing a second channel of the lock file would
+            // release the lock of the first one for the whole process.
+            assertThrows(StorageException.class, () -> StorageRoot.open(data()));
+
+            Started broker = launch(validEnvironment(freePort()));
+
+            assertEquals(3, exitCode(broker));
+            assertTrue(broker.text().contains("The data directory is in use by another broker"), broker.text());
+            assertTrue(held.isHeld());
+        }
+    }
+
+    @Test
+    void shouldReleaseTheStorageWhenKilled() throws Exception {
+
+        Started first = startListening(freePort());
+
+        first.process().destroyForcibly();
+        exitCode(first);
+
+        int port = freePort();
+        startListening(port);
+
+        assertEquals(200, get(port, "/broker/health", null).statusCode());
+    }
+
+    @Test
+    void shouldExitWithCodeTwoForInvalidConfigurationWithoutTheValue() throws Exception {
+
+        Map<String, String> settings = validEnvironment(freePort());
+        settings.put(BrokerConfig.ADMIN_TOKEN_HASH, "super-secret-admin-token");
+
+        Started broker = launch(settings);
+
+        assertEquals(2, exitCode(broker));
+        assertEquals("Invalid broker configuration: "
+                + "CLOUDFORGE_BROKER_ADMIN_TOKEN_HASH must have 64 hexadecimal characters", broker.text().strip());
+        assertFalse(Files.exists(data()), "Nothing is created before the configuration is valid");
+    }
+
+    @Test
+    void shouldExitWithCodeTwoWithoutADataDirectory() throws Exception {
+
+        Map<String, String> settings = validEnvironment(freePort());
+        settings.remove(BrokerConfig.DATA_DIR);
+
+        Started broker = launch(settings);
+
+        assertEquals(2, exitCode(broker));
+        assertEquals("Invalid broker configuration: CLOUDFORGE_BROKER_DATA_DIR is required", broker.text().strip());
+    }
+
+    @Test
+    void shouldExitWithCodeThreeForUnsafeStorage() throws Exception {
+
+        Path shared = temporary.resolve("shared");
+        Files.createDirectory(shared);
+        Files.setPosixFilePermissions(shared, PosixFilePermissions.fromString("rwxrwxrwx"));
+
+        Map<String, String> settings = validEnvironment(freePort());
+        settings.put(BrokerConfig.DATA_DIR, shared.resolve("data").toString());
+
+        Started broker = launch(settings);
+
+        assertEquals(3, exitCode(broker));
+        assertEquals("Broker storage could not be opened: The parent of the data directory must belong to "
+                + "the broker user and be writable by it only", broker.text().strip());
+        assertFalse(broker.text().contains(shared.toString()));
+    }
+
+    @Test
+    void shouldExitWithCodeThreeAndReleaseTheStorageWhenThePortIsTaken() throws Exception {
+
+        try (ServerSocket taken = new ServerSocket()) {
+
+            taken.bind(new InetSocketAddress("127.0.0.1", 0));
+
+            Started broker = launch(validEnvironment(taken.getLocalPort()));
+
+            assertEquals(3, exitCode(broker));
+            assertTrue(broker.text().contains("Broker could not listen on"), broker.text());
+        }
+
+        assertDoesNotThrow(() -> StorageRoot.open(data()).close());
+    }
+}

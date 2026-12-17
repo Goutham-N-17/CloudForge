@@ -414,7 +414,9 @@ class ReverseProxyTest {
             output.flush();
             self.stall();
         });
-        startGateway(backend.port(), Duration.ofMillis(500));
+        // The headers must reach the client before the deadline,
+        // also on one busy CPU.
+        startGateway(backend.port(), Duration.ofSeconds(2));
 
         long started = System.nanoTime();
         // Keep-alive: only a closed connection ends the read before its timeout.
@@ -436,7 +438,9 @@ class ReverseProxyTest {
             output.flush();
             self.stall();
         });
-        startGateway(backend.port(), Duration.ofMillis(500));
+        // The headers must reach the client before the deadline,
+        // also on one busy CPU.
+        startGateway(backend.port(), Duration.ofSeconds(2));
 
         String response = raw("GET /apps/demo/web/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
 

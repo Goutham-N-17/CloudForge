@@ -170,6 +170,44 @@ Its responsibilities after D4.10:
   a bounded number of keys and 429 with Retry-After before a
   request is forwarded. The gateway does not access PostgreSQL.
 
+### Message Broker
+
+The message broker is a separate plain Java process in the
+message-broker module, built like the gateway: the HTTP server
+of the JDK, a bounded pool of platform threads, TCP_NODELAY and
+no Spring. See ADR-198 to ADR-206.
+
+Its responsibilities after D5.01:
+
+- Validated configuration from CLOUDFORGE_BROKER_* variables,
+  with exit code 2 for an invalid value and 3 when the storage
+  or the listener cannot be used.
+- A loopback listener, 127.0.0.1:8091 by default.
+- A private data directory on a local Linux file system, locked
+  exclusively by one broker process and marked with its storage
+  format.
+- Bearer tokens checked against configured SHA-256 hashes of one
+  administrator and up to 100 clients before any resource is
+  matched.
+- A limit of concurrent API requests, a health endpoint,
+  /broker/health, and fixed JSON error responses.
+
+Topics, partition logs, publishing, fetching and consumer-group
+offsets follow in D5.02 to D5.10.
+
+```mermaid
+flowchart LR
+    P[Producer client] -->|POST records| B[Broker process]
+    C[Consumer client] -->|GET records, POST offsets| B
+    A[Administrator] -->|POST topics| B
+    B --> L[(Data directory: broker.lock, topics.json, partition logs, offsets.log)]
+```
+
+The broker keeps topic metadata, record logs and group offsets
+in its own data directory and does not access PostgreSQL. The
+Control Plane, the Agent and the gateway do not call the broker,
+so an outage of the broker does not affect deployments.
+
 ### Durable Persistence
 
 PostgreSQL stores authoritative infrastructure state
@@ -512,6 +550,11 @@ lease validity, command expiration and retry policy.
 - Execution results are subject to ownership, attempt,
   lifecycle and lease validation.
 - The Node Agent has no direct database access.
+- The broker is configured with SHA-256 hashes of its tokens
+  only, listens on loopback addresses only and authenticates
+  every API request before matching a resource.
+- The broker data directory must be private to the broker user;
+  symbolic links in its path are refused.
 
 The local development configuration is not a
 production security deployment.
@@ -521,7 +564,10 @@ production security deployment.
 - Replacement of a deployment by a newer release.
 - Database provisioning.
 - Monitoring dashboards.
-- Message broker and event streaming.
+- Broker topics, publishing, fetching, offsets and recovery
+  (D5.02 to D5.12).
+- Events of the Control Plane published to the broker through a
+  transactional outbox.
 - Storage orchestration and redundancy.
 - Distributed coordination and high availability.
 

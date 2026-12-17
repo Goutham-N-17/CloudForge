@@ -4060,7 +4060,7 @@ D3.12 was merged through pull request #33.
 | D4.09 Bounded client limiter | Completed |
 | D4.10 Rate limit policies | Completed |
 | D4.11 Real workload gateway E2E and benchmarks | Completed |
-| D4.12 Final acceptance, packaging and handoff | Implemented |
+| D4.12 Final acceptance, packaging and handoff | Completed |
 
 ## D4.00 - Baseline Inspection
 
@@ -4790,3 +4790,142 @@ D4.12 pull request.
 - An approved Day 05 design for the persistent event broker:
   module placement, contracts, storage format, offset
   semantics and recovery.
+
+D4.12 was merged through pull request #46.
+
+# Day 05 - Persistent Event Broker
+
+**Started:** 2026-12-17
+
+**Baseline commit:** bbb67762c6db5cd1356304484378fb49e27eaf04
+
+| Task | Status |
+|---|---|
+| D5.00 Baseline inspection and architecture review | Complete |
+| D5.01 Broker contract and foundation | Implemented |
+| D5.02 Topic registry | Pending |
+| D5.03 Partition selection | Pending |
+| D5.04 Append-only partition storage | Pending |
+| D5.05 Record framing and startup recovery | Pending |
+| D5.06 Producer API | Pending |
+| D5.07 Consumer fetch API | Pending |
+| D5.08 Logical offset index | Pending |
+| D5.09 Persistent consumer-group offsets | Pending |
+| D5.10 Consumer-group semantics | Pending |
+| D5.11 Restart, concurrency and fault testing | Pending |
+| D5.12 Benchmark, documentation and delivery | Pending |
+
+## D5.00 - Baseline Inspection
+
+| Check | Result |
+|---|---|
+| Local main, remote main and HEAD | bbb6776, clean |
+| D4.12 pull request | #46 merged |
+| Branch, pull request and main CI of D4.12 | #137, #138 and #139 passed |
+| Main CI #139 clean verify | 9879 run: Common 260, Control Plane 4015, Agent 5342, gateway 262 |
+| Main CI #139 E2E and Docker steps | 28/28 and 28/28 |
+| Committed handoff | Day 04 Technical Handoff |
+| Java, Maven and Docker in Ubuntu WSL | 21.0.13.1, 3.9.16 and 29.10.0 |
+| Open file limit in Ubuntu WSL | 10240 |
+
+A storage probe in Ubuntu WSL appended 500 records of 1 KiB with
+FileChannel and locked a file from two processes:
+
+| Location | File system | Exclusive lock across processes | Append and force, median / 99th percentile | Append without force, median |
+|---|---|---|---:|---:|
+| /tmp | ext4 | Yes | 1.764 / 4.036 ms | 0.001 ms |
+| /mnt/c | 9p | Yes | 1.956 / 6.602 ms | 0.667 ms |
+
+Inspection identified the following constraints for the broker:
+
+| Constraint | Resolution |
+|---|---|
+| The Control Plane is the only component that accesses PostgreSQL | The broker keeps topics and offsets in its own data directory; no migration |
+| No Control Plane transaction may depend on the broker | No module calls the broker in Day 05 |
+| /mnt/c in WSL is a 9p share of the Windows drive | Shared, network and memory file systems are refused |
+| On Linux, closing a second channel of a locked file releases the lock of the process | Held lock identities are checked before a channel is opened, as in the Agent |
+| A forced append costs about 1.8 ms | One force per publish request of up to 100 records |
+| workload_events is an audit history of the Control Plane | Unchanged; not a message log |
+
+The broker design was approved on 2026-12-17 and is recorded in
+ADR-198 to ADR-206: a separate message-broker module and process,
+storage in a private local directory without PostgreSQL, token
+hashes with one owning client per topic, frame version 1 with
+CRC32C, an acknowledgement after a forced write by default,
+monotonic group offsets in a journal and quarantine of damaged
+partitions.
+
+## D5.01 - Broker Contract and Foundation
+
+Added the message-broker module, a plain Java process without
+Spring. It reads a validated configuration with bounded and
+consistent limits, opens and exclusively locks a private data
+directory on a local file system, listens on 127.0.0.1:8091,
+authenticates every API request against configured token hashes
+before matching a resource and answers errors in a fixed JSON
+format. No resource exists yet, so every authenticated API
+request receives 404 NOT_FOUND.
+
+No production class of the other modules was changed.
+
+The packaged broker was started in Ubuntu WSL:
+
+| Runtime check | Result |
+|---|---|
+| Executable jar | 2543410 bytes, 17 broker classes |
+| GET and HEAD /broker/health | 200 |
+| API without a token or with a wrong token | 401 |
+| API with the administrator or a client token | 404 NOT_FOUND |
+| Encoded dot segment | 400 INVALID_REQUEST |
+| DELETE on the API | 405 |
+| Listener | Loopback only |
+| Data directory and files | rwx------; broker.format and broker.lock |
+| Second broker on the same directory | Exit code 3 |
+| SIGTERM | Broker stopped, exit code 143 |
+| Start after SIGTERM and after SIGKILL | Healthy |
+| Tokens and hashes in the output | 0 |
+| Plain token as hash, public listener address | Exit code 2, value not printed |
+| Data directory on /mnt/c (9p) or /dev/shm (tmpfs) | Exit code 3, nothing created |
+
+Two safeguards were removed one at a time in a copy of the
+source to show that the tests detect them. Without the check of
+held lock identities, a broker process started on a directory the
+test process still held; without the format check before the
+lock, a directory with other data received a lock file. Each time
+the corresponding test failed.
+
+The first run of the gates failed once in 30 runs of the broker
+suite on one CPU: two tests sent a second request as soon as the
+client had the answer to the first, before the server had returned
+its only request slot, and received 503 BROKER_BUSY. The tests now
+wait for the slot. With the return of the slot delayed by 200 ms,
+the earlier tests failed and the corrected tests passed three
+times.
+
+The second run of the gates failed once in 30 runs of the gateway
+suite on one CPU: a health probe test expected a healthy answer
+within the 500 ms probe timeout, and the first request of the new
+HTTP client took longer. With three busy loops sharing the CPU, a
+route source test failed the same way once in 10 runs of the
+gateway suite. Tests of successful probes and route fetches now
+use a 10 second timeout and the two stalled-body proxy tests a 2
+second deadline; the tests of timeouts keep their short limits.
+With the busy loops, the corrected gateway suite passed
+20 of 20 runs. No production code changed.
+
+| Verification | Result |
+|---|---:|
+| New tests | 230 |
+| Maven clean verify tests | 10109 |
+| Passed during clean verify | 10052 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 306 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6094, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 3 min 20 s |

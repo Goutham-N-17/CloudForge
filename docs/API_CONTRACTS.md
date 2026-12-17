@@ -279,6 +279,9 @@ implementation.
 The gateway process has its own HTTP contract, described in
 D4.01 - Gateway HTTP Contract.
 
+The message broker process has its own HTTP contract, described
+in D5.01 - Broker HTTP Contract.
+
 ## Verification Baseline
 
 | Verification | Result |
@@ -2343,3 +2346,196 @@ rounded up. The body names neither the client nor the backend.
 | Invalid target or unknown route | No |
 | Known route, limit on | Yes, also when the backend then fails |
 | Known route, limit off | No |
+
+## D5.01 - Broker HTTP Contract
+
+The message broker is a separate process that stores events in
+partitioned append-only logs. It listens on http://127.0.0.1:8091
+by default. See ADR-198 to ADR-206.
+
+D5.01 adds the listener, authentication, the path rules, the
+error format and the configuration. The resources follow in later
+Day 05 tasks; until then every authenticated API request receives
+404 NOT_FOUND.
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| Topic | A named stream of events with a fixed number of partitions |
+| Partition | An append-only, ordered log of records of one topic |
+| Offset | The position of a record in its partition, from 0, without gaps |
+| Log end offset | The offset the next record of a partition receives |
+| Consumer group | A named reader that keeps its own progress per partition |
+| Committed offset | The next offset a group reads, not the last one it read |
+
+### GET /broker/health
+
+Response 200:
+
+```json
+{"status":"UP"}
+```
+
+HEAD returns the headers without a body. Other methods receive
+405 with Allow: GET, HEAD. The health endpoint needs neither a
+token nor a free request slot.
+
+### Authentication
+
+Every request below /api/v1 needs exactly one header
+
+    Authorization: Bearer {token}
+
+with a token of 1 to 512 visible ASCII characters. The broker
+compares the SHA-256 hash of the token with the configured hash
+of the administrator and of every client. A missing, repeated or
+unknown token receives 401 UNAUTHORIZED with
+WWW-Authenticate: Bearer, before the path is matched to a
+resource.
+
+| Principal | May |
+|---|---|
+| Administrator | Create and list topics |
+| Client | Publish to, read and commit offsets for the topics it owns; list its own topics |
+
+Every topic has one owning client, set when it is created. A
+topic of another client is answered like a missing topic, 404
+TOPIC_NOT_FOUND. An action of the wrong principal kind, such as a
+client creating a topic, receives 403 FORBIDDEN. Consumer groups
+belong to the client that commits them: two clients can use the
+same group name without sharing progress.
+
+### Names
+
+Topic, group and client names have 1 to 63 characters:
+lowercase letters, digits, dots, underscores and hyphens,
+starting with a letter, without two dots in a row.
+
+### Paths and methods
+
+    /api/v1/{segment}/{segment}...?{query}
+
+| Rule | Result |
+|---|---|
+| A segment with a character other than A-Z, a-z, 0-9, ., _, ~ or - | 400 INVALID_REQUEST |
+| Percent-encoding, an empty segment or a . or .. segment | 400 INVALID_REQUEST |
+| Absolute-form target | 400 INVALID_REQUEST |
+| Method other than GET or POST | 405 with Allow: GET, POST |
+| No free request slot | 503 BROKER_BUSY with Retry-After: 1 |
+| A path outside /api/v1 and /broker/health | 404 NOT_FOUND |
+
+### Resources
+
+| Method | Path | Principal | Task |
+|---|---|---|---|
+| POST | /api/v1/topics | Administrator | D5.02 |
+| GET | /api/v1/topics | Administrator, or a client for its own topics | D5.02 |
+| GET | /api/v1/topics/{topic} | Administrator or owner | D5.02 |
+| POST | /api/v1/topics/{topic}/records | Owner | D5.06 |
+| GET | /api/v1/topics/{topic}/partitions/{partition}/records | Owner | D5.07 |
+| POST | /api/v1/groups/{group}/offsets | Owner of the topic | D5.09 |
+| GET | /api/v1/groups/{group}/offsets?topic={topic} | Owner of the topic | D5.09 |
+
+Request and response bodies are JSON. Record keys and values are
+binary and travel as Base64 with padding, RFC 4648 section 4, so
+no byte is lost. Each task documents its request and response.
+
+### Publish and delivery model
+
+- A publish request carries 1 to 100 records for one partition
+  of a topic. The partition is the one named in the request, else
+  the one of the record key, Murmur3 32-bit with seed 0 over the
+  key bytes modulo the partition count, else the next one in
+  turn.
+- The records of one request receive consecutive offsets. Order
+  is guaranteed within a partition only.
+- With CLOUDFORGE_BROKER_SYNC=always the broker answers after the
+  records are forced to the storage device; with os, after they
+  are written to the file.
+- An answer that is lost after the append is ambiguous: a client
+  that retries can store the records twice. An optional event ID
+  of up to 128 ASCII characters is stored and returned, never used
+  for deduplication.
+- A client that commits the next offset only after it has
+  processed the records gets at-least-once delivery. Exactly-once
+  delivery is not provided.
+
+### Broker errors
+
+```json
+{
+  "timestamp": "2026-12-17T10:15:30Z",
+  "status": 404,
+  "code": "TOPIC_NOT_FOUND",
+  "message": "The topic does not exist"
+}
+```
+
+| Status | Code | Message |
+|---:|---|---|
+| 400 | INVALID_REQUEST | The request is not valid |
+| 400 | OFFSET_OUT_OF_RANGE | The offset is beyond the end of the partition log |
+| 401 | UNAUTHORIZED | A valid bearer token is required |
+| 403 | FORBIDDEN | The caller may not perform this action |
+| 404 | NOT_FOUND | No broker resource matches the request |
+| 404 | TOPIC_NOT_FOUND | The topic does not exist |
+| 404 | PARTITION_NOT_FOUND | The partition does not exist |
+| 405 | METHOD_NOT_ALLOWED | The request method is not supported |
+| 409 | TOPIC_EXISTS | A topic with this name exists with different settings |
+| 409 | OFFSET_REGRESSION | A committed offset cannot move backwards |
+| 409 | QUOTA_EXCEEDED | The topic or partition quota of the broker is reached |
+| 413 | PAYLOAD_TOO_LARGE | The request or a record is too large |
+| 415 | UNSUPPORTED_MEDIA_TYPE | The request body must be application/json |
+| 500 | INTERNAL_ERROR | The broker could not handle the request |
+| 503 | BROKER_BUSY | The broker is handling too many requests |
+| 503 | PARTITION_UNAVAILABLE | The partition is not available |
+| 507 | STORAGE_FULL | The storage limit of the broker is reached |
+
+Every error has Content-Type: application/json and
+Cache-Control: no-store. Messages are fixed texts without client
+input, paths or exception details.
+
+### Configuration
+
+| Variable | Default | Allowed values |
+|---|---|---|
+| CLOUDFORGE_BROKER_HOST | 127.0.0.1 | A loopback IPv4 address or ::1 |
+| CLOUDFORGE_BROKER_PORT | 8091 | 1 to 65535 |
+| CLOUDFORGE_BROKER_DATA_DIR | None, required | An absolute normalized path below the root directory |
+| CLOUDFORGE_BROKER_SYNC | always | always or os |
+| CLOUDFORGE_BROKER_ADMIN_TOKEN_HASH | Empty, no administrator | 64 hexadecimal characters |
+| CLOUDFORGE_BROKER_CLIENTS | Empty, no client | Up to 100 id=hash entries separated by commas |
+| CLOUDFORGE_BROKER_MAX_VALUE_BYTES | 1048576 | 1 to 16777216 |
+| CLOUDFORGE_BROKER_MAX_KEY_BYTES | 256 | 1 to 4096 |
+| CLOUDFORGE_BROKER_MAX_BATCH_RECORDS | 100 | 1 to 1000 |
+| CLOUDFORGE_BROKER_MAX_BATCH_BYTES | 4194304 | 1024 to 67108864 |
+| CLOUDFORGE_BROKER_MAX_PARTITIONS_PER_TOPIC | 32 | 1 to 256 |
+| CLOUDFORGE_BROKER_MAX_TOPICS | 100 | 1 to 10000 |
+| CLOUDFORGE_BROKER_MAX_TOTAL_PARTITIONS | 256 | 1 to 4096 |
+| CLOUDFORGE_BROKER_MAX_PARTITION_BYTES | 1073741824 | 1048576 to 1099511627776 |
+| CLOUDFORGE_BROKER_MIN_FREE_DISK_BYTES | 536870912 | 0 to 1099511627776 |
+| CLOUDFORGE_BROKER_MAX_CONCURRENT_REQUESTS | 64 | 1 to 1024 |
+| CLOUDFORGE_BROKER_MAX_FETCH_RECORDS | 1000 | 1 to 10000 |
+| CLOUDFORGE_BROKER_MAX_FETCH_BYTES | 8388608 | 1024 to 67108864 |
+
+The batch size counts the key, value and event ID bytes of the
+records of one request. The limits must agree: a batch holds one
+record with the largest key, value and event ID; a partition
+holds one largest batch together with 36 bytes per record of
+frame overhead; the total partitions hold one topic with the most
+partitions. Client identifiers follow the name rule, and every
+token hash belongs to one principal only.
+
+The data directory is created with the permissions rwx------ when
+it does not exist. Its parent must belong to the broker user and
+must not be writable by other users, no component of its path may
+be a symbolic link, and it must be on a local file system that
+persists data: 9p, drvfs, NFS, CIFS, SMB, vboxsf, FUSE, tmpfs and
+ramfs are refused. A directory that holds other files is never
+taken over.
+
+| Exit code | Cause |
+|---:|---|
+| 2 | Invalid configuration; the message names the variable but not its value |
+| 3 | The data directory cannot be used or is locked by another broker, or the listener cannot be bound |

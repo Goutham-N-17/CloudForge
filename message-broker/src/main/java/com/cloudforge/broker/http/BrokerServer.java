@@ -1,0 +1,327 @@
+package com.cloudforge.broker.http;
+
+import com.cloudforge.broker.auth.BrokerAuthenticator;
+import com.cloudforge.broker.auth.Principal;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
+
+/**
+ * The HTTP listener of the broker.
+ *
+ * <p>Requests run on a bounded pool of platform threads, as in the
+ * gateway: the listener of the JDK writes responses inside
+ * synchronized methods, so a virtual thread that waits for a slow
+ * client would hold its carrier thread.
+ *
+ * <p>Every request below /api/v1 needs one of a fixed number of
+ * permits; without a free permit the broker answers 503 BROKER_BUSY
+ * at once instead of queueing work without bound. It then needs a
+ * valid bearer token, and only then is the path matched to a
+ * resource, so a caller without a token learns nothing about the
+ * resources of the broker. The pool has more threads than permits,
+ * so health checks and rejections are answered while every permit
+ * is in use.
+ *
+ * <p>Paths are accepted only when every segment consists of
+ * unreserved characters, without percent-encoding and without dot
+ * segments. Names of topics and groups never need more.
+ */
+public final class BrokerServer implements AutoCloseable {
+
+    public static final String HEALTH_PATH = "/broker/health";
+    public static final String API_PREFIX = "/api/v1";
+
+    static final String API_METHODS = "GET, POST";
+
+    /** Read once by the JDK, when the first listener of the process is created. */
+    static final String NO_DELAY_PROPERTY = "sun.net.httpserver.nodelay";
+
+    private static final int BACKLOG = 128;
+
+    /** Threads beyond the permits, for health checks and quick answers. */
+    static final int EXTRA_THREADS = 16;
+
+    static final int QUEUE_CAPACITY = 256;
+
+    private static final long IDLE_THREAD_SECONDS = 30;
+
+    private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9._~-]{1,255}");
+
+    private static final byte[] HEALTH_BODY = "{\"status\":\"UP\"}".getBytes(StandardCharsets.UTF_8);
+
+    private final HttpServer server;
+    private final ExecutorService executor;
+    private final Semaphore permits;
+    private final BrokerAuthenticator authenticator;
+    private final ApiDispatcher dispatcher;
+    private final ErrorResponses errors;
+    private final Consumer<String> log;
+    private final Duration shutdownGrace;
+
+    private BrokerServer(
+            HttpServer server,
+            ExecutorService executor,
+            int maxConcurrentRequests,
+            BrokerAuthenticator authenticator,
+            ApiDispatcher dispatcher,
+            ErrorResponses errors,
+            Consumer<String> log,
+            Duration shutdownGrace
+    ) {
+        this.server = server;
+        this.executor = executor;
+        this.permits = new Semaphore(maxConcurrentRequests);
+        this.authenticator = authenticator;
+        this.dispatcher = dispatcher;
+        this.errors = errors;
+        this.log = log;
+        this.shutdownGrace = shutdownGrace;
+    }
+
+    public static BrokerServer start(
+            InetSocketAddress address,
+            int maxConcurrentRequests,
+            BrokerAuthenticator authenticator,
+            ApiDispatcher dispatcher,
+            ErrorResponses errors,
+            Consumer<String> log,
+            Duration shutdownGrace
+    ) throws IOException {
+
+        Objects.requireNonNull(address, "Address is required");
+        Objects.requireNonNull(authenticator, "Authenticator is required");
+        Objects.requireNonNull(dispatcher, "Dispatcher is required");
+        Objects.requireNonNull(errors, "Error responses are required");
+        Objects.requireNonNull(log, "Log is required");
+        Objects.requireNonNull(shutdownGrace, "Shutdown grace is required");
+
+        if (maxConcurrentRequests < 1) {
+            throw new IllegalArgumentException("At least one concurrent request is required");
+        }
+
+        enableNoDelay();
+
+        ExecutorService executor = requestExecutor(maxConcurrentRequests + EXTRA_THREADS, QUEUE_CAPACITY);
+
+        HttpServer server;
+
+        try {
+            server = HttpServer.create(address, BACKLOG);
+        } catch (IOException exception) {
+            executor.shutdownNow();
+            throw exception;
+        }
+
+        BrokerServer broker = new BrokerServer(server, executor, maxConcurrentRequests,
+                authenticator, dispatcher, errors, log, shutdownGrace);
+
+        server.createContext("/", broker::handle);
+        server.setExecutor(executor);
+        server.start();
+
+        return broker;
+    }
+
+    /**
+     * Turns Nagle's algorithm off for the connections of the listener,
+     * unless sun.net.httpserver.nodelay was set explicitly. Without it
+     * the last part of every answer on a keep-alive connection waits
+     * for the delayed acknowledgement of the client.
+     */
+    static void enableNoDelay() {
+        if (System.getProperty(NO_DELAY_PROPERTY) == null) {
+            System.setProperty(NO_DELAY_PROPERTY, "true");
+        }
+    }
+
+    static ThreadPoolExecutor requestExecutor(int threads, int queueCapacity) {
+
+        AtomicInteger created = new AtomicInteger();
+
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                threads,
+                threads,
+                IDLE_THREAD_SECONDS,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(queueCapacity),
+                task -> {
+                    Thread thread = new Thread(task, "cloudforge-broker-request-" + created.incrementAndGet());
+                    thread.setDaemon(true);
+                    return thread;
+                });
+
+        executor.allowCoreThreadTimeOut(true);
+
+        return executor;
+    }
+
+    /** The address the listener is bound to. */
+    public InetSocketAddress address() {
+        return server.getAddress();
+    }
+
+    /** Permits that are free for API requests. */
+    public int availablePermits() {
+        return permits.availablePermits();
+    }
+
+    @Override
+    public void close() {
+
+        server.stop((int) Math.max(0, shutdownGrace.toSeconds()));
+        executor.shutdown();
+
+        try {
+            if (!executor.awaitTermination(shutdownGrace.toMillis() + 1_000, TimeUnit.MILLISECONDS)) {
+                executor.shutdownNow();
+            }
+        } catch (InterruptedException exception) {
+            executor.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    // ========================================================
+    // Request handling
+    // ========================================================
+
+    void handle(HttpExchange exchange) throws IOException {
+
+        try {
+            route(exchange);
+        } catch (Exception exception) {
+            log.accept("Broker request failed: " + exception.getClass().getSimpleName());
+            if (exchange.getResponseCode() == -1) {
+                sendInternalError(exchange);
+            }
+        } finally {
+            exchange.close();
+        }
+    }
+
+    private void route(HttpExchange exchange) throws IOException {
+
+        String method = exchange.getRequestMethod();
+        URI target = exchange.getRequestURI();
+        String path = target.getRawPath();
+
+        if (target.isAbsolute() || target.getRawAuthority() != null || path == null) {
+            errors.send(exchange, BrokerError.INVALID_REQUEST);
+            return;
+        }
+
+        if (HEALTH_PATH.equals(path)) {
+            health(exchange, method);
+            return;
+        }
+
+        if (!path.equals(API_PREFIX) && !path.startsWith(API_PREFIX + "/")) {
+            errors.send(exchange, BrokerError.NOT_FOUND);
+            return;
+        }
+
+        Optional<List<String>> segments = segments(path.substring(API_PREFIX.length()));
+
+        if (segments.isEmpty()) {
+            errors.send(exchange, BrokerError.INVALID_REQUEST);
+            return;
+        }
+
+        if (!"GET".equals(method) && !"POST".equals(method)) {
+            errors.send(exchange, BrokerError.METHOD_NOT_ALLOWED, Map.of("Allow", API_METHODS));
+            return;
+        }
+
+        if (!permits.tryAcquire()) {
+            errors.send(exchange, BrokerError.BROKER_BUSY, Map.of("Retry-After", "1"));
+            return;
+        }
+
+        try {
+            Optional<Principal> principal =
+                    authenticator.authenticate(exchange.getRequestHeaders().get("Authorization"));
+
+            if (principal.isEmpty()) {
+                errors.send(exchange, BrokerError.UNAUTHORIZED, Map.of("WWW-Authenticate", "Bearer"));
+                return;
+            }
+
+            if (!dispatcher.dispatch(exchange, principal.get(), segments.get())) {
+                errors.send(exchange, BrokerError.NOT_FOUND);
+            }
+        } finally {
+            permits.release();
+        }
+    }
+
+    /**
+     * The segments of the part of a path after /api/v1, or none when a
+     * segment is empty, is a dot segment or has a character that is
+     * not unreserved.
+     */
+    static Optional<List<String>> segments(String rest) {
+
+        if (rest.isEmpty()) {
+            return Optional.of(List.of());
+        }
+
+        String[] parts = rest.substring(1).split("/", -1);
+
+        for (String part : parts) {
+            if (!SEGMENT.matcher(part).matches() || ".".equals(part) || "..".equals(part)) {
+                return Optional.empty();
+            }
+        }
+
+        return Optional.of(List.of(parts));
+    }
+
+    private void health(HttpExchange exchange, String method) throws IOException {
+
+        if (!"GET".equals(method) && !"HEAD".equals(method)) {
+            errors.send(exchange, BrokerError.METHOD_NOT_ALLOWED, Map.of("Allow", "GET, HEAD"));
+            return;
+        }
+
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+
+        if ("HEAD".equals(method)) {
+            exchange.sendResponseHeaders(200, -1);
+            return;
+        }
+
+        exchange.sendResponseHeaders(200, HEALTH_BODY.length);
+
+        try (OutputStream output = exchange.getResponseBody()) {
+            output.write(HEALTH_BODY);
+        }
+    }
+
+    private void sendInternalError(HttpExchange exchange) {
+        try {
+            errors.send(exchange, BrokerError.INTERNAL_ERROR);
+        } catch (IOException | RuntimeException ignored) {
+            // The client connection is already broken.
+        }
+    }
+}

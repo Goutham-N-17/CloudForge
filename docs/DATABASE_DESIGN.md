@@ -1206,3 +1206,25 @@ history listed V1 to V4 as successful.
 
 The development database itself was only read. It remains
 at V3 until the next Control Plane start applies V4.
+
+## D5.01 - Event Broker Storage
+
+Day 05 adds no migration and no table. The Control Plane remains
+the only component that accesses PostgreSQL, and the schema stays
+at V4.
+
+The message broker keeps its data in its own directory,
+CLOUDFORGE_BROKER_DATA_DIR, see ADR-199:
+
+| Path | Content | Written |
+|---|---|---|
+| broker.lock | Exclusive lock of the broker process | D5.01 |
+| broker.format | Storage format version 1 | D5.01 |
+| topics.json | Topic metadata, replaced atomically | D5.02 |
+| topics/{topic id}/{partition}.log | Append-only record log of a partition | D5.04 |
+| offsets.log | Append-only journal of consumer-group commits | D5.09 |
+
+Directories and files are named after internal identifiers, never
+after names chosen by clients. Small files are replaced through a
+temporary file that is forced to the device, renamed and followed
+by a forced directory.
