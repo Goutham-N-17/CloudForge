@@ -4645,3 +4645,49 @@ Literal addresses only avoid name lookups in the request path.
 
 **Consequence:** Clients behind one untrusted proxy share its
 budget. Changing a policy needs a restart of the gateway.
+
+## ADR-196 - Gateway Distributed Verification and Benchmarks
+
+**Status:** Accepted
+
+**Date:** 2026-12-16
+
+**Context:** Day 04 requires evidence with real workloads: two
+instances deployed through the operator API, failover and limits
+observed end to end, and performance compared with a direct
+baseline. The Control Plane reconciles stopped containers, and
+measurements on one development machine vary.
+
+**Decision:** GatewayE2eTest is part of the distributed E2E gate.
+It runs the packaged Node Agent and the packaged gateway against
+the Control Plane in the test JVM, deploys two nginx workloads of
+one application through the operator API and reads routes with a
+gateway token. A failed backend is simulated with docker pause:
+the container keeps its RUNNING state in the Control Plane, so
+only the health monitor can take it out of rotation. Removal is
+tested separately by stopping a workload through the operator API.
+Requests are counted from the access logs of the containers.
+
+GatewayBenchmarkE2eTest runs only on request, through
+scripts/benchmark-gateway.sh. It measures the same GET / of
+nginx:alpine directly and through the gateway in round robin,
+active-backup and with a rate limit, with the same concurrency,
+warmup and duration, and then a failover under load with the
+default probes. Tolerances are fixed in the test before it runs:
+round robin may differ by one request between two backends,
+active-backup sends nothing to the backup, runs without failures
+have no errors, the limiter accepts between 90 and 100 percent of
+its upper bound under overload, failover takes at most 4500 ms and
+recovery at most 3000 ms. The rate limit of the benchmark is a
+quarter of the measured round-robin rate, so the client always
+offers more than the limit allows.
+
+**Rationale:** Pausing tests health-based failover without racing
+the reconciliation of the Control Plane. Fixing tolerances in code
+makes a benchmark run pass or fail on agreed numbers rather than
+on reading.
+
+**Consequence:** The benchmark measures one machine in which the
+client, the gateway and the containers share processors; its
+numbers describe that environment and are not capacity figures.
+The E2E gate takes about two minutes longer.

@@ -4058,8 +4058,8 @@ D3.12 was merged through pull request #33.
 | D4.07 Failover and error handling | Completed |
 | D4.08 Token bucket | Completed |
 | D4.09 Bounded client limiter | Completed |
-| D4.10 Rate limit policies | Implemented |
-| D4.11 Real workload gateway E2E and benchmarks | Planned |
+| D4.10 Rate limit policies | Completed |
+| D4.11 Real workload gateway E2E and benchmarks | Implemented |
 | D4.12 Final acceptance, packaging and handoff | Planned |
 
 ## D4.00 - Baseline Inspection
@@ -4640,3 +4640,78 @@ nginx container, with routes from a stub of the routes API:
 | Gateway suite, 30 runs on one CPU | 30/30 |
 | Distributed E2E gate, three runs | 3 x 25/25 |
 | Maven clean verify duration | 2 min 57 s |
+
+D4.10 was merged through pull request #44.
+
+## D4.11 - Real Workload Gateway E2E and Benchmarks
+
+Added three gateway tests to the distributed E2E gate, which now
+expects 28 tests. Each test deploys two nginx workloads of one
+application through the operator API to a packaged Node Agent,
+starts the packaged gateway with a gateway token against the
+Control Plane, and counts requests in the access logs of the
+containers. A failed backend is simulated with docker pause, which
+keeps the workload RUNNING in the Control Plane, so only the health
+monitor can take it out of rotation. See ADR-196.
+
+| E2E scenario | Verified result |
+|---|---|
+| Routes API with two workloads | Both listed, oldest deployment first |
+| 20 requests in round robin | 10 to each container, each request logged once |
+| Prefix, query and answers of the backend | Prefix stripped, query kept, nginx 404 and 405 passed through, HEAD 200 |
+| Spoofed X-Forwarded-For | Not forwarded; the container sees the gateway address |
+| Other application of the project | 404 ROUTE_NOT_FOUND |
+| Active-backup, primary paused | UNHEALTHY, then every request to the backup |
+| Both paused | 503 NO_HEALTHY_BACKEND |
+| Primary unpaused | HEALTHY, then every request to the primary again |
+| Operator stop of a workload | Routes updated to one backend, then 404 after the last |
+| 20 concurrent requests, capacity 5 and 1 a second | 429 with Retry-After: 1 beyond the budget; the container saw only accepted requests; another client address still passed |
+
+GatewayBenchmarkE2eTest and scripts/benchmark-gateway.sh measure
+the gateway on request; the tolerances were fixed in the test
+before the measured run. The results are in BENCHMARKS.
+
+The benchmark ran for 20 seconds per mode after 5 seconds of
+warmup, with 16 client threads:
+
+| Benchmark check | Result |
+|---|---|
+| Round robin distribution | 3714 / 3714 |
+| Active-backup distribution | 9548 / 0 |
+| Errors in direct, round robin and active-backup runs | 0 |
+| Limiter, capacity and rate 81 | 1695 accepted of an upper bound of 1703 |
+| Primary paused to UNHEALTHY under load | 4488 ms, tolerance 4500 ms |
+| Primary unpaused to HEALTHY under load | 1484 ms, tolerance 3000 ms |
+| Requests a second, direct / round robin / active-backup | 886.7 / 322.8 / 400.6 |
+
+A separate measurement of the packaged gateway alone found
+that a proxied request costs about 1.7 ms of gateway CPU,
+mostly in the JDK HttpClient that sends the backend request.
+BENCHMARKS records the method, all numbers and the
+limitations.
+
+| Verification | Result |
+|---|---:|
+| New tests | 4 |
+| Maven clean verify tests | 9879 |
+| Passed during clean verify | 9822 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 296 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5864 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, further runs | 3 x 28/28 |
+| Maven clean verify duration | 2 min 56 s |
+
+One further E2E run failed after the host slept for about
+eight hours during a workload test: a Node Agent process
+exited after the pause. The run was repeated twice on the
+same build, and both passed with 28/28.
+
+The passed count equals that of D4.10: the four new tests run
+only in the E2E gate and on request. All 25 E2E tests of
+Day 03 still passed. Day 03 ended with 9608 tests in 269
+suites.

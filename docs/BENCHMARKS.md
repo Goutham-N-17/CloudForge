@@ -2,8 +2,9 @@
 
 ## Application Benchmarks
 
-No formal application performance benchmarks have
-been conducted yet.
+The first application benchmark measured the gateway in
+D4.11; see "D4.11 - Gateway Performance and Distributed
+Verification" below.
 
 ## Development Build Observations
 
@@ -26,7 +27,6 @@ must not be interpreted as throughput or latency benchmarks.
 - Concurrent agent capacity.
 - Scheduler decision latency.
 - Command processing throughput.
-- Gateway request throughput.
 - Database query performance.
 
 ## D1.07 - PostgreSQL Integration Baseline
@@ -2117,3 +2117,171 @@ The final Day 03 build, complete regression, migration of
 a development database copy, workload lifecycle
 demonstration and scoped security verification passed
 within the defined implementation scope.
+
+
+## D4.11 - Gateway Performance and Distributed Verification
+
+Measured on 2026-12-17 (IST) on a Linux copy of the D4.11
+source, based on commit a82b3bf with the D4.11 changes
+applied. The copy was not a Git checkout, so the benchmark
+printed its commit as unknown.
+
+| Component | Configuration |
+|---|---|
+| Operating system | Ubuntu on WSL2, kernel 6.6.87.2 |
+| Processor | 13th Gen Intel Core i7-1355U, 12 logical processors in WSL |
+| Memory available to WSL | 7 GiB |
+| Java runtime | OpenJDK 21.0.13.1 |
+| Maven | 3.9.16 |
+| PostgreSQL | 17.12, isolated database cloudforge_test |
+| Docker Engine | 29.10.0 |
+| Backend image | nginx:alpine, digest sha256:25a0ee122bb0... |
+| Gateway executable | 2599717 bytes |
+
+### Method
+
+Command, after a full Maven build:
+
+    BENCHMARK_SECONDS=20 BENCHMARK_WARMUP_SECONDS=5 \
+    BENCHMARK_CONCURRENCY=16 bash scripts/benchmark-gateway.sh
+
+The script runs GatewayBenchmarkE2eTest. It deploys two nginx
+workloads of one application through the operator API to a
+packaged Node Agent, then starts the packaged gateway against
+the Control Plane once for each mode.
+
+| Setting | Value |
+|---|---|
+| Request | GET / of the nginx default page, no request body |
+| Connection | HTTP/1.1 keep-alive, JDK HttpClient in the test process |
+| Client threads | 16 |
+| Warmup per mode | 5 seconds, not counted |
+| Measurement per mode | 20 seconds |
+| Health probes | 1 second interval, 500 ms timeout, down after 3 failures, up after 2 successes |
+
+All modes used the same request, client, concurrency, warmup
+and duration. The direct run sent the load to the published
+port of the first workload. Distribution was counted from the
+access logs of the containers, so it includes the warmup
+requests of each mode.
+
+### Tolerances fixed before the measured run
+
+| Check | Tolerance |
+|---|---|
+| Round robin distribution | The two backends differ by at most 1 request |
+| Active-backup distribution | 0 requests to the backup while the primary is healthy |
+| Errors in direct, round robin and active-backup runs | 0 |
+| Limiter acceptance | At most the upper bound, at least 90% of it |
+| Primary paused to UNHEALTHY | At most 4500 ms |
+| Primary unpaused to HEALTHY | At most 3000 ms |
+
+### Throughput and latency
+
+| Mode | Requests | 200 | 429 | Errors | Requests/s | p50 | p95 | p99 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Direct to one backend | 17738 | 17738 | 0 | 0 | 886.7 | 3.052 ms | 87.634 ms | 97.499 ms |
+| Gateway, round robin | 6467 | 6467 | 0 | 0 | 322.8 | 37.121 ms | 123.467 ms | 217.026 ms |
+| Gateway, active-backup | 8023 | 8023 | 0 | 0 | 400.6 | 23.158 ms | 101.111 ms | 173.191 ms |
+| Gateway, round robin with a rate limit | 30216 | 1695 | 28521 | 0 | 1508.9 | 5.274 ms | 37.416 ms | 80.872 ms |
+
+The rate-limited run answers most requests in the gateway
+with 429, without a backend request, so its throughput and
+latency are not comparable with the other gateway runs.
+
+### Distribution
+
+| Mode | First backend | Second backend | First backend share |
+|---|---:|---:|---:|
+| Round robin | 3714 | 3714 | 0.5000 |
+| Active-backup | 9548 | 0 | 1.0000 |
+
+### Rate limiter accuracy
+
+The limit was 25% of the measured round robin rate, with a
+minimum of 10: capacity 81 and 81 tokens a second. All
+requests came from one client. The bucket starts full, so the
+upper bound is the capacity plus the refill of the measured
+duration.
+
+| Metric | Result |
+|---|---:|
+| Expected upper bound | 1703 |
+| Accepted | 1695 |
+| Refused with 429 | 28521 |
+| Accepted share of the bound | 0.9953 |
+
+### Failover and recovery under load
+
+The 16 client threads kept sending through the active-backup
+gateway while the primary was paused with docker pause and
+unpaused 3 seconds after it was reported UNHEALTHY.
+
+| Metric | Result |
+|---|---:|
+| Primary paused to UNHEALTHY | 4488 ms |
+| Primary unpaused to HEALTHY | 1484 ms |
+| Successful requests during the run | 4300 |
+| Failed requests during the run | 8 |
+
+The failed requests had been sent to the paused primary
+before it was reported UNHEALTHY; the gateway does not retry.
+The failover time was 12 ms within its tolerance while the
+gateway was under load. Without load, the D4.11 runtime check
+measured UNHEALTHY 2973 ms after a container stop began and
+HEALTHY 1924 ms after it was started again.
+
+All tolerances passed. The benchmark test took 180.3 seconds
+and left no containers behind.
+
+### Proxy cost diagnosis
+
+The gateway reached about a third of the direct throughput.
+To separate the gateway from the shared test process, the
+packaged gateway was run alone against one nginx:alpine
+container, with a stub route source and a load generator of
+separate Python processes, each with one keep-alive
+connection. Each level ran for 8 seconds after 50 requests of
+warmup per connection.
+
+| Clients | Direct requests/s | Gateway requests/s | Gateway p50 | Gateway p99 | Gateway CPU |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 1380.6 | 305.6 | 2.945 ms | 8.687 ms | 163% |
+| 4 | 3661.4 | 911.1 | 3.924 ms | 11.241 ms | 506% |
+| 16 | 7772.5 | 2671.9 | 5.530 ms | 14.052 ms | 469% |
+
+With 16 clients, the gateway answered its own health endpoint
+at 10051.8 requests a second with 256% CPU. The gateway
+reused its backend connections: 5 were established and 2 were
+closing during a 4-client run. Most of its CPU was in the
+threads of the JDK HttpClient that sends the backend
+requests. A proxied request therefore cost about 1.7 ms of
+gateway CPU against about 0.25 ms for a request the gateway
+answers itself. Run 1 directly followed the gateway start,
+so it includes JIT compilation.
+
+### Measurement and acceptance limitations
+
+- The measurements describe one development laptop, not
+  production performance or capacity.
+- The load client, Control Plane, Node Agent, gateway and
+  containers shared the same processors. The client of the
+  benchmark test runs in the test process with the Control
+  Plane, which limited the direct run as well.
+- CPU and memory were not measured during the benchmark
+  test; gateway CPU was measured only in the diagnosis.
+- Each mode ran once for 20 seconds; run-to-run variation was
+  not measured. An earlier 5 second trial measured failover
+  in 3482 ms and recovery in 1509 ms.
+- Only one request type was measured: a small GET answered
+  by nginx.
+- The diagnosis used a script outside the repository and a
+  stub route source instead of the Control Plane.
+
+### Acceptance conclusion
+
+Two real workloads showed exact round robin, active-backup
+without backup traffic, failover and recovery, and a limiter
+within 0.5% of its upper bound. The gateway adds measurable
+latency and CPU per proxied request, mainly in its backend
+HTTP client.
