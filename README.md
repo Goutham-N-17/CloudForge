@@ -17,29 +17,33 @@ platform services.
 | Day 01 - Control Plane and Database | Completed and delivered |
 | Day 02 - Node Agent and Command Engine | Completed and delivered |
 | Day 03 - Container and Workload Orchestration | Completed and delivered |
-| Day 04 - Load Balancer and Rate Limiter | In progress |
+| Day 04 - Load Balancer and Rate Limiter | Completed |
 
-Current milestone: D4.11 - Gateway E2E and Benchmarks.
+Current milestone: D4.12 - Final Acceptance, Packaging and Handoff.
+
+Day 05 - Persistent Event Broker begins after its
+architecture is approved.
 
 ### Latest Verification Baseline
 
 | Verification | Result |
 |---|---:|
-| Automated tests passed | 9608 |
-| Test suites | 269 |
-| Distributed end-to-end tests | 25/25 |
+| Automated tests passed | 9878 |
+| Test suites | 296 |
+| Distributed end-to-end tests | 28/28 |
 | Real Docker runtime tests | 28/28 |
 | Test failures | 0 |
 | Test errors | 0 |
-| Skipped tests | 0 |
+| Skipped tests | 1, the on-request gateway benchmark |
 | Database migrations | 4 |
 | Application database tables | 13 |
-| Executable artifact integrity | 2/2 |
+| Executable artifact integrity | 3/3 |
 | Workload lifecycle demonstration | 3/3 runs |
+| Gateway benchmark tolerances | Passed |
 | Scoped security review | Passed |
 
 The final local engineering acceptance was performed
-on 2026-12-15 (IST).
+on 2026-12-17 (IST).
 
 See [Benchmarks](docs/BENCHMARKS.md) for detailed
 verification evidence and measurement limitations.
@@ -618,30 +622,33 @@ error codes and CLOUDFORGE_GATEWAY_* variables.
 
 ### Latest Local Regression
 
-Final Day 03 regression verified on 2026-12-15 (IST).
+Final Day 04 regression verified on 2026-12-17 (IST).
 
 | Module | Tests passed | Test suites |
 |---|---:|---:|
 | Common | 260 | 7 |
-| Control Plane | 4006 | 176 |
+| Control Plane | 4014 | 179 |
 | Node Agent | 5342 | 86 |
-| Total | 9608 | 269 |
+| Gateway | 262 | 24 |
+| Total | 9878 | 296 |
 
 | Verification | Result |
 |---|---|
 | Maven reactor | BUILD SUCCESS |
-| Tests executed | 9608 |
-| Tests passed | 9608 |
+| Tests executed | 9879 |
+| Tests passed | 9878 |
 | Failures | 0 |
 | Errors | 0 |
-| Skipped tests | 0 |
-| Distributed E2E tests | 25/25 |
+| Skipped tests | 1 |
+| Distributed E2E tests | 28/28 |
 | Real Docker runtime tests | 28/28 |
-| Regression duration | 10 minutes 26 seconds |
+| Regression duration | 12 minutes 59 seconds |
 
 The distributed E2E tests are included within the
 Control Plane test count, and the real Docker runtime
-tests within the Node Agent test count.
+tests within the Node Agent test count. The skipped test
+is the gateway benchmark, which runs only through
+scripts/benchmark-gateway.sh.
 
 The test pass rate does not represent measured code
 coverage.
@@ -676,10 +683,12 @@ Package the current executable artifacts:
 
     ./mvnw -B clean package -DskipTests
 
-Set the isolated database and Agent executable:
+Set the isolated database and the Agent and gateway
+executables:
 
     export POSTGRES_DB=cloudforge_test
     export AGENT_JAR="$(realpath node-agent/target/node-agent-0.1.0-SNAPSHOT.jar)"
+    export GATEWAY_JAR="$(realpath gateway/target/gateway-0.1.0-SNAPSHOT.jar)"
 
 Execute the complete regression. It needs a reachable
 Docker Engine and pulls nginx:alpine when it is missing:
@@ -688,6 +697,7 @@ Docker Engine and pulls nginx:alpine when it is missing:
     ./mvnw -B test \
         -Dcloudforge.e2e.enabled=true \
         "-Dcloudforge.e2e.agent.jar=$AGENT_JAR" \
+        "-Dcloudforge.e2e.gateway.jar=$GATEWAY_JAR" \
         -Dcloudforge.docker.enabled=true
 
 ### Workload Lifecycle Demonstration
@@ -844,6 +854,9 @@ for detailed verification and delivery history.
 | Gateway bounded client limiter | Completed |
 | Gateway rate limit policies | Completed |
 | Gateway E2E and benchmarks | Completed |
+| Final Day 04 engineering acceptance | Passed |
+| Day 04 documentation and technical handoff | Completed |
+| Load balancer and rate limiter | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -859,7 +872,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 196 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions and the Day 04 gateway decisions.
+The project documents 197 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions and the Day 04 gateway and final acceptance decisions.
 
 ## Security and Development Notes
 

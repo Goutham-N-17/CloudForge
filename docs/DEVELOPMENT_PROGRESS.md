@@ -4059,8 +4059,8 @@ D3.12 was merged through pull request #33.
 | D4.08 Token bucket | Completed |
 | D4.09 Bounded client limiter | Completed |
 | D4.10 Rate limit policies | Completed |
-| D4.11 Real workload gateway E2E and benchmarks | Implemented |
-| D4.12 Final acceptance, packaging and handoff | Planned |
+| D4.11 Real workload gateway E2E and benchmarks | Completed |
+| D4.12 Final acceptance, packaging and handoff | Implemented |
 
 ## D4.00 - Baseline Inspection
 
@@ -4715,3 +4715,78 @@ The passed count equals that of D4.10: the four new tests run
 only in the E2E gate and on request. All 25 E2E tests of
 Day 03 still passed. Day 03 ended with 9608 tests in 269
 suites.
+
+
+D4.11 was merged through pull request #45.
+
+## D4.12 - Final Acceptance, Packaging and Handoff
+
+The final Day 04 source was packaged, passed the complete
+regression with every E2E and Docker test enabled, started on
+a copy of the development database and ran the workload
+lifecycle demonstration three times. See ADR-197.
+
+| Acceptance check | Result |
+|---|---|
+| Complete regression with E2E and Docker tests | 9879 run, 9878 passed, 1 skipped by design |
+| Test suites | 296 |
+| Distributed E2E tests | 28/28, including 3 gateway tests |
+| Real Docker runtime tests | 28/28 |
+| Executable artifact integrity | 3/3, unchanged after the regression |
+| Copy of the development database | Migrated to V4, row counts preserved |
+| Workload lifecycle demonstration | 3/3 runs |
+| Tokens in demonstration output and logs | 0 |
+| Scoped security review | Passed |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 9879 |
+| Passed during clean verify | 9822 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 296 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent and gateway suites, five runs on two CPUs | 5 x 5864 run, 0 failures |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 3 min 27 s |
+
+### Day 04 Completion Gate
+
+| Gate | Evidence |
+|---|---|
+| Safe reverse proxy and approved backend registry | D4.02 forwarding tests, D4.03 routes API with a gateway token |
+| Round robin and active-backup | D4.04 and D4.05 tests; 3714 / 3714 and 9548 / 0 in the D4.11 benchmark |
+| Health thresholds, failover and recovery | D4.06 and D4.07 tests; paused primary in GatewayE2eTest |
+| Token bucket and HTTP 429 | D4.08 and D4.10 tests; 429 with Retry-After in GatewayE2eTest |
+| Concurrent accounting and bounded storage | D4.09 tests; 1695 accepted of a bound of 1703 in the benchmark |
+| Two real workloads and verified performance | GatewayE2eTest and the D4.11 benchmark |
+| Existing regression preserved | All Day 03 tests pass, including 25 E2E tests |
+
+### Day 04 Totals
+
+| Metric | End of Day 03 | End of Day 04 |
+|---|---:|---:|
+| Maven modules | 3 | 4 |
+| Automated tests | 9608 | 9879 |
+| Test suites | 269 | 296 |
+| Production Java files | 265 | 318 |
+| Test-source Java files | 278 | 309 |
+| Database migrations | 4 | 4 |
+| Application database tables | 13 | 13 |
+| Distributed E2E tests | 25 | 28 |
+| Executable artifacts | 2 | 3 |
+| Architecture decision records | 180 | 197 |
+
+Day 04 was delivered through pull requests #34 to #45 and the
+D4.12 pull request.
+
+### Day 05 Prerequisites
+
+- D4.12 merged and its main branch CI passed.
+- Local main synchronized with the remote main and clean.
+- An approved Day 05 design for the persistent event broker:
+  module placement, contracts, storage format, offset
+  semantics and recovery.

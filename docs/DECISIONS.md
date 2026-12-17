@@ -4691,3 +4691,36 @@ on reading.
 client, the gateway and the containers share processors; its
 numbers describe that environment and are not capacity figures.
 The E2E gate takes about two minutes longer.
+
+## ADR-197 - Day 04 Final Acceptance
+
+**Status:** Accepted
+
+**Date:** 2026-12-16
+
+**Context:** The Day 04 completion gate requires that two real
+instances demonstrate distribution and failover and that
+concurrent requests obey the configured limits, with the
+existing regression preserved. Day 04 added a fourth module and
+a third executable but no migration.
+
+**Decision:** The final acceptance packages all three
+executables, checks their integrity and runs the complete
+regression with the packaged Agent and gateway and with the E2E
+and Docker tests enabled. It starts the Day 04 Control Plane on
+a pg_dump copy of the development database, runs the workload
+lifecycle demonstration three times and scans the repository for
+credentials. The gateway benchmark is not repeated: its D4.11
+results, measured against tolerances fixed before the run, are
+the performance evidence of Day 04.
+
+**Rationale:** The gateway E2E tests in the regression show
+distribution, failover and limits with real workloads on every
+run, while the benchmark depends on the load of the machine and
+takes several minutes. Starting the new executable on a copy
+shows that it still accepts the existing data without touching
+the development database.
+
+**Consequence:** The benchmark runs only on request. The
+development database stays at V3 until the next Control Plane
+start.
