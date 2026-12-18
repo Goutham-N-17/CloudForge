@@ -229,8 +229,14 @@ Its responsibilities after D5.01:
   incomplete record. The records are read completely before the
   answer is streamed. See ADR-211.
 
-The offset index and consumer-group offsets follow in D5.08 to
-D5.10.
+- Logical offset index (D5.08): every partition log keeps in memory
+  the offset and position of the first frame of every 64 KiB of
+  log, rebuilt from the log at every start and extended only with
+  committed frames. A fetch starts at the nearest indexed frame and
+  follows at most one interval of frames. See ADR-203 and
+  DATABASE_DESIGN, D5.08.
+
+Consumer-group offsets follow in D5.09 and D5.10.
 
 ```mermaid
 flowchart LR

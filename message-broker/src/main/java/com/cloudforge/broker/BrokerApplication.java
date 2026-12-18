@@ -169,9 +169,12 @@ public final class BrokerApplication {
     static PartitionLogs openPartitions(BrokerConfig config, TopicRegistry topics, Consumer<String> log)
             throws StorageException {
 
+        long started = System.nanoTime();
         PartitionLogs partitions = PartitionLogs.open(topics, config.limits(), config.sync(), Clock.systemUTC(), log);
+        long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
 
-        log.accept("Partition logs opened: " + partitions.openCount());
+        log.accept("Partition logs opened: " + partitions.openCount() + " with " + partitions.indexEntries()
+                + " offset index entries in " + elapsedMillis + " ms");
 
         long quarantined = partitions.quarantinedCount();
 

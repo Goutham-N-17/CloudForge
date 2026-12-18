@@ -1443,3 +1443,40 @@ committed or a frame that is still being written.
 
 A fetch holds at most the records it returns: the byte bound and
 one record beyond it.
+
+## D5.08 - Broker Offset Index
+
+The logical offset index maps offsets to byte positions of a
+partition log, as decided in ADR-203. It lives in memory only; the
+log stays the single source of truth.
+
+| Property | Rule |
+|---|---|
+| Entries | Offset and byte position of the frame at position 0 and of the first frame at or after every further 64 KiB of log |
+| Order | Offsets and positions strictly increase; an entry that does not follow the last one is refused |
+| Memory | At most log size / 64 KiB + 1 entries of 16 bytes: 16385 entries, 256 KiB, for a partition of 1 GiB |
+| Rebuild | The startup scan adds every valid frame, so the index ends before damage or an incomplete tail and can never be stale |
+| Append | Entries are added after the durability point and before the new committed end is published; a failed append adds none |
+| Lookup | Binary search for the greatest indexed offset not above the wanted one, then at most one interval of frame lengths |
+| Concurrency | One writer, the appender under the append lock or the startup scan; fetches read a published view without a lock |
+
+A fetch that starts at the committed end reads nothing. An entry
+can never point past the committed end a fetch saw: entries follow
+commits, and a fetch only looks up offsets below its committed end.
+
+Measured on the WSL disk with one partition of 300000 records of
+100 bytes (40.8 MB), 200 fetches of one record at random offsets,
+three runs each; the table gives the median of the three runs:
+
+| Measurement | Linear walk, D5.07 | Offset index, D5.08 |
+|---|---:|---:|
+| Open with the startup scan | 215 ms (208 to 486) | 282 ms (262 to 338) |
+| Fetch lookup, median | 53118 us | 144 us |
+| Fetch lookup, 99th percentile | 186172 us | 428 us |
+| Fetch of the last record | 131673 us | 135 us |
+| Index entries | none | 623 |
+| Index memory | none | 16384 bytes |
+
+The startup scan reads every frame either way; the open times of
+the three runs overlap and vary more between runs than between the
+two versions. A lookup no longer grows with the offset.
