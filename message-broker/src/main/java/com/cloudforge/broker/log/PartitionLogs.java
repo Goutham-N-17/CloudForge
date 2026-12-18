@@ -128,6 +128,11 @@ public final class PartitionLogs implements RecordAppender, RecordReader, AutoCl
         return topic.name() + "/" + partition;
     }
 
+    /** Entries of the offset indexes of all open partition logs. */
+    public long indexEntries() {
+        return logs.values().stream().mapToLong(log -> log.index().size()).sum();
+    }
+
     /** Number of open partition logs. */
     public int openCount() {
         return logs.size();

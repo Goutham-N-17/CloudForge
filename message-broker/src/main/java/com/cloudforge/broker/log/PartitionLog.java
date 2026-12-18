@@ -97,8 +97,12 @@ public final class PartitionLog implements AutoCloseable {
     private volatile State state;
     private volatile String damage;
 
+    /** Sparse offset index of the committed frames, rebuilt from the log at every open. */
+    private final OffsetIndex index;
+
     private PartitionLog(String name, LogChannel channel, BrokerLimits limits, SyncPolicy sync, Clock clock,
-                         FreeSpace freeSpace, Consumer<String> log, End end, State state, String damage) {
+                         FreeSpace freeSpace, Consumer<String> log, End end, State state, String damage,
+                         OffsetIndex index) {
         this.name = name;
         this.channel = channel;
         this.limits = limits;
@@ -109,6 +113,7 @@ public final class PartitionLog implements AutoCloseable {
         this.end = end;
         this.state = state;
         this.damage = damage;
+        this.index = index;
     }
 
     /**
@@ -135,13 +140,14 @@ public final class PartitionLog implements AutoCloseable {
         Objects.requireNonNull(log, "Log is required");
 
         try {
-            Scan scan = scan(channel, limits);
+            OffsetIndex index = new OffsetIndex(Math.max(limits.maxPartitionBytes(), channel.size()));
+            Scan scan = scan(channel, limits, index);
 
             if (scan.damage() != null) {
                 log.accept("Partition " + name + " is quarantined: " + scan.damage() + " at byte "
                         + scan.end().position() + "; the log is left unchanged");
                 return new PartitionLog(name, channel, limits, sync, clock, freeSpace, log,
-                        scan.end(), State.QUARANTINED, scan.damage());
+                        scan.end(), State.QUARANTINED, scan.damage(), index);
             }
 
             long size = channel.size();
@@ -154,7 +160,7 @@ public final class PartitionLog implements AutoCloseable {
             }
 
             return new PartitionLog(name, channel, limits, sync, clock, freeSpace, log,
-                    scan.end(), State.AVAILABLE, null);
+                    scan.end(), State.AVAILABLE, null, index);
 
         } catch (IOException | RuntimeException exception) {
             try {
@@ -216,6 +222,13 @@ public final class PartitionLog implements AutoCloseable {
                         + exception.getClass().getSimpleName() + "; offsets from " + current.nextOffset()
                         + " stay unused until restart");
                 throw new LogException(LogException.Reason.UNAVAILABLE);
+            }
+
+            long position = current.position();
+
+            for (int i = 0; i < records.size(); i++) {
+                index.committed(current.nextOffset() + i, position);
+                position += RecordFrame.size(records.get(i));
             }
 
             end = new End(current.nextOffset() + records.size(), current.position() + frameBytes);
@@ -305,6 +318,11 @@ public final class PartitionLog implements AutoCloseable {
         return state;
     }
 
+    /** The offset index of the committed frames. */
+    public OffsetIndex index() {
+        return index;
+    }
+
     /** What was found damaged, when the partition is quarantined. */
     public String damage() {
         return damage;
@@ -315,6 +333,10 @@ public final class PartitionLog implements AutoCloseable {
      * after the first record, at most maxBytes of event ID, key and
      * value bytes. The first record is returned whatever its size, so
      * a consumer always progresses.
+     *
+     * <p>The offset is found through the offset index: from the
+     * nearest indexed frame at or before it, at most one index interval
+     * of frames is followed.
      *
      * <p>A fetch takes no lock. It reads only below the committed end
      * it saw at its start, which appends never change, so it runs
@@ -343,11 +365,13 @@ public final class PartitionLog implements AutoCloseable {
         long position = 0;
 
         try {
-            // The position of the offset: the frame lengths are followed from the start of the log.
+            // The nearest indexed frame at or before the offset, then at most one interval of frames.
             if (offset == committed.nextOffset()) {
                 position = committed.position();
             } else {
-                for (long current = 0; current < offset; current++) {
+                long[] entry = index.floor(offset);
+                position = entry[1];
+                for (long current = entry[0]; current < offset; current++) {
                     position += RecordFrame.LENGTH_BYTES + frameLength(position, committed);
                 }
             }
@@ -457,6 +481,15 @@ public final class PartitionLog implements AutoCloseable {
     }
 
     static Scan scan(LogChannel channel, BrokerLimits limits) throws IOException {
+        return scan(channel, limits, new OffsetIndex(channel.size()));
+    }
+
+    /**
+     * Checks every frame from the start of the log and adds each valid
+     * frame to the index, so the index holds only frames before the
+     * damage or the incomplete tail.
+     */
+    static Scan scan(LogChannel channel, BrokerLimits limits, OffsetIndex index) throws IOException {
 
         long size = channel.size();
         long position = 0;
@@ -488,6 +521,7 @@ public final class PartitionLog implements AutoCloseable {
                 return new Scan(new End(nextOffset, position), exception.getMessage());
             }
 
+            index.committed(nextOffset, position);
             position += RecordFrame.LENGTH_BYTES + frameLength;
             nextOffset++;
         }

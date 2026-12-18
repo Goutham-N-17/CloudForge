@@ -20,7 +20,7 @@ platform services.
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
 | Day 05 - Persistent Event Broker | In progress |
 
-Current milestone: D5.07 - Consumer Fetch API.
+Current milestone: D5.08 - Logical Offset Index.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -937,6 +937,7 @@ for detailed verification and delivery history.
 | Broker record recovery | Completed |
 | Broker producer API | Completed |
 | Broker consumer fetch API | Completed |
+| Broker logical offset index | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 

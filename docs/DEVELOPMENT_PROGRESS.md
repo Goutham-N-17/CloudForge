@@ -4808,8 +4808,8 @@ D4.12 was merged through pull request #46.
 | D5.04 Append-only partition storage | Completed |
 | D5.05 Record framing and startup recovery | Completed |
 | D5.06 Producer API | Completed |
-| D5.07 Consumer fetch API | Implemented |
-| D5.08 Logical offset index | Pending |
+| D5.07 Consumer fetch API | Completed |
+| D5.08 Logical offset index | Implemented |
 | D5.09 Persistent consumer-group offsets | Pending |
 | D5.10 Consumer-group semantics | Pending |
 | D5.11 Restart, concurrency and fault testing | Pending |
@@ -5298,3 +5298,59 @@ test failed.
 | Packaged broker runtime checks | 87/87 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 4 min 41 s |
+
+D5.07 was merged through pull request #53.
+
+## D5.08 - Logical Offset Index
+
+Added the in-memory sparse offset index of ADR-203: one entry per
+64 KiB of log, rebuilt by the startup scan, extended with committed
+frames only, used by every fetch to reach its offset. The startup
+log names the index entries and the time the partition logs took to
+open. See DATABASE_DESIGN, D5.08.
+
+| Requirement | Implementation |
+|---|---|
+| Index design | Offset and position of the first frame of every 64 KiB; at most 16385 entries and 256 KiB for 1 GiB; binary search |
+| Append updates | Entries added after the durability point, before the committed end is published; none for a failed append |
+| Rebuild | The startup scan adds every valid frame; damage and incomplete tails end the index; no index file exists |
+| Seek and scan | Nearest indexed frame, then at most one interval of checked frame lengths; empty logs, the end and high offsets handled |
+| Verification | Indexed fetch compared with the sequential scan for every offset, after concurrent appends and after restart; startup and lookup measured |
+
+| Test | Result |
+|---|---|
+| 3000 records of 1 to 2000 bytes, every offset alone and in batches | Identical to the sequential scan |
+| Restart | The same index entries, the same records |
+| 4 writers with fetches running, then a restart | Identical to the sequential scan before and after |
+| An append held in its force | Not indexed until committed |
+| A failed append, an incomplete tail, damage | Not indexed; index ends before them |
+| 30000 frames, offsets 0 to 29999 | At most one interval of frame reads per lookup |
+| Concurrent readers while 200000 entries are added | Only complete entries seen |
+| Packaged broker after SIGKILL | Index rebuilt with the expected entries; indexed fetch of a 512 KiB record |
+
+Eight faults were introduced one at a time in a copy of the
+source: frames indexed before the durability point, an appended
+frame indexed at a wrong position, the startup scan not rebuilding
+the index, a fetch ignoring the index, the floor search missing an
+exact entry, every frame indexed, the entry order not checked and
+the index growth not bounded. Each time at least one named test
+failed.
+
+| Verification | Result |
+|---|---:|
+| New tests | 16 |
+| Broker tests | 779 |
+| Maven clean verify tests | 10658 |
+| Passed during clean verify | 10601 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 324 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6643, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged broker runtime checks | 92/92 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 22 s |
