@@ -1376,3 +1376,45 @@ At startup the broker also:
   directory or log that is not private to the broker user or a
   symbolic link, or when a log is missing while another log of the
   topic holds data.
+
+## D5.05 - Broker Record Recovery
+
+D5.05 changes no file format. The frame of D5.04 was checked
+against frames built by a separate CRC32C implementation from
+the field definitions, byte for byte.
+
+Lengths are checked before anything is allocated for them: a
+frame length outside 32 to the format maximum, or one that runs
+past the committed end when records are read, is refused as
+impossible. A frame is complete only when all its bytes are
+present; then every field is checked.
+
+| Damage found at startup | Result |
+|---|---|
+| A frame cut anywhere in its header or body, at the end of the log | Cut off; the partition is available |
+| Zero bytes at the end, at most one largest batch | Cut off; the partition is available |
+| A complete frame with a wrong checksum | Quarantined |
+| A complete frame of another version or with other attributes | Quarantined |
+| A complete frame with an offset that skips or repeats one | Quarantined |
+| A complete frame whose lengths do not add up | Quarantined |
+| A length beyond the format maximum | Quarantined, nothing allocated |
+| Reads that end before the size of the file | The start fails with exit code 3 |
+| The cut or its force fails | The start fails with exit code 3; the next start cuts again |
+
+A quarantined log is never changed: the scan stops at the first
+damaged frame, the records before it stay readable for the
+operator and nothing after it is skipped.
+
+What an acknowledged record survives:
+
+| Failure | Sync policy always | Sync policy os |
+|---|---|---|
+| The broker process is killed | Kept | Kept |
+| The operating system stops or the power fails | Kept | Records acknowledged since the system last wrote them out can be lost; a torn end is cut |
+| A write or force fails | Nothing is acknowledged; the partition is fenced | Same |
+| Stored bytes change later | Quarantined, never skipped | Same |
+
+A batch that was written but not acknowledged, because the
+broker stopped or the force failed, can be found complete after a
+restart. Producers retry with the same event ID, so a retried
+batch may be stored twice.

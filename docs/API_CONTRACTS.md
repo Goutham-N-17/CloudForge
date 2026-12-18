@@ -2677,3 +2677,19 @@ A refused append writes nothing and never reports success. An
 acknowledged record keeps its offset after a restart; with the
 sync policy os an acknowledged record survives a process crash
 but not the loss of power.
+
+## D5.05 - Broker Health and Recovery
+
+GET /broker/health now reports partitions that refuse appends.
+The answer is 200 in both cases, so a probe sees that the process
+serves; the status tells whether every partition does.
+
+| State | Body |
+|---|---|
+| Every partition available | {"status":"UP"} |
+| A partition quarantined at startup or fenced after a failed write | {"status":"DEGRADED","unavailablePartitions":N} |
+
+The health endpoint needs no token, so it gives a count only and
+never a topic name or a path. HEAD answers 200 without a body in
+both states. The log names the quarantined partition and the
+damage found; see DATABASE_DESIGN, D5.05.

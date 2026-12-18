@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -135,6 +136,28 @@ class BrokerServerTest {
 
         assertEquals(200, response.statusCode());
         assertEquals("", response.body());
+    }
+
+    @Test
+    void shouldReportUnavailablePartitionsAsDegraded() throws Exception {
+
+        AtomicLong unavailable = new AtomicLong();
+        server = BrokerServer.start(new InetSocketAddress("127.0.0.1", 0), 1, AUTHENTICATOR, MUST_NOT_DISPATCH,
+                new ErrorResponses(CLOCK), logs::add, Duration.ZERO, unavailable::get);
+
+        assertEquals("{\"status\":\"UP\"}", send("GET", "/broker/health", null).body());
+
+        unavailable.set(2);
+        HttpResponse<String> degraded = send("GET", "/broker/health", null);
+
+        assertEquals(200, degraded.statusCode());
+        assertEquals("{\"status\":\"DEGRADED\",\"unavailablePartitions\":2}", degraded.body());
+        assertEquals("application/json", degraded.headers().firstValue("Content-Type").orElseThrow());
+        assertEquals("no-store", degraded.headers().firstValue("Cache-Control").orElseThrow());
+        assertEquals(200, send("HEAD", "/broker/health", null).statusCode());
+
+        unavailable.set(0);
+        assertEquals("{\"status\":\"UP\"}", send("GET", "/broker/health", null).body());
     }
 
     @Test
@@ -404,6 +427,9 @@ class BrokerServerTest {
         assertThrows(NullPointerException.class, () -> BrokerServer.start(
                 new InetSocketAddress("127.0.0.1", 0), 1, null, ApiDispatcher.NONE,
                 new ErrorResponses(CLOCK), logs::add, Duration.ZERO));
+        assertThrows(NullPointerException.class, () -> BrokerServer.start(
+                new InetSocketAddress("127.0.0.1", 0), 1, AUTHENTICATOR, ApiDispatcher.NONE,
+                new ErrorResponses(CLOCK), logs::add, Duration.ZERO, null));
     }
 
     @Test

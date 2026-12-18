@@ -309,6 +309,13 @@ public final class PartitionLog implements AutoCloseable {
         while (position < committed.position()) {
             ByteBuffer length = readExactly(channel, position, RecordFrame.LENGTH_BYTES);
             int frameLength = length.getInt();
+
+            // The length is checked before anything is allocated for it.
+            if (frameLength < RecordFrame.MIN_LENGTH || frameLength > RecordFrame.MAX_LENGTH
+                    || position + RecordFrame.LENGTH_BYTES + frameLength > committed.position()) {
+                throw new FrameException("The frame length is impossible");
+            }
+
             ByteBuffer frame = readExactly(channel, position + RecordFrame.LENGTH_BYTES, frameLength);
             records.add(RecordFrame.decode(frame, records.size()));
             position += RecordFrame.LENGTH_BYTES + frameLength;

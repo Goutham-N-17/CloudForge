@@ -402,6 +402,10 @@ class BrokerProcessTest {
         assertTrue(second.text().contains("Partition logs opened: 3"), second.text());
         assertTrue(second.text().contains("1 partitions are quarantined"), second.text());
         assertEquals(200, get(port, "/api/v1/topics/invoices", CLIENT_TOKEN).statusCode());
+
+        HttpResponse<String> health = get(port, "/broker/health", null);
+        assertEquals(200, health.statusCode());
+        assertEquals("{\"status\":\"DEGRADED\",\"unavailablePartitions\":1}", health.body());
         assertArrayEquals(damaged, Files.readAllBytes(log));
     }
 

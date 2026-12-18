@@ -4805,8 +4805,8 @@ D4.12 was merged through pull request #46.
 | D5.01 Broker contract and foundation | Completed |
 | D5.02 Topic registry | Completed |
 | D5.03 Partition selection | Completed |
-| D5.04 Append-only partition storage | Implemented |
-| D5.05 Record framing and startup recovery | Pending |
+| D5.04 Append-only partition storage | Completed |
+| D5.05 Record framing and startup recovery | Implemented |
 | D5.06 Producer API | Pending |
 | D5.07 Consumer fetch API | Pending |
 | D5.08 Logical offset index | Pending |
@@ -5119,3 +5119,62 @@ one test failed.
 | Packaged broker runtime checks | 55/55 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 3 min 49 s |
+
+D5.04 was merged through pull request #50.
+
+## D5.05 - Record Framing and Startup Recovery
+
+Completed the record format and the startup recovery of the
+broker. The frame encoder, decoder and the startup scan were
+brought forward in D5.04; D5.05 adds the fault fixtures, a check
+of the format against an independent implementation, length
+checks before allocation when records are read, and health
+reporting of partitions that refuse appends. See ADR-203.
+
+| Requirement | Implementation |
+|---|---|
+| Frame definition | Version, length, offset, timestamp, event ID, key and value lengths and CRC32C, big-endian, 36 fixed bytes; maximum frame defined by the format |
+| Encoder and decoder | Lengths checked before allocation; overflowing and malformed frames refused; binary data round-trips unchanged |
+| Tail recovery | Every frame scanned at startup under the data directory lock; only a provably incomplete last frame is cut; the next offset follows from the valid frames |
+| Corruption policy | A complete frame with a wrong checksum, version, attributes, offset or lengths quarantines the partition; nothing is skipped or deleted |
+| Surfacing | The log names partition and damage; the health endpoint reports DEGRADED with the number of unavailable partitions |
+
+| Fault fixture | Result |
+|---|---|
+| The last frame cut after each of its 1 to 54 bytes | Cut off every time; the previous records kept |
+| A torn batch: two complete frames and a cut one | The complete frames kept, the cut one removed |
+| Checksum, value, version, attributes, skipped and repeated offset, and key length damage, each in the first, middle and last frame | Quarantined at that frame, file unchanged: 21 of 21 |
+| Frame length 2147483647 | Quarantined without allocating it |
+| Reads limited to 1, 3 and 35 bytes | Same records and end as full reads |
+| Reads ending before the size of the file | The open fails and closes the file |
+| A force that fails after the write | Fenced; after restart the complete frame is found and was never acknowledged |
+| The recovery cut fails, or its force fails | The open fails; the file is unchanged or cut again at the next start |
+| A length beyond the format, past the committed end or below the smallest frame, changed after startup and read back | Refused as impossible before allocation |
+| Frames built by a separate CRC32C implementation | Identical bytes for 3 of 3 frames |
+
+Nine faults were introduced one at a time in a copy of the
+source: no length check before reading a committed frame, health
+always UP, fenced partitions not counted, the version and the
+offset of a complete frame not checked, a value length not matched
+to the frame, a short read not repeated, the version of a tail not
+checked and the recovery cut not forced. Each time at least one
+named test failed.
+
+| Verification | Result |
+|---|---:|
+| New tests | 44 |
+| Broker tests | 611 |
+| Maven clean verify tests | 10490 |
+| Passed during clean verify | 10433 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 319 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6475, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged broker runtime checks | 58/58 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 47 s |

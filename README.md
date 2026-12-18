@@ -20,7 +20,7 @@ platform services.
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
 | Day 05 - Persistent Event Broker | In progress |
 
-Current milestone: D5.04 - Append-Only Partition Storage.
+Current milestone: D5.05 - Record Framing and Startup Recovery.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -916,6 +916,7 @@ for detailed verification and delivery history.
 | Broker topic registry | Completed |
 | Broker partition selection | Completed |
 | Broker partition storage | Completed |
+| Broker record recovery | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 

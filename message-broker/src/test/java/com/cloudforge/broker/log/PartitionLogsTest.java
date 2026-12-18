@@ -147,6 +147,7 @@ class PartitionLogsTest {
         PartitionLogs second = open(registry());
 
         assertEquals(1, second.quarantinedCount());
+        assertEquals(1, second.unavailableCount());
         assertEquals(PartitionLog.State.QUARANTINED, second.log(invoices, 1).state());
         assertEquals(PartitionLog.State.AVAILABLE, second.log(invoices, 0).state());
         assertEquals(LogException.Reason.UNAVAILABLE,
@@ -154,6 +155,26 @@ class PartitionLogsTest {
         assertArrayEquals(damaged, Files.readAllBytes(file));
         assertTrue(logs.contains("Partition invoices/1 is quarantined: The frame checksum does not match at byte 0; "
                 + "the log is left unchanged"), logs.toString());
+    }
+
+    @Test
+    void shouldCountFencedPartitionsAsUnavailable() throws Exception {
+
+        TopicRegistry registry = registry();
+        Topic invoices = registry.create(INVOICES, 3, BILLING).topic();
+        PartitionLogs partitionLogs = open(registry);
+
+        assertEquals(0, partitionLogs.unavailableCount());
+
+        // A closed channel makes the next write fail, as a failing device would.
+        partitionLogs.log(invoices, 1).close();
+        assertEquals(LogException.Reason.UNAVAILABLE,
+                assertThrows(LogException.class, () -> partitionLogs.log(invoices, 1).append(one("a"))).reason());
+
+        assertEquals(PartitionLog.State.FENCED, partitionLogs.log(invoices, 1).state());
+        assertEquals(1, partitionLogs.unavailableCount());
+        assertEquals(0, partitionLogs.quarantinedCount());
+        assertEquals(0, partitionLogs.log(invoices, 2).append(one("b")).baseOffset());
     }
 
     @Test

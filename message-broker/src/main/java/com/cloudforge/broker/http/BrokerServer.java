@@ -22,6 +22,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 
 /**
@@ -76,6 +77,7 @@ public final class BrokerServer implements AutoCloseable {
     private final ErrorResponses errors;
     private final Consumer<String> log;
     private final Duration shutdownGrace;
+    private final LongSupplier unavailablePartitions;
 
     private BrokerServer(
             HttpServer server,
@@ -85,7 +87,8 @@ public final class BrokerServer implements AutoCloseable {
             ApiDispatcher dispatcher,
             ErrorResponses errors,
             Consumer<String> log,
-            Duration shutdownGrace
+            Duration shutdownGrace,
+            LongSupplier unavailablePartitions
     ) {
         this.server = server;
         this.executor = executor;
@@ -95,8 +98,10 @@ public final class BrokerServer implements AutoCloseable {
         this.errors = errors;
         this.log = log;
         this.shutdownGrace = shutdownGrace;
+        this.unavailablePartitions = unavailablePartitions;
     }
 
+    /** Starts a server whose health never reports unavailable partitions. */
     public static BrokerServer start(
             InetSocketAddress address,
             int maxConcurrentRequests,
@@ -106,6 +111,26 @@ public final class BrokerServer implements AutoCloseable {
             Consumer<String> log,
             Duration shutdownGrace
     ) throws IOException {
+        return start(address, maxConcurrentRequests, authenticator, dispatcher, errors, log, shutdownGrace,
+                () -> 0);
+    }
+
+    /**
+     * Starts a server.
+     *
+     * @param unavailablePartitions the number of partitions that refuse
+     *                              appends, read for every health request
+     */
+    public static BrokerServer start(
+            InetSocketAddress address,
+            int maxConcurrentRequests,
+            BrokerAuthenticator authenticator,
+            ApiDispatcher dispatcher,
+            ErrorResponses errors,
+            Consumer<String> log,
+            Duration shutdownGrace,
+            LongSupplier unavailablePartitions
+    ) throws IOException {
 
         Objects.requireNonNull(address, "Address is required");
         Objects.requireNonNull(authenticator, "Authenticator is required");
@@ -113,6 +138,7 @@ public final class BrokerServer implements AutoCloseable {
         Objects.requireNonNull(errors, "Error responses are required");
         Objects.requireNonNull(log, "Log is required");
         Objects.requireNonNull(shutdownGrace, "Shutdown grace is required");
+        Objects.requireNonNull(unavailablePartitions, "Unavailable partitions are required");
 
         if (maxConcurrentRequests < 1) {
             throw new IllegalArgumentException("At least one concurrent request is required");
@@ -132,7 +158,7 @@ public final class BrokerServer implements AutoCloseable {
         }
 
         BrokerServer broker = new BrokerServer(server, executor, maxConcurrentRequests,
-                authenticator, dispatcher, errors, log, shutdownGrace);
+                authenticator, dispatcher, errors, log, shutdownGrace, unavailablePartitions);
 
         server.createContext("/", broker::handle);
         server.setExecutor(executor);
@@ -310,10 +336,15 @@ public final class BrokerServer implements AutoCloseable {
             return;
         }
 
-        exchange.sendResponseHeaders(200, HEALTH_BODY.length);
+        long unavailable = unavailablePartitions.getAsLong();
+        byte[] body = unavailable == 0 ? HEALTH_BODY
+                : ("{\"status\":\"DEGRADED\",\"unavailablePartitions\":" + unavailable + "}")
+                .getBytes(StandardCharsets.UTF_8);
+
+        exchange.sendResponseHeaders(200, body.length);
 
         try (OutputStream output = exchange.getResponseBody()) {
-            output.write(HEALTH_BODY);
+            output.write(body);
         }
     }
 
