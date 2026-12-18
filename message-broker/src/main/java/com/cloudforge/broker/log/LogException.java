@@ -2,7 +2,7 @@ package com.cloudforge.broker.log;
 
 import java.util.Objects;
 
-/** An append or read that a partition log refuses; nothing was appended. */
+/** An append or fetch that a partition log refuses; nothing was appended. */
 public final class LogException extends Exception {
 
     /** Why the log refused the request. */
@@ -18,7 +18,10 @@ public final class LogException extends Exception {
         STORAGE_FULL("The storage limit of the broker is reached"),
 
         /** The partition is fenced after a failed write or quarantined after damage. */
-        UNAVAILABLE("The partition is not available");
+        UNAVAILABLE("The partition is not available"),
+
+        /** A fetch starts beyond the committed end of the log. */
+        OFFSET_OUT_OF_RANGE("The offset is beyond the end of the partition log");
 
         private final String message;
 

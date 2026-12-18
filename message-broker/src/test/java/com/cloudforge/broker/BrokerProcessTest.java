@@ -435,6 +435,27 @@ class BrokerProcessTest {
 
         assertEquals(200, next.statusCode(), next.body());
         assertEquals(20, json.readTree(next.body()).get("baseOffset").asInt());
+
+        // The restarted broker serves every acknowledged record at its answered offset.
+        for (int partition = 0; partition < 2; partition++) {
+            HttpResponse<String> fetched = get(restartPort, "/api/v1/topics/invoices/partitions/" + partition
+                    + "/records?offset=0", CLIENT_TOKEN);
+            assertEquals(200, fetched.statusCode(), fetched.body());
+            JsonNode records = json.readTree(fetched.body()).get("records");
+
+            for (int n = 0; n < acknowledgements.size(); n++) {
+                JsonNode acknowledgement = acknowledgements.get(n);
+                if (acknowledgement.get("partition").asInt() == partition) {
+                    JsonNode record = records.get(acknowledgement.get("baseOffset").asInt());
+                    assertEquals("event-" + n, record.get("eventId").asText());
+                    assertEquals("record-" + n, new String(Base64.getDecoder().decode(record.get("value").asText()),
+                            StandardCharsets.UTF_8));
+                }
+            }
+
+            assertEquals(partition == 0 ? 21 : 20, records.size());
+        }
+
         assertFalse(second.text().contains(CLIENT_TOKEN));
     }
 

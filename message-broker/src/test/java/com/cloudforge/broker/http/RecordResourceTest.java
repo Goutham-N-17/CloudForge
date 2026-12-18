@@ -492,6 +492,7 @@ class RecordResourceTest {
             case TOO_LARGE -> BrokerError.PAYLOAD_TOO_LARGE;
             case STORAGE_FULL -> BrokerError.STORAGE_FULL;
             case UNAVAILABLE -> BrokerError.PARTITION_UNAVAILABLE;
+            case OFFSET_OUT_OF_RANGE -> BrokerError.OFFSET_OUT_OF_RANGE;
         };
 
         HttpResponse<String> response = publish("{\"records\":[{\"value\":\"YQ==\"}]}");

@@ -3,7 +3,7 @@ package com.cloudforge.broker.log;
 import java.io.IOException;
 import java.util.List;
 
-/** Reads committed records for tests of other packages, until the fetch API of D5.07 exists. */
+/** Reads all committed records of a log for tests of other packages. */
 public final class LogTestAccess {
 
     private LogTestAccess() {

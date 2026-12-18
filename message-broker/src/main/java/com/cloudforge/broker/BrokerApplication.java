@@ -6,6 +6,7 @@ import com.cloudforge.broker.http.ApiDispatcher;
 import com.cloudforge.broker.http.BrokerApi;
 import com.cloudforge.broker.http.BrokerServer;
 import com.cloudforge.broker.http.ErrorResponses;
+import com.cloudforge.broker.http.FetchResource;
 import com.cloudforge.broker.http.RecordResource;
 import com.cloudforge.broker.http.TopicResource;
 import com.cloudforge.broker.log.PartitionLogs;
@@ -186,7 +187,8 @@ public final class BrokerApplication {
         ErrorResponses errors = new ErrorResponses(Clock.systemUTC());
         return new BrokerApi(List.of(
                 new TopicResource(topics, errors),
-                new RecordResource(topics, new PartitionSelector(), partitions, config.limits(), errors)));
+                new RecordResource(topics, new PartitionSelector(), partitions, config.limits(), errors),
+                new FetchResource(topics, partitions, config.limits(), errors)));
     }
 
     static BrokerServer start(BrokerConfig config, ApiDispatcher dispatcher, Consumer<String> log)

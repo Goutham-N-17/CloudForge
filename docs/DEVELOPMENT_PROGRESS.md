@@ -4807,8 +4807,8 @@ D4.12 was merged through pull request #46.
 | D5.03 Partition selection | Completed |
 | D5.04 Append-only partition storage | Completed |
 | D5.05 Record framing and startup recovery | Completed |
-| D5.06 Producer API | Implemented |
-| D5.07 Consumer fetch API | Pending |
+| D5.06 Producer API | Completed |
+| D5.07 Consumer fetch API | Implemented |
 | D5.08 Logical offset index | Pending |
 | D5.09 Persistent consumer-group offsets | Pending |
 | D5.10 Consumer-group semantics | Pending |
@@ -5237,3 +5237,64 @@ Each time at least one named test failed.
 | Packaged broker runtime checks | 71/71 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 4 min 8 s |
+
+D5.06 was merged through pull request #52.
+
+## D5.07 - Consumer Fetch API
+
+Added GET /api/v1/topics/{topic}/partitions/{partition}/records:
+the owner of a topic reads committed records of a partition from an
+explicit offset, bounded by a record count and a byte budget, while
+producers keep appending. See ADR-211 and the API contracts.
+
+| Requirement | Implementation |
+|---|---|
+| Fetch request | Topic name and partition number rules, owner only, offset required, maxRecords and maxBytes at most the broker limits, canonical decimals, no unknown or repeated parameter |
+| Read semantics | Committed records in ascending offset with nextOffset and logEndOffset; empty at the log end; 400 OFFSET_OUT_OF_RANGE beyond it |
+| Bounded reads | Record bound, byte bound after the first record, committed end; lengths checked before allocation; the first record always returned |
+| Concurrency | The committed end is read once per fetch; no lock is taken; the answer is streamed after all records were read |
+| Failures | Fenced or quarantined 503; a damaged committed record quarantines the partition; a failed read 503 without quarantine |
+
+| Test | Result |
+|---|---|
+| Offset 0, a middle offset, the end and 4 offsets beyond it | Records from the offset, empty, 400 |
+| Empty partition | Empty at offset 0, 400 at offset 1 |
+| Every field, binary bytes 0 to 255, empty value | Returned exactly, absent fields left out |
+| Record bound, byte bound at, below and above a batch | Stops at the bound |
+| Two records of 1 MiB with a byte bound of 1 | One record each fetch |
+| An append held in its force | Not returned, fetch not blocked |
+| 4 writers and 3 readers on one log | Every fetch contiguous, every offset always the same record |
+| 4 producers and 2 consumers over HTTP | 120 records, each once, in order, at its acknowledged offset |
+| Damaged committed record and 5 impossible lengths | Quarantined, log unchanged, health DEGRADED |
+| 27 invalid queries, 6 invalid and 4 unknown partitions | 400 and 404 |
+| Packaged broker after SIGKILL | Every acknowledged record fetched at its offset |
+
+Thirteen faults were introduced one at a time in a copy of the
+source: an offset one beyond the end accepted, the first record not
+guaranteed, a batch exactly at the byte bound refused, damage found
+by a fetch not quarantined, a length not checked against the
+committed end, a fetch waiting for appends, the log end returned as
+next offset, the administrator allowed to fetch, the partition not
+checked against the topic, leading zeros accepted, a repeated
+parameter accepted, a record bound above the broker limit accepted
+and the quarantine waiting for appends. Each time at least one named
+test failed.
+
+| Verification | Result |
+|---|---:|
+| New tests | 93 |
+| Broker tests | 763 |
+| Maven clean verify tests | 10642 |
+| Passed during clean verify | 10585 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 322 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6627, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged broker runtime checks | 87/87 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 4 min 41 s |

@@ -172,13 +172,14 @@ public final class RecordResource implements ApiDispatcher {
         return fields;
     }
 
-    /** The error answer of a refused append. */
+    /** The error answer of a refused append or fetch. */
     static BrokerError errorOf(LogException exception) {
         return switch (exception.reason()) {
             case INVALID_BATCH -> BrokerError.INVALID_REQUEST;
             case TOO_LARGE -> BrokerError.PAYLOAD_TOO_LARGE;
             case STORAGE_FULL -> BrokerError.STORAGE_FULL;
             case UNAVAILABLE -> BrokerError.PARTITION_UNAVAILABLE;
+            case OFFSET_OUT_OF_RANGE -> BrokerError.OFFSET_OUT_OF_RANGE;
         };
     }
 
