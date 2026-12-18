@@ -2778,3 +2778,76 @@ again can store them twice, at new offsets. Producers that need
 to recognize such duplicates give every record an event ID and
 let their consumers skip event IDs they have processed. The
 broker does not remove duplicates.
+
+## D5.07 - Broker Consumer Fetch API
+
+See ADR-211.
+
+### GET /api/v1/topics/{topic}/partitions/{partition}/records
+
+Principal: the client that owns the topic.
+
+```
+GET /api/v1/topics/invoices/partitions/2/records?offset=17&maxRecords=100&maxBytes=1048576
+```
+
+| Parameter | Rule |
+|---|---|
+| offset | Required; the first offset to read, 0 to the log end offset |
+| maxRecords | Optional; 1 to CLOUDFORGE_BROKER_MAX_FETCH_RECORDS, which is also the default |
+| maxBytes | Optional; 1 to CLOUDFORGE_BROKER_MAX_FETCH_BYTES, which is also the default |
+
+Values are decimal digits without sign or leading zeros. Each
+parameter appears at most once; no other parameter is accepted.
+The partition is a decimal number below the partition count of the
+topic.
+
+Response 200:
+
+```json
+{
+  "topic": "invoices",
+  "partition": 2,
+  "records": [
+    {
+      "offset": 17,
+      "timestamp": "2026-12-18T09:00:00.123Z",
+      "eventId": "order-17",
+      "key": "Y3VzdG9tZXItNA==",
+      "value": "eyJ0b3RhbCI6NDJ9"
+    }
+  ],
+  "nextOffset": 18,
+  "logEndOffset": 18
+}
+```
+
+The records are committed records in ascending offset order from
+offset on, with no gap and no record twice. eventId and key are
+left out when the record has none; keys and values are Base64 with
+padding. nextOffset is the offset after the last record returned,
+or offset when none is returned; logEndOffset is the committed end
+the fetch saw. A fetch at the log end returns no records.
+
+A fetch stops at maxRecords records, before the record that would
+make the event ID, key and value bytes exceed maxBytes, or at the
+committed end. The first record is always returned, even when it
+alone exceeds maxBytes, so a consumer never stalls. Records that a
+running append has written but not yet committed are never
+returned.
+
+| Case | Answer |
+|---|---|
+| The administrator fetches | 403 FORBIDDEN |
+| Another client's or an unknown topic | 404 TOPIC_NOT_FOUND |
+| Invalid topic name or partition number, invalid or missing parameter, bound above the broker limit | 400 INVALID_REQUEST |
+| Partition at or above the partition count | 404 PARTITION_NOT_FOUND |
+| Offset beyond the log end offset | 400 OFFSET_OUT_OF_RANGE |
+| Method other than GET | 405 METHOD_NOT_ALLOWED with Allow: GET |
+| Partition fenced or quarantined, a read failed | 503 PARTITION_UNAVAILABLE |
+| No free request slot | 503 BROKER_BUSY with Retry-After: 1 |
+
+The topic is checked before the parameters. A committed record
+that a fetch finds damaged quarantines the partition, which the
+health endpoint then counts; the answer names no path and no
+damage.

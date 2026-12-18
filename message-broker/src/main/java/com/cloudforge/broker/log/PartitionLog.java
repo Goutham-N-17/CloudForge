@@ -61,6 +61,17 @@ public final class PartitionLog implements AutoCloseable {
     public record End(long nextOffset, long position) {
     }
 
+    /**
+     * The records of a fetch, the offset to fetch next and the
+     * committed end the fetch saw.
+     */
+    public record Fetched(List<Record> records, long nextOffset, long logEndOffset) {
+
+        public Fetched {
+            records = List.copyOf(records);
+        }
+    }
+
     /** An acknowledged append: the first offset, the record count and the broker time. */
     public record Appended(long baseOffset, int count, long timestamp) {
 
@@ -78,6 +89,9 @@ public final class PartitionLog implements AutoCloseable {
     private final Consumer<String> log;
 
     private final ReentrantLock appendLock = new ReentrantLock();
+
+    /** Guards the change to QUARANTINED found by a fetch. */
+    private final Object stateLock = new Object();
 
     private volatile End end;
     private volatile State state;
@@ -297,9 +311,115 @@ public final class PartitionLog implements AutoCloseable {
     }
 
     /**
-     * Reads the committed records from the start of the log, for
-     * verification. A bounded fetch follows in D5.07.
+     * Reads committed records from an offset: at most maxRecords and,
+     * after the first record, at most maxBytes of event ID, key and
+     * value bytes. The first record is returned whatever its size, so
+     * a consumer always progresses.
+     *
+     * <p>A fetch takes no lock. It reads only below the committed end
+     * it saw at its start, which appends never change, so it runs
+     * while appends continue and never returns an uncommitted or
+     * incomplete record. A committed record that is found damaged
+     * quarantines the partition.
      */
+    public Fetched read(long offset, int maxRecords, long maxBytes) throws LogException {
+
+        if (offset < 0 || maxRecords < 1 || maxBytes < 1) {
+            throw new IllegalArgumentException("The fetch bounds are not valid");
+        }
+
+        End committed = end;
+
+        if (state != State.AVAILABLE) {
+            throw new LogException(LogException.Reason.UNAVAILABLE);
+        }
+
+        if (offset > committed.nextOffset()) {
+            throw new LogException(LogException.Reason.OFFSET_OUT_OF_RANGE);
+        }
+
+        List<Record> records = new ArrayList<>();
+        long next = offset;
+        long position = 0;
+
+        try {
+            // The position of the offset: the frame lengths are followed from the start of the log.
+            if (offset == committed.nextOffset()) {
+                position = committed.position();
+            } else {
+                for (long current = 0; current < offset; current++) {
+                    position += RecordFrame.LENGTH_BYTES + frameLength(position, committed);
+                }
+            }
+
+            long bytes = 0;
+
+            while (next < committed.nextOffset() && records.size() < maxRecords) {
+
+                int frameLength = frameLength(position, committed);
+                long dataBytes = frameLength - RecordFrame.MIN_LENGTH;
+
+                if (!records.isEmpty() && bytes + dataBytes > maxBytes) {
+                    break;
+                }
+
+                ByteBuffer frame = readExactly(channel, position + RecordFrame.LENGTH_BYTES, frameLength);
+                records.add(RecordFrame.decode(frame, next));
+                bytes += dataBytes;
+                position += RecordFrame.LENGTH_BYTES + frameLength;
+                next++;
+            }
+
+        } catch (FrameException exception) {
+            quarantine(exception.getMessage(), position);
+            throw new LogException(LogException.Reason.UNAVAILABLE);
+        } catch (IOException exception) {
+            log.accept("Partition " + name + ": committed records could not be read: "
+                    + exception.getClass().getSimpleName());
+            throw new LogException(LogException.Reason.UNAVAILABLE);
+        }
+
+        return new Fetched(records, next, committed.nextOffset());
+    }
+
+    /**
+     * The length of the committed frame at a position, checked against
+     * the format and the committed end before anything is allocated
+     * for the frame.
+     */
+    private int frameLength(long position, End committed) throws IOException, FrameException {
+
+        if (position + RecordFrame.LENGTH_BYTES > committed.position()) {
+            throw new FrameException("The frame length is impossible");
+        }
+
+        int frameLength = readExactly(channel, position, RecordFrame.LENGTH_BYTES).getInt();
+
+        if (frameLength < RecordFrame.MIN_LENGTH || frameLength > RecordFrame.MAX_LENGTH
+                || position + RecordFrame.LENGTH_BYTES + frameLength > committed.position()) {
+            throw new FrameException("The frame length is impossible");
+        }
+
+        return frameLength;
+    }
+
+    /**
+     * Quarantines the partition after a fetch found damage. The state
+     * lock is never held during I/O, so the fetch does not wait for an
+     * append in progress; that append writes only beyond the damage.
+     */
+    private void quarantine(String found, long position) {
+        synchronized (stateLock) {
+            if (state == State.AVAILABLE) {
+                damage = found;
+                state = State.QUARANTINED;
+                log.accept("Partition " + name + " is quarantined: " + found + " at byte " + position
+                        + " found by a fetch; the log is left unchanged");
+            }
+        }
+    }
+
+    /** Reads all committed records from the start of the log, for verification. */
     List<Record> readCommitted() throws IOException, FrameException {
 
         End committed = end;
@@ -307,15 +427,7 @@ public final class PartitionLog implements AutoCloseable {
         long position = 0;
 
         while (position < committed.position()) {
-            ByteBuffer length = readExactly(channel, position, RecordFrame.LENGTH_BYTES);
-            int frameLength = length.getInt();
-
-            // The length is checked before anything is allocated for it.
-            if (frameLength < RecordFrame.MIN_LENGTH || frameLength > RecordFrame.MAX_LENGTH
-                    || position + RecordFrame.LENGTH_BYTES + frameLength > committed.position()) {
-                throw new FrameException("The frame length is impossible");
-            }
-
+            int frameLength = frameLength(position, committed);
             ByteBuffer frame = readExactly(channel, position + RecordFrame.LENGTH_BYTES, frameLength);
             records.add(RecordFrame.decode(frame, records.size()));
             position += RecordFrame.LENGTH_BYTES + frameLength;

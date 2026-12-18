@@ -5159,3 +5159,36 @@ resource.
 **Consequence:** A producer with records of several keys sends one
 request per key or names the partition. A lost answer can lead to
 duplicates under retry; event IDs let consumers recognize them.
+
+## ADR-211 - Broker Fetch Contract
+
+**Status:** Accepted
+
+**Date:** 2026-12-18
+
+**Context:** Consumers must read ordered committed records from a
+position they choose, in bounded batches, while producers keep
+appending, and must be able to tell where to continue.
+
+**Decision:** GET /api/v1/topics/{topic}/partitions/{partition}/records
+takes the required query parameter offset and the optional
+maxRecords and maxBytes, which may only lower the limits of the
+broker. Only the owning client may fetch. The answer is 200 with
+the records from offset on in ascending order, nextOffset and
+logEndOffset; a fetch at the log end returns no records and an
+offset beyond it is 400 OFFSET_OUT_OF_RANGE. A fetch reads below
+the committed end it saw at its start, takes no lock and reads all
+its records before the answer is streamed. A fenced or quarantined
+partition answers 503; a damaged committed record found by a fetch
+quarantines the partition.
+
+**Rationale:** An explicit offset keeps the broker free of
+consumer state until consumer groups exist. Reading below a
+snapshot of the committed end gives consistent batches without
+blocking appends. Reading before answering means a failure is
+never sent as a cut-off 200.
+
+**Consequence:** A consumer keeps nextOffset itself until it
+commits offsets with D5.09. Until the offset index of D5.08, a
+fetch walks the frame lengths from the start of the log, so its
+cost grows with the offset.

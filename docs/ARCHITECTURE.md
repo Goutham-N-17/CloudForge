@@ -221,8 +221,16 @@ Its responsibilities after D5.01:
   anything is appended, and the answer with topic, partition and
   offsets is sent only after the durability point. See ADR-210.
 
-Fetching, the offset index and consumer-group offsets follow in
-D5.07 to D5.10.
+- Consumer fetch API (D5.07): the owner reads committed records of
+  a partition from an explicit offset with GET
+  /api/v1/topics/{topic}/partitions/{partition}/records. A fetch
+  sees the committed end at its start and takes no lock, so it
+  runs while appends continue and never returns an uncommitted or
+  incomplete record. The records are read completely before the
+  answer is streamed. See ADR-211.
+
+The offset index and consumer-group offsets follow in D5.08 to
+D5.10.
 
 ```mermaid
 flowchart LR

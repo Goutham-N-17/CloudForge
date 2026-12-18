@@ -1418,3 +1418,28 @@ A batch that was written but not acknowledged, because the
 broker stopped or the force failed, can be found complete after a
 restart. Producers retry with the same event ID, so a retried
 batch may be stored twice.
+
+## D5.07 - Broker Reads
+
+A fetch reads the partition log without a lock. It takes the
+committed end, the next offset and its byte position, once at its
+start and reads only below that position. Appends write only
+beyond the committed end and publish the new end after the
+durability point, so a fetch never sees a record that is not yet
+committed or a frame that is still being written.
+
+| Step | Rule |
+|---|---|
+| Find the offset | Frame lengths are followed from the start of the log; the logical offset index of D5.08 replaces this walk |
+| Check a length | Below the smallest frame, beyond the format maximum or past the committed end is damage; nothing is allocated for it |
+| Read a record | The frame is read and decoded with its checksum and expected offset |
+| Stop | At the record bound, before the byte bound is exceeded after the first record, or at the committed end |
+
+| Found during a fetch | Result |
+|---|---|
+| Damaged committed frame | The partition is quarantined, the log is left unchanged, the fetch answers 503 |
+| Read failure of the device | The fetch answers 503; the partition stays available for the next fetch |
+| Partition fenced or quarantined | 503 without reading |
+
+A fetch holds at most the records it returns: the byte bound and
+one record beyond it.
