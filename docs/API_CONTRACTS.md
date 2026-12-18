@@ -2693,3 +2693,88 @@ The health endpoint needs no token, so it gives a count only and
 never a topic name or a path. HEAD answers 200 without a body in
 both states. The log names the quarantined partition and the
 damage found; see DATABASE_DESIGN, D5.05.
+
+## D5.06 - Broker Producer API
+
+See ADR-210.
+
+### POST /api/v1/topics/{topic}/records
+
+Principal: the client that owns the topic.
+
+```json
+{
+  "partition": 2,
+  "records": [
+    {
+      "eventId": "order-17",
+      "key": "Y3VzdG9tZXItNA==",
+      "value": "eyJ0b3RhbCI6NDJ9"
+    }
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| partition | Optional integer; 0 to the partition count - 1 |
+| records | 1 to 100 records |
+| records[].eventId | Optional; 1 to 128 visible ASCII characters; stored, never used to remove duplicates |
+| records[].key | Optional; canonical Base64 with padding; at most 256 bytes decoded |
+| records[].value | Required; canonical Base64 with padding; at most 1 MiB decoded; may be empty |
+
+No other field is accepted. Event ID, key and value bytes of all
+records together are at most 4 MiB. The body is at most the
+Base64 size of the largest batch plus 512 bytes per record and
+4096 bytes; a larger body is refused before it is read.
+
+The partition is the one named, else the partition of the key,
+else the next partition of the topic in turn. Without a named
+partition the records of one request either all have the same
+key or all have none; otherwise the request is refused.
+
+Response 200, sent only after the records reached the durability
+point of the sync policy:
+
+```json
+{
+  "topic": "invoices",
+  "partition": 2,
+  "baseOffset": 17,
+  "lastOffset": 17,
+  "count": 1,
+  "timestamp": "2026-12-18T09:00:00.123Z"
+}
+```
+
+The records of the request have the offsets baseOffset to
+lastOffset in the order sent; the timestamp is the broker time of
+the append, shared by all of them.
+
+| Case | Answer |
+|---|---|
+| The administrator publishes | 403 FORBIDDEN, before the body is read |
+| Another client's or an unknown topic | 404 TOPIC_NOT_FOUND, before the body is read |
+| Invalid topic name, query string | 400 INVALID_REQUEST |
+| Method other than POST | 405 METHOD_NOT_ALLOWED with Allow: POST |
+| Body not declared as application/json | 415 UNSUPPORTED_MEDIA_TYPE |
+| Malformed JSON, unknown or missing field, wrong type, invalid Base64 or event ID, no records or more than 100, different keys without a partition, partition below 0 | 400 INVALID_REQUEST |
+| Partition at or above the partition count | 404 PARTITION_NOT_FOUND |
+| Body, value, key or batch over its limit | 413 PAYLOAD_TOO_LARGE |
+| Partition fenced or quarantined | 503 PARTITION_UNAVAILABLE |
+| Partition limit or free disk minimum reached | 507 STORAGE_FULL |
+| No free request slot | 503 BROKER_BUSY with Retry-After: 1 |
+
+A refused request appends nothing. Error answers never contain a
+path, a token or a part of the request.
+
+### Retry contract
+
+An answer of 200 maps to exactly the records of that request at
+the offsets it names. When the answer is lost, for example
+because the connection breaks after the append, the producer
+cannot know whether the records were stored; sending the request
+again can store them twice, at new offsets. Producers that need
+to recognize such duplicates give every record an event ID and
+let their consumers skip event IDs they have processed. The
+broker does not remove duplicates.

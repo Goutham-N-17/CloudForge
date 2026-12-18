@@ -5126,3 +5126,36 @@ partitions at the next start. A quarantined or fenced partition
 refuses appends while the others of the topic keep working; D5.05
 reports them in health. A record whose write failed may still be
 found after a restart, so producers retry with the same event ID.
+
+## ADR-210 - Broker Publish Contract
+
+**Status:** Accepted
+
+**Date:** 2026-12-18
+
+**Context:** The publish request must carry binary records without
+loss, choose one partition per request as ADR-202 requires, refuse
+bad input before it costs storage, and make clear what an
+acknowledgement means.
+
+**Decision:** POST /api/v1/topics/{topic}/records takes a JSON
+object with an optional partition and 1 to 100 records, each with
+an optional event ID, an optional key and a value, keys and values
+as canonical Base64 with padding. Only the owning client may
+publish; the administrator receives 403 and other clients 404,
+both before the body is read. Without a named partition the
+records of a request must share one key or have none. The answer
+is 200 with topic, partition, first and last offset, count and
+broker time, sent after the append reached the durability point.
+
+**Rationale:** Base64 keeps every byte. One partition per request
+keeps the records of a request consecutive and in order. Requiring
+one key keeps key routing unambiguous without splitting a request.
+Checking the topic before the body and computing decoded sizes
+from the text length bound the work an unwanted request can cause.
+200 rather than 201 fits an append that creates no addressable
+resource.
+
+**Consequence:** A producer with records of several keys sends one
+request per key or names the partition. A lost answer can lead to
+duplicates under retry; event IDs let consumers recognize them.

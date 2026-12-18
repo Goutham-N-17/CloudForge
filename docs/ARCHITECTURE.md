@@ -215,8 +215,14 @@ Its responsibilities after D5.01:
   endpoint reports DEGRADED with the number of partitions that
   refuse appends, without naming them. See ADR-203.
 
-Publishing, fetching, the offset index and consumer-group offsets
-follow in D5.06 to D5.10.
+- Producer API (D5.06): the owner of a topic publishes 1 to 100
+  records with POST /api/v1/topics/{topic}/records. The topic is
+  checked before the body is read, the whole batch before
+  anything is appended, and the answer with topic, partition and
+  offsets is sent only after the durability point. See ADR-210.
+
+Fetching, the offset index and consumer-group offsets follow in
+D5.07 to D5.10.
 
 ```mermaid
 flowchart LR

@@ -4806,8 +4806,8 @@ D4.12 was merged through pull request #46.
 | D5.02 Topic registry | Completed |
 | D5.03 Partition selection | Completed |
 | D5.04 Append-only partition storage | Completed |
-| D5.05 Record framing and startup recovery | Implemented |
-| D5.06 Producer API | Pending |
+| D5.05 Record framing and startup recovery | Completed |
+| D5.06 Producer API | Implemented |
 | D5.07 Consumer fetch API | Pending |
 | D5.08 Logical offset index | Pending |
 | D5.09 Persistent consumer-group offsets | Pending |
@@ -5178,3 +5178,62 @@ named test failed.
 | Packaged broker runtime checks | 58/58 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 47 s |
+
+D5.05 was merged through pull request #51.
+
+## D5.06 - Producer API
+
+Added POST /api/v1/topics/{topic}/records: the owner of a topic
+publishes 1 to 100 records, the broker chooses one partition,
+appends them and answers with the topic, the partition and the
+offsets once the records reached the durability point. See
+ADR-210 and the API contracts.
+
+| Requirement | Implementation |
+|---|---|
+| Publish request | Topic name rule, owner only, strict JSON with known fields, canonical Base64 key and value, event ID rule, record, key, value, batch and body limits; paths come only from internal identifiers |
+| Publish path | Authorize, read and check the body, choose the partition (named, key, turn), append, answer 200 with topic, partition, offsets, count and time |
+| Failure mapping | 400, 403, 404, 405, 413, 415, 503 and 507 with fixed messages, no paths or secrets |
+| Retry contract | A lost answer can cause duplicates; event IDs are stored for consumers, never used to deduplicate |
+| Durability | The answer is sent after the append returned, that is after the force with the sync policy always |
+
+| Test | Result |
+|---|---|
+| Record with event ID, key and value; binary bytes 0 to 255 and an empty value | Stored exactly |
+| Requests of 5, 5 and 1 records | Offsets 0 to 4, 5 to 9 and 10 |
+| 8 unkeyed requests on 4 partitions | Partitions 0, 1, 2, 3, 0, 1, 2, 3 |
+| One key, twice | Same partition, consecutive offsets |
+| 27 malformed requests and 3 with different keys | 400, nothing appended |
+| Administrator, another client, unknown topic, no token | 403, 404, 404, 401, nothing appended |
+| Value, key, batch and body over their limits | 413, nothing appended |
+| Every refused append, a fenced partition | 400, 413, 507 and 503 |
+| An append held before its force | No answer until it returns |
+| 8 producers x 40 requests | 320 answers, 320 stored records, each answer at its own position with its own event ID |
+| Packaged broker: 40 publishes, SIGKILL | 40 records on disk at the offsets answered; the next publish continues |
+
+Nine faults were introduced one at a time in a copy of the
+source: the administrator allowed to publish, non-canonical Base64
+accepted, different keys without a partition accepted, a named
+partition ignored, a full storage answered as an internal error,
+the body limit without the allowance per record, a query string
+accepted, the event ID not validated and another success status.
+Each time at least one named test failed.
+
+| Verification | Result |
+|---|---:|
+| New tests | 59 |
+| Broker tests | 670 |
+| Maven clean verify tests | 10549 |
+| Passed during clean verify | 10492 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 320 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6534, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged broker runtime checks | 71/71 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 4 min 8 s |
