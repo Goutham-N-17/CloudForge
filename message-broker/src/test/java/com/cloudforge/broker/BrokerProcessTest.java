@@ -2,6 +2,13 @@ package com.cloudforge.broker;
 
 import com.cloudforge.broker.auth.TokenHash;
 import com.cloudforge.broker.config.BrokerConfig;
+import com.cloudforge.broker.config.BrokerLimits;
+import com.cloudforge.broker.config.SyncPolicy;
+import com.cloudforge.broker.log.LogTestAccess;
+import com.cloudforge.broker.log.PartitionLog;
+import com.cloudforge.broker.log.Record;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.cloudforge.broker.storage.StorageException;
 import com.cloudforge.broker.storage.StorageRoot;
 import org.junit.jupiter.api.AfterEach;
@@ -20,8 +27,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -369,6 +378,64 @@ class BrokerProcessTest {
             assertEquals(1, topics.size(), topics.toString());
             return topics.get(0);
         }
+    }
+
+    @Test
+    void shouldKeepEveryAcknowledgedRecordAfterSigkillAndContinue() throws Exception {
+
+        ObjectMapper json = new ObjectMapper();
+        int port = freePort();
+        Started first = startListening(port);
+
+        assertEquals(201, post(port, "/api/v1/topics", ADMIN_TOKEN,
+                "{\"name\":\"invoices\",\"partitions\":2,\"owner\":\"billing\"}").statusCode());
+
+        List<JsonNode> acknowledgements = new ArrayList<>();
+
+        for (int n = 0; n < 40; n++) {
+            String value = Base64.getEncoder().encodeToString(("record-" + n).getBytes(StandardCharsets.UTF_8));
+            HttpResponse<String> published = post(port, "/api/v1/topics/invoices/records", CLIENT_TOKEN,
+                    "{\"records\":[{\"eventId\":\"event-" + n + "\",\"value\":\"" + value + "\"}]}");
+            assertEquals(200, published.statusCode(), published.body());
+            acknowledgements.add(json.readTree(published.body()));
+        }
+
+        first.process().destroyForcibly();
+        exitCode(first);
+
+        // The broker is gone; its logs are read directly.
+        Path topicDirectory = onlyTopicDirectory();
+        int stored = 0;
+
+        for (int partition = 0; partition < 2; partition++) {
+            try (PartitionLog log = PartitionLog.open(
+                    topicDirectory.resolve(Integer.toString(partition)).resolve("partition.log"), "check",
+                    BrokerLimits.DEFAULTS, SyncPolicy.ALWAYS, Clock.systemUTC(), line -> { })) {
+
+                List<Record> records = LogTestAccess.records(log);
+                stored += records.size();
+
+                for (int n = 0; n < acknowledgements.size(); n++) {
+                    JsonNode acknowledgement = acknowledgements.get(n);
+                    if (acknowledgement.get("partition").asInt() == partition) {
+                        Record record = records.get(acknowledgement.get("baseOffset").asInt());
+                        assertEquals("event-" + n, record.eventId().orElseThrow());
+                        assertEquals("record-" + n, new String(record.value(), StandardCharsets.UTF_8));
+                    }
+                }
+            }
+        }
+
+        assertEquals(40, stored);
+
+        int restartPort = freePort();
+        Started second = startListening(restartPort);
+        HttpResponse<String> next = post(restartPort, "/api/v1/topics/invoices/records", CLIENT_TOKEN,
+                "{\"partition\":0,\"records\":[{\"value\":\"YQ==\"}]}");
+
+        assertEquals(200, next.statusCode(), next.body());
+        assertEquals(20, json.readTree(next.body()).get("baseOffset").asInt());
+        assertFalse(second.text().contains(CLIENT_TOKEN));
     }
 
     private void createInvoicesAndStop(int partitions) throws Exception {

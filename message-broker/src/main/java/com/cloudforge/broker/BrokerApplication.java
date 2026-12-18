@@ -6,8 +6,10 @@ import com.cloudforge.broker.http.ApiDispatcher;
 import com.cloudforge.broker.http.BrokerApi;
 import com.cloudforge.broker.http.BrokerServer;
 import com.cloudforge.broker.http.ErrorResponses;
+import com.cloudforge.broker.http.RecordResource;
 import com.cloudforge.broker.http.TopicResource;
 import com.cloudforge.broker.log.PartitionLogs;
+import com.cloudforge.broker.partition.PartitionSelector;
 import com.cloudforge.broker.storage.StorageException;
 import com.cloudforge.broker.storage.StorageRoot;
 import com.cloudforge.broker.topic.TopicRegistry;
@@ -82,7 +84,7 @@ public final class BrokerApplication {
         BrokerServer server;
 
         try {
-            server = start(config.get(), api(topics), log, partitions::unavailableCount);
+            server = start(config.get(), api(config.get(), topics, partitions), log, partitions::unavailableCount);
         } catch (IOException exception) {
             partitions.close();
             storage.close();
@@ -180,8 +182,11 @@ public final class BrokerApplication {
     }
 
     /** The API resources of the broker. */
-    static ApiDispatcher api(TopicRegistry topics) {
-        return new BrokerApi(List.of(new TopicResource(topics, new ErrorResponses(Clock.systemUTC()))));
+    static ApiDispatcher api(BrokerConfig config, TopicRegistry topics, PartitionLogs partitions) {
+        ErrorResponses errors = new ErrorResponses(Clock.systemUTC());
+        return new BrokerApi(List.of(
+                new TopicResource(topics, errors),
+                new RecordResource(topics, new PartitionSelector(), partitions, config.limits(), errors)));
     }
 
     static BrokerServer start(BrokerConfig config, ApiDispatcher dispatcher, Consumer<String> log)

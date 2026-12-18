@@ -9,6 +9,7 @@ import com.cloudforge.broker.topic.TopicRegistry;
 
 import java.io.IOException;
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -23,7 +24,7 @@ import java.util.function.Consumer;
  * first use. The number of open channels is bounded by the total
  * partition quota.
  */
-public final class PartitionLogs implements AutoCloseable {
+public final class PartitionLogs implements RecordAppender, AutoCloseable {
 
     private record Key(UUID topic, int partition) {
     }
@@ -105,6 +106,11 @@ public final class PartitionLogs implements AutoCloseable {
                 throw new LogException(LogException.Reason.UNAVAILABLE);
             }
         }
+    }
+
+    @Override
+    public PartitionLog.Appended append(Topic topic, int partition, List<RecordInput> records) throws LogException {
+        return log(topic, partition).append(records);
     }
 
     private PartitionLog openLog(Topic topic, int partition) throws IOException {
