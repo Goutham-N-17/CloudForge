@@ -5266,3 +5266,30 @@ the whole share of fetches until the time limit. The JDK measures
 the limit with the wall clock, so a clock that jumps ahead by more
 than the limit closes the exchanges that are open. The time to
 receive request headers is not limited by this property.
+
+## ADR-214 - Broker Header Time Limit
+
+**Status:** Accepted
+
+**Date:** 2026-12-21
+
+**Context:** The JDK listener reads request headers on a thread of
+the request pool, before the token of the request is known. It has
+no limit for this by default, so a few connections that send part of
+a header, one per thread of the pool, stopped every answer of the
+broker, health included.
+
+**Decision:** The broker sets the maxReqTime property of the JDK
+listener to 15 seconds, unless it is set explicitly. A connection
+whose headers are not complete by then is closed without an answer.
+
+**Rationale:** The limit is the one the listener already has, and it
+closes the socket channel, which ends the blocked read. Headers of
+the broker are a few hundred bytes, so 15 seconds is generous even
+for a busy machine.
+
+**Consequence:** Unfinished requests can still delay answers for up
+to 15 seconds, and a process that keeps opening them can repeat this.
+The broker listens on a loopback address only, so this takes a
+process on the same host. The limit is measured with the wall clock,
+as in ADR-213.

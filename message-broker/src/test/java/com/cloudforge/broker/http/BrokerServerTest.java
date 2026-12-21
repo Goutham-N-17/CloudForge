@@ -450,6 +450,23 @@ class BrokerServerTest {
     }
 
     @Test
+    void shouldLimitTheTimeOfTheHeadersUnlessSetExplicitly() throws Exception {
+
+        start(1, ApiDispatcher.NONE);
+
+        // The name the JDK reads; BrokerCrashTest shows that it ends unfinished requests.
+        assertEquals("15", System.getProperty("sun.net.httpserver.maxReqTime"));
+
+        try {
+            System.setProperty(BrokerServer.HEADER_TIMEOUT_PROPERTY, "5");
+            BrokerServer.limitHeaderTime();
+            assertEquals("5", System.getProperty(BrokerServer.HEADER_TIMEOUT_PROPERTY));
+        } finally {
+            System.setProperty(BrokerServer.HEADER_TIMEOUT_PROPERTY, "15");
+        }
+    }
+
+    @Test
     void shouldRequireItsArguments() {
 
         assertThrows(IllegalArgumentException.class, () -> BrokerServer.start(
