@@ -4809,8 +4809,8 @@ D4.12 was merged through pull request #46.
 | D5.05 Record framing and startup recovery | Completed |
 | D5.06 Producer API | Completed |
 | D5.07 Consumer fetch API | Completed |
-| D5.08 Logical offset index | Implemented |
-| D5.09 Persistent consumer-group offsets | Pending |
+| D5.08 Logical offset index | Completed |
+| D5.09 Persistent consumer-group offsets | Implemented |
 | D5.10 Consumer-group semantics | Pending |
 | D5.11 Restart, concurrency and fault testing | Pending |
 | D5.12 Benchmark, documentation and delivery | Pending |
@@ -5354,3 +5354,63 @@ failed.
 | Packaged broker runtime checks | 92/92 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 22 s |
+
+D5.08 was merged through pull request #54.
+
+## D5.09 - Persistent Consumer-Group Offsets
+
+Added the consumer-group offsets of ADR-204: POST and GET
+/api/v1/groups/{group}/offsets, the forced journal offsets.log with
+replay, recovery and compaction, and monotonic commits. See ADR-212,
+the API contracts and DATABASE_DESIGN, D5.09.
+
+| Requirement | Implementation |
+|---|---|
+| Offset meaning | The next offset to read, scoped by client, group, topic and partition |
+| Persistence | One forced journal record per commit; answer after the force; replay at startup; compaction by rename |
+| Validation | Offsets 0 to the log end offset; no reset; malformed commits refused before anything is stored |
+| Concurrency | Check and append under one lock; equal offsets succeed without a change; a lower offset refuses the whole commit with 409 |
+| Resume | Two groups on two partitions committed, broker stopped with SIGKILL, offsets read back and fetched from |
+
+| Test | Result |
+|---|---|
+| Commit, merge, read back | Offsets per partition in order |
+| The same commit again | 200, journal unchanged |
+| Lower offset in a commit of two partitions | 409, neither offset changed |
+| Offset at and beyond the log end | Accepted, 400 |
+| Groups, clients and topics | Never share progress |
+| Restart | Every commit replayed |
+| Incomplete last commit, damaged journal, 16 invalid records | Cut off; start refused, journal unchanged |
+| Compaction with a small threshold, leftover compaction file | Every offset kept after compaction and restart |
+| 8 threads committing random offsets with readers | Never moved backwards; the highest accepted offset kept |
+| Storage full, journal closed, log end unreadable | 507, 500, 503 |
+| Packaged broker after SIGKILL | Both groups resume from their offsets; a regression is refused |
+
+Fourteen faults were introduced one at a time in a copy of the
+source: a lower offset accepted, equal offsets written again, a
+failed append applied, commits not scoped by client, the journal
+not replayed, compaction dropping the first group, the last group
+or a partition, a leftover compaction file kept, unknown journal
+fields accepted, an offset beyond the log end accepted, a partition
+accepted twice, a regression answered as invalid and the partition
+not checked against the topic. Each time at least one named test
+failed.
+
+| Verification | Result |
+|---|---:|
+| New tests | 87 |
+| Broker tests | 866 |
+| Maven clean verify tests | 10745 |
+| Passed during clean verify | 10688 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 326 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6730, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged broker runtime checks | 107/107 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 4 min 1 s |

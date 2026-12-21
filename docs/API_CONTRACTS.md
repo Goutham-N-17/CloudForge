@@ -2851,3 +2851,73 @@ The topic is checked before the parameters. A committed record
 that a fetch finds damaged quarantines the partition, which the
 health endpoint then counts; the answer names no path and no
 damage.
+
+## D5.09 - Broker Consumer-Group Offsets
+
+See ADR-204 and ADR-212. A committed offset is the next offset the
+group reads. Groups belong to the client that commits them; two
+clients never share the progress of a group name.
+
+### POST /api/v1/groups/{group}/offsets
+
+Principal: the client that owns the topic.
+
+```json
+{
+  "topic": "invoices",
+  "offsets": [
+    { "partition": 0, "offset": 18 },
+    { "partition": 2, "offset": 5 }
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| topic | A topic of the client |
+| offsets | 1 to 256 entries with distinct partitions |
+| offsets[].partition | 0 to the partition count - 1 |
+| offsets[].offset | 0 to the log end offset of the partition |
+
+No other field is accepted and the body is at most 64 KiB.
+
+Response 200, sent after the commit was forced to the journal,
+with every committed offset of the group for the topic, ordered by
+partition:
+
+```json
+{
+  "group": "readers",
+  "topic": "invoices",
+  "offsets": [
+    { "partition": 0, "offset": 18 },
+    { "partition": 2, "offset": 5 }
+  ]
+}
+```
+
+A commit applies completely or not at all. Offsets equal to the
+committed ones succeed without a change, so a repeated commit is
+safe. An offset lower than the committed one refuses the whole
+commit with 409 OFFSET_REGRESSION. There is no reset: a client can
+fetch from any offset or use a new group.
+
+### GET /api/v1/groups/{group}/offsets?topic={topic}
+
+Principal: the client that owns the topic. The answer has the
+format of the commit answer; partitions without a commit are left
+out, and a group without commits has an empty list.
+
+| Case | Answer |
+|---|---|
+| The administrator commits or reads | 403 FORBIDDEN |
+| Another client's or an unknown topic | 404 TOPIC_NOT_FOUND |
+| Invalid group name, malformed body, unknown or missing field, wrong type, no or more than 256 entries, a partition twice, a negative value, query on a commit, missing or invalid topic query | 400 INVALID_REQUEST |
+| Partition at or above the partition count | 404 PARTITION_NOT_FOUND |
+| Offset beyond the log end offset | 400 OFFSET_OUT_OF_RANGE |
+| Offset below the committed offset | 409 OFFSET_REGRESSION |
+| Method other than GET and POST | 405 METHOD_NOT_ALLOWED with Allow: GET, POST |
+| Body not declared as application/json | 415 UNSUPPORTED_MEDIA_TYPE |
+| The log end of a partition cannot be read | 503 PARTITION_UNAVAILABLE |
+| The journal reached the free disk minimum | 507 STORAGE_FULL |
+| The journal failed and refuses commits until restart | 500 INTERNAL_ERROR |
