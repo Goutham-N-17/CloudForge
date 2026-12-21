@@ -35,6 +35,10 @@ import java.util.Set;
  * the broker. The records are read completely before the answer
  * starts, so a failure never leaves a partial answer; the answer is
  * then written as a stream, without holding a lock of the log.
+ *
+ * <p>Fetches use only a share of the request permits, so consumers
+ * that read their answers slowly do not stop appends, commits or the
+ * fetches of other clients.
  */
 public final class FetchResource implements ApiDispatcher {
 
@@ -51,12 +55,14 @@ public final class FetchResource implements ApiDispatcher {
     private final RecordReader reader;
     private final BrokerLimits limits;
     private final ErrorResponses errors;
+    private final FetchShares shares;
 
     public FetchResource(TopicRegistry registry, RecordReader reader, BrokerLimits limits, ErrorResponses errors) {
         this.registry = Objects.requireNonNull(registry, "Topic registry is required");
         this.reader = Objects.requireNonNull(reader, "Record reader is required");
         this.limits = Objects.requireNonNull(limits, "Limits are required");
         this.errors = Objects.requireNonNull(errors, "Error responses are required");
+        this.shares = new FetchShares(limits.maxConcurrentRequests());
     }
 
     @Override
@@ -88,7 +94,7 @@ public final class FetchResource implements ApiDispatcher {
         }
 
         // Only owners fetch; the administrator manages topics.
-        if (!(principal instanceof Principal.Client)) {
+        if (!(principal instanceof Principal.Client owner)) {
             errors.send(exchange, BrokerError.FORBIDDEN);
             return;
         }
@@ -115,11 +121,25 @@ public final class FetchResource implements ApiDispatcher {
             return;
         }
 
+        if (!shares.tryAcquire(owner.id())) {
+            errors.send(exchange, BrokerError.BROKER_BUSY, Map.of("Retry-After", "1"));
+            return;
+        }
+
+        try {
+            readAndSend(exchange, topic, partition, request.get());
+        } finally {
+            shares.release(owner.id());
+        }
+    }
+
+    private void readAndSend(HttpExchange exchange, Topic topic, int partition, FetchRequest request)
+            throws IOException {
+
         PartitionLog.Fetched fetched;
 
         try {
-            fetched = reader.read(topic, partition, request.get().offset(), request.get().maxRecords(),
-                    request.get().maxBytes());
+            fetched = reader.read(topic, partition, request.offset(), request.maxRecords(), request.maxBytes());
         } catch (LogException exception) {
             errors.send(exchange, RecordResource.errorOf(exception));
             return;

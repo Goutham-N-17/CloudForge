@@ -5227,3 +5227,42 @@ keeps compaction from repeating when many groups exist.
 records when it fails; D5.10 documents the commit order. The number
 of groups is not bounded; only configured clients on loopback can
 create them.
+
+## ADR-213 - Broker Consumer Semantics and Isolation
+
+**Status:** Accepted
+
+**Date:** 2026-12-21
+
+**Context:** The broker stores offsets but does not see whether a
+consumer processed its records, so the guarantee depends on the
+order of steps in the client. A consumer that stops reading an
+answer kept its request permit and thread without a limit: 64 of
+them would have answered every producer and consumer with 503
+BROKER_BUSY until they disconnected.
+
+**Decision:** The consumer loop is fetch, process, commit, and
+delivery is documented as at least once under that order. Consumers
+make processing idempotent with event IDs; the broker does not
+remove duplicates. One consumer per group and partition is a
+requirement on the client, not enforced. Fetches of all clients use
+at most half of the request permits and those of one client at most
+half of that, never less than one; further fetches are answered with
+503 BROKER_BUSY. Every exchange ends 60 seconds after its request
+headers through the maxRspTime property of the JDK listener, unless
+the property is set explicitly. The loop is demonstrated by
+scripts/demo-broker-consumer.sh and tested with consumers and brokers
+that are separate processes.
+
+**Rationale:** Appends and commits are short and must not wait for
+the slowest reader, so they keep permits that fetches cannot take.
+The share per client keeps one client from using all fetches. The
+JDK closes the socket channel, which ends a blocked write, so no
+watchdog of our own is needed.
+
+**Consequence:** One client can run at most 16 fetches at once with
+the default of 64 requests. Two clients with stalled fetches can use
+the whole share of fetches until the time limit. The JDK measures
+the limit with the wall clock, so a clock that jumps ahead by more
+than the limit closes the exchanges that are open. The time to
+receive request headers is not limited by this property.

@@ -2852,6 +2852,10 @@ that a fetch finds damaged quarantines the partition, which the
 health endpoint then counts; the answer names no path and no
 damage.
 
+Since D5.10 fetches use only a share of the request slots; a fetch
+beyond it is also answered with 503 BROKER_BUSY and Retry-After: 1.
+See D5.10.
+
 ## D5.09 - Broker Consumer-Group Offsets
 
 See ADR-204 and ADR-212. A committed offset is the next offset the
@@ -2921,3 +2925,84 @@ out, and a group without commits has an empty list.
 | The log end of a partition cannot be read | 503 PARTITION_UNAVAILABLE |
 | The journal reached the free disk minimum | 507 STORAGE_FULL |
 | The journal failed and refuses commits until restart | 500 INTERNAL_ERROR |
+
+## D5.10 - Broker Consumer Semantics
+
+See ADR-213. This section states what a consumer must do and what
+the broker guarantees in return.
+
+### Consumer loop
+
+1. Read the committed offsets of the group; a partition without one
+   starts at 0, or where the consumer chooses.
+2. Fetch from that offset.
+3. Process every record of the answer.
+4. Commit nextOffset of the answer.
+5. Continue with step 2 from nextOffset. When the answer had no
+   records, wait before fetching again; the broker does not hold a
+   fetch open until records arrive.
+
+A consumer never commits an offset before it has processed every
+record below it. scripts/demo-broker-consumer.sh runs this loop.
+
+### Crash windows
+
+| The consumer stops | Committed offset | After its restart |
+|---|---|---|
+| Before processing a record | Start of the open batch | The whole batch again, including records processed before the crash |
+| After processing, before the commit | Start of the open batch | The whole batch again |
+| After the commit | End of the batch | The next batch; nothing again |
+| After a commit whose answer was lost | Unknown to the consumer | It reads the committed offset and continues there |
+| Any point, when it commits before processing | End of the batch | The rest of the batch is lost |
+
+### Delivery guarantee
+
+Delivery is at least once for records that were acknowledged, as
+long as the consumer commits only after processing and the data
+directory is intact. With CLOUDFORGE_BROKER_SYNC=os acknowledged
+records can be lost when the operating system stops. Delivery is
+not exactly once: a producer that repeats a request stores its
+records twice, and a consumer that crashes before its commit
+receives records again.
+
+Processing is therefore idempotent. A consumer keeps the event IDs
+it has applied together with their effects, so that both are
+stored or neither, and skips an event ID it finds there. When the
+effect and the event ID are stored separately, a crash between
+them applies the effect twice or not at all.
+
+### One consumer per group and partition
+
+A group and partition has one consumer at a time. The broker does
+not assign partitions, detect members, rebalance or fence. Two
+consumers of the same group and partition both receive the same
+records. When the slower one commits a lower offset it receives
+409 OFFSET_REGRESSION; it should stop, because another consumer is
+active. Partitions are divided among consumers by configuration.
+
+### Slow consumers
+
+A consumer that takes long to process holds nothing in the broker
+between its requests. A consumer that reads an answer slowly keeps
+the request until the answer is written:
+
+| Bound | Value | With 64 concurrent requests |
+|---|---|---:|
+| Fetches of all clients at once | Half of CLOUDFORGE_BROKER_MAX_CONCURRENT_REQUESTS, at least 1 | 32 |
+| Fetches of one client at once | Half of that, at least 1 | 16 |
+| Time from the request headers to the end of the answer | 60 seconds, then the connection is closed | 60 s |
+
+A fetch beyond either bound is answered with 503 BROKER_BUSY and
+Retry-After: 1. The time bound applies to every request; a publish
+whose connection is closed by it is ambiguous and follows the retry
+contract of D5.06. With one concurrent request there is nothing to
+divide, and a stalled fetch blocks the API until its time is over.
+
+### Limits of version 1
+
+- Records are never deleted by age or size; a full partition
+  answers 507 STORAGE_FULL.
+- There is one broker with one copy of the data: no replication, no
+  failover.
+- Committed offsets are never reset; reading again from the start
+  takes a new group or an explicit offset without commits.

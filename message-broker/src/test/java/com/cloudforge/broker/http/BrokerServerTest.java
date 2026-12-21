@@ -419,6 +419,37 @@ class BrokerServerTest {
     }
 
     @Test
+    void shouldLimitTheTimeOfAnExchangeUnlessSetExplicitly() {
+
+        String previous = System.getProperty(BrokerServer.EXCHANGE_TIMEOUT_PROPERTY);
+
+        try {
+            System.clearProperty(BrokerServer.EXCHANGE_TIMEOUT_PROPERTY);
+            BrokerServer.limitExchangeTime();
+            assertEquals("60", System.getProperty(BrokerServer.EXCHANGE_TIMEOUT_PROPERTY));
+
+            System.setProperty(BrokerServer.EXCHANGE_TIMEOUT_PROPERTY, "5");
+            BrokerServer.limitExchangeTime();
+            assertEquals("5", System.getProperty(BrokerServer.EXCHANGE_TIMEOUT_PROPERTY));
+        } finally {
+            if (previous == null) {
+                System.clearProperty(BrokerServer.EXCHANGE_TIMEOUT_PROPERTY);
+            } else {
+                System.setProperty(BrokerServer.EXCHANGE_TIMEOUT_PROPERTY, previous);
+            }
+        }
+    }
+
+    @Test
+    void shouldLimitTheTimeOfAnExchangeBeforeTheListenerIsCreated() throws Exception {
+
+        start(1, ApiDispatcher.NONE);
+
+        // The name the JDK reads; ConsumerGroupSemanticsTest shows that it ends a stalled answer.
+        assertEquals("60", System.getProperty("sun.net.httpserver.maxRspTime"));
+    }
+
+    @Test
     void shouldRequireItsArguments() {
 
         assertThrows(IllegalArgumentException.class, () -> BrokerServer.start(
