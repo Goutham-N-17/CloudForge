@@ -40,7 +40,9 @@ import java.util.regex.Pattern;
  * resource, so a caller without a token learns nothing about the
  * resources of the broker. The pool has more threads than permits,
  * so health checks and rejections are answered while every permit
- * is in use.
+ * is in use. A client that does not read its answer, or does not
+ * send its body, is disconnected after a time limit, so it cannot
+ * keep a permit forever.
  *
  * <p>Paths are accepted only when every segment consists of
  * unreserved characters, without percent-encoding and without dot
@@ -55,6 +57,12 @@ public final class BrokerServer implements AutoCloseable {
 
     /** Read once by the JDK, when the first listener of the process is created. */
     static final String NO_DELAY_PROPERTY = "sun.net.httpserver.nodelay";
+
+    /** Seconds; read once by the JDK, when the first listener of the process is created. */
+    static final String EXCHANGE_TIMEOUT_PROPERTY = "sun.net.httpserver.maxRspTime";
+
+    /** Longest time from the end of the request headers to the end of the answer. */
+    static final Duration EXCHANGE_TIMEOUT = Duration.ofSeconds(60);
 
     private static final int BACKLOG = 128;
 
@@ -145,6 +153,7 @@ public final class BrokerServer implements AutoCloseable {
         }
 
         enableNoDelay();
+        limitExchangeTime();
 
         ExecutorService executor = requestExecutor(maxConcurrentRequests + EXTRA_THREADS, QUEUE_CAPACITY);
 
@@ -176,6 +185,19 @@ public final class BrokerServer implements AutoCloseable {
     static void enableNoDelay() {
         if (System.getProperty(NO_DELAY_PROPERTY) == null) {
             System.setProperty(NO_DELAY_PROPERTY, "true");
+        }
+    }
+
+    /**
+     * Lets the listener close connections whose exchange takes longer
+     * than the time limit, unless sun.net.httpserver.maxRspTime was
+     * set explicitly. The JDK has no limit by default, so a client that
+     * stops reading would keep its thread and permit until it closes
+     * the connection. Closing the connection ends the blocked write.
+     */
+    static void limitExchangeTime() {
+        if (System.getProperty(EXCHANGE_TIMEOUT_PROPERTY) == null) {
+            System.setProperty(EXCHANGE_TIMEOUT_PROPERTY, Long.toString(EXCHANGE_TIMEOUT.toSeconds()));
         }
     }
 

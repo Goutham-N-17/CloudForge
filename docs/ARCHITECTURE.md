@@ -243,7 +243,12 @@ Its responsibilities after D5.01:
   at startup and compacted beyond 16 MiB. Commits are serialized and
   never move an offset backwards. See ADR-204 and ADR-212.
 
-The consumer-group semantics follow in D5.10.
+- Consumer-group semantics (D5.10): a consumer fetches from the
+  committed offset, processes, and only then commits, which gives
+  at-least-once delivery. Fetches use at most half of the request
+  permits, one client at most a quarter, and an exchange ends after
+  60 seconds, so consumers that stop reading do not stop appends,
+  commits or other clients. See ADR-213 and API_CONTRACTS, D5.10.
 
 ```mermaid
 flowchart LR

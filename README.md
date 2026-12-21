@@ -20,13 +20,14 @@ platform services.
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
 | Day 05 - Persistent Event Broker | In progress |
 
-Current milestone: D5.09 - Persistent Consumer-Group Offsets.
+Current milestone: D5.10 - Consumer-Group Semantics.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
 partition selection in ADR-208, the partition log layout in
 ADR-209, the publish contract in ADR-210, the fetch contract in
-ADR-211 and the offset commit contract in ADR-212.
+ADR-211, the offset commit contract in ADR-212 and the consumer
+semantics in ADR-213.
 
 ### Latest Verification Baseline
 
@@ -805,6 +806,23 @@ Plane port and the published port, 8080 and 18080 by
 default. The script stops both processes when it ends and
 prints the command that removes its stopped container.
 
+### Event Broker Consumer Demonstration
+
+scripts/demo-broker-consumer.sh starts the packaged broker with a
+temporary data directory, publishes ten orders and consumes them
+with two groups. It ends consumers before processing, after
+processing but before the commit, and after the commit, kills the
+broker with SIGKILL and starts it again. It then checks that no
+order was lost, that every order was applied once although some
+were delivered again, and that the groups did not affect each
+other. It needs no Docker, no PostgreSQL and no configuration.
+
+    ./mvnw -B clean package -DskipTests
+    bash scripts/demo-broker-consumer.sh
+
+DEMO_BROKER_PORT changes the port, 18091 by default. The script
+stops its broker and removes its temporary directory when it ends.
+
 ### Test Database Isolation
 
 Database integration tests use the dedicated
@@ -951,6 +969,7 @@ for detailed verification and delivery history.
 | Broker consumer fetch API | Completed |
 | Broker logical offset index | Completed |
 | Broker consumer-group offsets | Completed |
+| Broker consumer-group semantics | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -966,7 +985,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 212 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
+The project documents 213 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
 
 ## Security and Development Notes
 
