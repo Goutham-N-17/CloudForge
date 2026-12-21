@@ -151,13 +151,6 @@ class BrokerProcessTest {
         return broker.process().exitValue();
     }
 
-    private static int freePort() throws IOException {
-        try (ServerSocket socket = new ServerSocket()) {
-            socket.bind(new InetSocketAddress("127.0.0.1", 0));
-            return socket.getLocalPort();
-        }
-    }
-
     private HttpResponse<String> get(int port, String path, String token) throws Exception {
 
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
@@ -183,7 +176,7 @@ class BrokerProcessTest {
     @Test
     void shouldServeAndStopGracefullyOnSigterm() throws Exception {
 
-        int port = freePort();
+        int port = FreePorts.next();
         Started broker = startListening(port);
 
         assertEquals(200, get(port, "/broker/health", null).statusCode());
@@ -205,10 +198,10 @@ class BrokerProcessTest {
     @Test
     void shouldRefuseASecondBrokerOnTheSameDataDirectory() throws Exception {
 
-        int port = freePort();
+        int port = FreePorts.next();
         startListening(port);
 
-        Started second = launch(validEnvironment(freePort()));
+        Started second = launch(validEnvironment(FreePorts.next()));
 
         assertEquals(3, exitCode(second));
         assertEquals("Broker storage could not be opened: The data directory is in use by another broker",
@@ -230,7 +223,7 @@ class BrokerProcessTest {
             // release the lock of the first one for the whole process.
             assertThrows(StorageException.class, () -> StorageRoot.open(data()));
 
-            Started broker = launch(validEnvironment(freePort()));
+            Started broker = launch(validEnvironment(FreePorts.next()));
 
             assertEquals(3, exitCode(broker));
             assertTrue(broker.text().contains("The data directory is in use by another broker"), broker.text());
@@ -241,12 +234,12 @@ class BrokerProcessTest {
     @Test
     void shouldReleaseTheStorageWhenKilled() throws Exception {
 
-        Started first = startListening(freePort());
+        Started first = startListening(FreePorts.next());
 
         first.process().destroyForcibly();
         exitCode(first);
 
-        int port = freePort();
+        int port = FreePorts.next();
         startListening(port);
 
         assertEquals(200, get(port, "/broker/health", null).statusCode());
@@ -255,7 +248,7 @@ class BrokerProcessTest {
     @Test
     void shouldExitWithCodeTwoForInvalidConfigurationWithoutTheValue() throws Exception {
 
-        Map<String, String> settings = validEnvironment(freePort());
+        Map<String, String> settings = validEnvironment(FreePorts.next());
         settings.put(BrokerConfig.ADMIN_TOKEN_HASH, "super-secret-admin-token");
 
         Started broker = launch(settings);
@@ -269,7 +262,7 @@ class BrokerProcessTest {
     @Test
     void shouldExitWithCodeTwoWithoutADataDirectory() throws Exception {
 
-        Map<String, String> settings = validEnvironment(freePort());
+        Map<String, String> settings = validEnvironment(FreePorts.next());
         settings.remove(BrokerConfig.DATA_DIR);
 
         Started broker = launch(settings);
@@ -285,7 +278,7 @@ class BrokerProcessTest {
         Files.createDirectory(shared);
         Files.setPosixFilePermissions(shared, PosixFilePermissions.fromString("rwxrwxrwx"));
 
-        Map<String, String> settings = validEnvironment(freePort());
+        Map<String, String> settings = validEnvironment(FreePorts.next());
         settings.put(BrokerConfig.DATA_DIR, shared.resolve("data").toString());
 
         Started broker = launch(settings);
@@ -315,7 +308,7 @@ class BrokerProcessTest {
     @Test
     void shouldKeepTopicsAfterSigkillAndRestart() throws Exception {
 
-        int port = freePort();
+        int port = FreePorts.next();
         Started first = startListening(port);
 
         HttpResponse<String> created = post(port, "/api/v1/topics", ADMIN_TOKEN,
@@ -327,7 +320,7 @@ class BrokerProcessTest {
         first.process().destroyForcibly();
         exitCode(first);
 
-        int restartPort = freePort();
+        int restartPort = FreePorts.next();
         Started second = startListening(restartPort);
 
         assertTrue(second.text().contains("Topics loaded: 1 topics with 4 partitions"), second.text());
@@ -360,7 +353,7 @@ class BrokerProcessTest {
         byte[] damaged = "{\"version\":1,\"topics\":[".getBytes(StandardCharsets.UTF_8);
         Files.write(metadata, damaged);
 
-        Started broker = launch(validEnvironment(freePort()));
+        Started broker = launch(validEnvironment(FreePorts.next()));
 
         assertEquals(3, exitCode(broker));
         assertTrue(broker.text().strip().endsWith(
@@ -384,7 +377,7 @@ class BrokerProcessTest {
     void shouldKeepEveryAcknowledgedRecordAfterSigkillAndContinue() throws Exception {
 
         ObjectMapper json = new ObjectMapper();
-        int port = freePort();
+        int port = FreePorts.next();
         Started first = startListening(port);
 
         assertEquals(201, post(port, "/api/v1/topics", ADMIN_TOKEN,
@@ -428,7 +421,7 @@ class BrokerProcessTest {
 
         assertEquals(40, stored);
 
-        int restartPort = freePort();
+        int restartPort = FreePorts.next();
         Started second = startListening(restartPort);
         HttpResponse<String> next = post(restartPort, "/api/v1/topics/invoices/records", CLIENT_TOKEN,
                 "{\"partition\":0,\"records\":[{\"value\":\"YQ==\"}]}");
@@ -463,7 +456,7 @@ class BrokerProcessTest {
     void shouldResumeEveryGroupFromItsCommittedOffsetAfterSigkill() throws Exception {
 
         ObjectMapper json = new ObjectMapper();
-        int port = freePort();
+        int port = FreePorts.next();
         Started first = startListening(port);
 
         assertEquals(201, post(port, "/api/v1/topics", ADMIN_TOKEN,
@@ -489,7 +482,7 @@ class BrokerProcessTest {
         assertEquals("rw-------", PosixFilePermissions.toString(
                 Files.getPosixFilePermissions(data().resolve("offsets.log"))));
 
-        int restartPort = freePort();
+        int restartPort = FreePorts.next();
         Started second = startListening(restartPort);
 
         assertTrue(second.text().contains("Consumer-group offsets loaded: 2 groups and topics"), second.text());
@@ -515,7 +508,7 @@ class BrokerProcessTest {
 
     private void createInvoicesAndStop(int partitions) throws Exception {
 
-        int port = freePort();
+        int port = FreePorts.next();
         Started first = startListening(port);
 
         HttpResponse<String> created = post(port, "/api/v1/topics", ADMIN_TOKEN,
@@ -536,7 +529,7 @@ class BrokerProcessTest {
         byte[] damaged = {0x7f, 0x7f, 0x7f, 0x7f, 1, 2, 3};
         Files.write(log, damaged);
 
-        int port = freePort();
+        int port = FreePorts.next();
         Started second = startListening(port);
 
         assertTrue(second.text().contains("Partition invoices/2 is quarantined: The frame length is impossible "
@@ -558,7 +551,7 @@ class BrokerProcessTest {
 
         Path stray = Files.write(onlyTopicDirectory().resolve("0").resolve("partition.log.old"), new byte[] {9});
 
-        Started broker = launch(validEnvironment(freePort()));
+        Started broker = launch(validEnvironment(FreePorts.next()));
 
         assertEquals(3, exitCode(broker));
         assertTrue(broker.text().strip().endsWith(

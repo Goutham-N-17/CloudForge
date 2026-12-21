@@ -12,8 +12,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
-import java.net.InetSocketAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -128,11 +126,7 @@ class BrokerApplicationTest {
 
         List<String> logs = new CopyOnWriteArrayList<>();
 
-        int port;
-        try (ServerSocket socket = new ServerSocket()) {
-            socket.bind(new InetSocketAddress("127.0.0.1", 0));
-            port = socket.getLocalPort();
-        }
+        int port = FreePorts.next();
 
         BrokerConfig config = config(
                 BrokerConfig.PORT, String.valueOf(port),

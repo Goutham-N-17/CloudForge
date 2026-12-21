@@ -2504,3 +2504,230 @@ The final Day 04 build, complete regression, migration of
 a development database copy, workload lifecycle
 demonstration and scoped security verification passed
 within the defined implementation scope.
+
+
+## D5.12 - Broker Benchmark and Final Day 05 Engineering Acceptance
+
+Measured on 2026-12-22 (IST) on a Linux copy of the D5.12 source,
+based on main at ccc68ed, the merge of pull request #57. The
+copy was not a Git checkout, so the benchmark printed its commit as
+unknown.
+
+| Component | Configuration |
+|---|---|
+| Operating system | Ubuntu 24.04.1 LTS on WSL2, kernel 6.6.87.2 |
+| Java runtime | OpenJDK 21.0.13.1 |
+| Maven | 3.9.16 |
+| Spring Boot | 3.5.16 |
+| PostgreSQL | 17.12 |
+| Docker Engine | 29.10.0, and 29.4.1 inside a temporary container |
+| Docker client, API and Compose | 29.10.1, 1.57 and 5.8.0 |
+| Processor | 13th Gen Intel Core i7-1355U, 12 logical processors in WSL |
+| Development database | cloudforge |
+| Isolated test database | cloudforge_test |
+
+### Broker benchmark method
+
+    ./mvnw -B clean package -DskipTests
+    bash scripts/benchmark-broker.sh
+
+The script runs BrokerBenchmarkTest, which starts the packaged
+broker as its own process with a temporary data directory on ext4.
+
+| Setting | Value |
+|---|---|
+| Value | 1024 random bytes, sent as Base64, no key, explicit partition |
+| Client | JDK HttpClient, one per thread, HTTP/1.1 keep-alive, on the same machine |
+| Warmup and measurement per run | 3 and 10 seconds; the warmup is not counted |
+| Runs per setting | 3; the median run and the range of all three are shown |
+| Fetch data | 4 partitions with 100000 records each, read 100 records at a time |
+
+Sync always forces every publish before its answer and is the
+default. Sync os leaves the write to the operating system. The first
+producer writes to partition 0, the next to partition 1 and so on.
+Every run counted the stored records and compared them with the
+answers.
+
+### Publishing
+
+| Sync | Partitions | Producers | Records per request | Records/s | Range | MiB/s | p50 ms | p95 ms | p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| always | 1 | 1 | 1 | 415 | 288 - 427 | 0.41 | 2.23 | 3.70 | 5.69 |
+| always | 1 | 4 | 1 | 562 | 555 - 577 | 0.55 | 5.76 | 13.63 | 18.79 |
+| always | 1 | 16 | 1 | 571 | 528 - 590 | 0.56 | 23.22 | 49.06 | 58.62 |
+| always | 4 | 1 | 1 | 380 | 357 - 412 | 0.37 | 2.34 | 4.06 | 12.06 |
+| always | 4 | 4 | 1 | 1202 | 1199 - 1243 | 1.17 | 3.07 | 5.80 | 9.98 |
+| always | 4 | 16 | 1 | 1087 | 1007 - 1100 | 1.06 | 13.37 | 27.60 | 36.49 |
+| always | 4 | 4 | 100 | 46538 | 45515 - 48788 | 45.45 | 7.16 | 20.23 | 24.96 |
+| os | 1 | 1 | 1 | 2072 | 1833 - 2268 | 2.02 | 0.37 | 0.93 | 1.61 |
+| os | 1 | 4 | 1 | 4906 | 4744 - 4922 | 4.79 | 0.80 | 1.34 | 1.62 |
+| os | 1 | 16 | 1 | 12311 | 12242 - 13268 | 12.02 | 1.03 | 3.09 | 5.04 |
+| os | 4 | 1 | 1 | 2139 | 2119 - 2246 | 2.09 | 0.36 | 0.91 | 1.37 |
+| os | 4 | 4 | 1 | 5071 | 4848 - 5132 | 4.95 | 0.75 | 1.32 | 1.59 |
+| os | 4 | 16 | 1 | 11709 | 11404 - 12217 | 11.43 | 1.13 | 3.21 | 5.67 |
+| os | 4 | 4 | 100 | 143174 | 137155 - 144644 | 139.82 | 2.57 | 4.71 | 7.96 |
+
+### Fetching and commits
+
+| Operation | Records per request | Records or commits/s | Range | MiB/s | p50 ms | p95 ms | p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fetch, 1 consumer | 100 | 84799 | 70484 - 92289 | 82.81 | 0.87 | 2.46 | 3.83 |
+| Fetch, 4 consumers | 100 | 215835 | 214822 - 217532 | 210.78 | 1.78 | 2.46 | 3.79 |
+| Fetch, 8 consumers | 100 | 279394 | 270438 - 293221 | 272.85 | 2.48 | 5.47 | 7.70 |
+| Commit, 1 consumer | - | 429 | 391 - 456 | - | 2.26 | 3.09 | 4.50 |
+
+Every commit is forced, also with sync os.
+
+### Restart and disk
+
+| Metric | Result |
+|---|---:|
+| Records and log size | 400000 records, 424000000 bytes |
+| Start after SIGKILL to listening, median and range of 3 | 879 ms, 854 - 1085 ms |
+| Of it, checking and indexing every record | 580 ms, 545 - 675 ms |
+| Disk per 1 KiB record | 1060 bytes, 36.0 bytes more than the value |
+
+### Benchmark limitations
+
+- The numbers describe one laptop with a virtual disk of WSL, not
+  production performance or capacity.
+- Clients and broker shared the same processors. CPU and memory use
+  were not measured.
+- Only 1 KiB values without keys were measured.
+- Records were fetched from the page cache of the operating system.
+- The latency is that of a closed loop: a thread sends its next
+  request after the answer of the previous one.
+- The restart followed a kill of the process, not a loss of power.
+
+### Source and implementation inventory
+
+| Module | Production Java files | Test-source Java files |
+|---|---:|---:|
+| Common | 12 | 7 |
+| Control Plane | 172 | 188 |
+| Node Agent | 90 | 88 |
+| Gateway | 44 | 26 |
+| Message broker | 41 | 41 |
+| Total | 359 | 350 |
+
+Total Java source files: 709, against 627 at the end of Day 04.
+
+Before D5.12, Day 05 changed 92 files with 21293 insertions
+and 22 deletions through pull requests #47 to #57.
+
+Day 05 added no database migration.
+
+### Final executable packaging
+
+    ./mvnw -B clean package -DskipTests
+
+Packaging completed in 18 seconds with BUILD SUCCESS.
+
+| Artifact | Size in bytes | Integrity | SHA-256 |
+|---|---:|---|---|
+| control-plane-0.1.0-SNAPSHOT.jar | 57963822 | Passed | d873aa0bfb06d4dd48d3be6f116c14e5ca9f460b92b1c3732f64bdd862ac8e52 |
+| node-agent-0.1.0-SNAPSHOT.jar | 2767096 | Passed | 6e71dc0df2acab3f86a43ae6e05f34e0f13dd606496581803750ce53d2a6cccd |
+| gateway-0.1.0-SNAPSHOT.jar | 2599716 | Passed | e6d0557abee4e03b65812665a107cd4c55ea63f538fe7508c1a6b69637d98320 |
+| message-broker-0.1.0-SNAPSHOT.jar | 2653861 | Passed | 6424a6e6b0f3db9f402f42f0445b0eb88b39b126dc3f944fb42de662b67ce5a0 |
+
+The broker executable holds 70 CloudForge classes and the bundled
+Jackson library. The Control Plane executable holds the four
+migrations.
+
+The fingerprints identify the verified local build and do not
+establish reproducible builds. The four executables were unchanged
+after the regression.
+
+### Complete Linux regression
+
+The regression ran with the packaged Agent and gateway and with the
+E2E and Docker tests enabled, with the command of the Day 05 handoff.
+
+| Module | Tests | Passed | Skipped | Suites |
+|---|---:|---:|---:|---:|
+| Common | 260 | 260 | 0 | 7 |
+| Control Plane | 4015 | 4014 | 1 | 179 |
+| Node Agent | 5342 | 5342 | 0 | 86 |
+| Gateway | 262 | 262 | 0 | 24 |
+| Message broker | 905 | 904 | 1 | 37 |
+| Total | 10784 | 10782 | 2 | 333 |
+
+Failures: 0.
+
+Errors: 0.
+
+The skipped tests are GatewayBenchmarkE2eTest and
+BrokerBenchmarkTest, which run only through their scripts.
+
+| Regression | Tests | Duration |
+|---|---:|---:|
+| Final Day 04, 2026-12-17 | 9879 | 12 minutes 59 seconds |
+| Final Day 05, 2026-12-22 | 10784 | 16 minutes 20 seconds |
+
+### Development database migration
+
+Day 05 added no migration. A pg_dump copy of the development
+database was restored into a temporary PostgreSQL 17 container and
+started with the Day 05 Control Plane executable.
+
+| Check | Result |
+|---|---|
+| Dump and restore errors | 0 and 0 |
+| Migration history before | V1 to V3, successful |
+| Control Plane health | UP after 8362 ms |
+| Migration history after | V1 to V4, successful |
+| Tables before and after | 6 and 13 |
+| Row counts of the six earlier tables | Preserved |
+
+The development database itself was only read. It remains at V3 with
+its 2 nodes.
+
+### Demonstrations
+
+| Run | Workload lifecycle | Broker consumer |
+|---|---:|---:|
+| 1 | Passed, 45 seconds | Passed, 2.2 seconds |
+| 2 | Passed, 48 seconds | Passed, 2.0 seconds |
+| 3 | Passed, 44 seconds | Passed, 2.0 seconds |
+
+No operator or enrollment token appeared in the output or the logs
+of the lifecycle runs. The demonstrations removed what they created,
+and the containers and volumes of the host were unchanged.
+
+### Scoped security verification
+
+| Security verification | Result |
+|---|---:|
+| Tracked text files scanned | 740 |
+| Private keys, cloud keys or access tokens | 0 |
+| Quoted secret-like values outside tests | 2 |
+| Quoted secret-like values in tests | 28 |
+| Sensitive files tracked or ever added | 0 |
+| Migrations changed after their first commit | 0 |
+| Whitespace errors in Day 05 changes | 0 |
+| Trailing-space lines in tracked text files | 0 |
+
+The values outside tests are the names of the variables
+CLOUDFORGE_GATEWAY_TOKEN and CLOUDFORGE_BROKER_ADMIN_TOKEN_HASH. The
+values in tests are synthetic tokens.
+
+The broker accepts only a loopback listen address, configures tokens
+only as SHA-256 hashes and never logs record keys or values. .env is
+ignored by Git; .env.example is the only tracked environment file and
+holds a placeholder. The workflow requests read access to repository
+contents and uses no repository secrets.
+
+### Acceptance limitations
+
+- The measurements describe local development verification, not
+  production performance or capacity.
+- Automated test counts do not represent code coverage.
+- The credential scan was heuristic and not a complete audit of the
+  Git history.
+- No dependency or container image scanning is configured.
+
+### Acceptance conclusion
+
+The final Day 05 build, broker benchmark, complete regression,
+migration of a development database copy, demonstrations and scoped
+security verification passed within the defined implementation scope.
