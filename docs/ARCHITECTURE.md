@@ -250,6 +250,14 @@ Its responsibilities after D5.01:
   60 seconds, so consumers that stop reading do not stop appends,
   commits or other clients. See ADR-213 and API_CONTRACTS, D5.10.
 
+- Verified failure model (D5.11): the broker process is killed 20
+  times while clients publish and commit, ended at every step of an
+  append, stopped with SIGTERM under load and refused writes by the
+  operating system. Acknowledged records and commits are there
+  afterwards at the offsets that were answered. A loss of power is
+  not simulated; there the guarantee rests on the force to the
+  device. See DEVELOPMENT_PROGRESS, D5.11.
+
 ```mermaid
 flowchart LR
     P[Producer client] -->|POST records| B[Broker process]

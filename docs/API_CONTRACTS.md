@@ -2998,6 +2998,10 @@ whose connection is closed by it is ambiguous and follows the retry
 contract of D5.06. With one concurrent request there is nothing to
 divide, and a stalled fetch blocks the API until its time is over.
 
+Request headers must be complete 15 seconds after their first byte;
+the broker then closes the connection without an answer (D5.11,
+ADR-214).
+
 ### Limits of version 1
 
 - Records are never deleted by age or size; a full partition

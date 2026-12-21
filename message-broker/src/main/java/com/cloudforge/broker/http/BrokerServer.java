@@ -40,9 +40,9 @@ import java.util.regex.Pattern;
  * resource, so a caller without a token learns nothing about the
  * resources of the broker. The pool has more threads than permits,
  * so health checks and rejections are answered while every permit
- * is in use. A client that does not read its answer, or does not
- * send its body, is disconnected after a time limit, so it cannot
- * keep a permit forever.
+ * is in use. A client that does not finish its request headers, does
+ * not send its body or does not read its answer is disconnected after
+ * a time limit, so it cannot keep a thread or a permit forever.
  *
  * <p>Paths are accepted only when every segment consists of
  * unreserved characters, without percent-encoding and without dot
@@ -63,6 +63,12 @@ public final class BrokerServer implements AutoCloseable {
 
     /** Longest time from the end of the request headers to the end of the answer. */
     static final Duration EXCHANGE_TIMEOUT = Duration.ofSeconds(60);
+
+    /** Seconds; read once by the JDK, when the first listener of the process is created. */
+    static final String HEADER_TIMEOUT_PROPERTY = "sun.net.httpserver.maxReqTime";
+
+    /** Longest time from the first byte of a request to the end of its headers. */
+    static final Duration HEADER_TIMEOUT = Duration.ofSeconds(15);
 
     private static final int BACKLOG = 128;
 
@@ -154,6 +160,7 @@ public final class BrokerServer implements AutoCloseable {
 
         enableNoDelay();
         limitExchangeTime();
+        limitHeaderTime();
 
         ExecutorService executor = requestExecutor(maxConcurrentRequests + EXTRA_THREADS, QUEUE_CAPACITY);
 
@@ -198,6 +205,19 @@ public final class BrokerServer implements AutoCloseable {
     static void limitExchangeTime() {
         if (System.getProperty(EXCHANGE_TIMEOUT_PROPERTY) == null) {
             System.setProperty(EXCHANGE_TIMEOUT_PROPERTY, Long.toString(EXCHANGE_TIMEOUT.toSeconds()));
+        }
+    }
+
+    /**
+     * Lets the listener close connections whose request headers take
+     * longer than the time limit, unless sun.net.httpserver.maxReqTime
+     * was set explicitly. The headers are read on a thread of the pool
+     * before the token is known, so without a limit a few unfinished
+     * requests of any local process would stop every answer.
+     */
+    static void limitHeaderTime() {
+        if (System.getProperty(HEADER_TIMEOUT_PROPERTY) == null) {
+            System.setProperty(HEADER_TIMEOUT_PROPERTY, Long.toString(HEADER_TIMEOUT.toSeconds()));
         }
     }
 

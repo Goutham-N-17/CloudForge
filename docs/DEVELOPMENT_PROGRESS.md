@@ -4811,8 +4811,8 @@ D4.12 was merged through pull request #46.
 | D5.07 Consumer fetch API | Completed |
 | D5.08 Logical offset index | Completed |
 | D5.09 Persistent consumer-group offsets | Completed |
-| D5.10 Consumer-group semantics | Implemented |
-| D5.11 Restart, concurrency and fault testing | Pending |
+| D5.10 Consumer-group semantics | Completed |
+| D5.11 Restart, concurrency and fault testing | Implemented |
 | D5.12 Benchmark, documentation and delivery | Pending |
 
 ## D5.00 - Baseline Inspection
@@ -5474,3 +5474,67 @@ named test failed.
 | Packaged broker runtime checks | 115/115 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 4 min 36 s |
+
+D5.10 was merged through pull request #56.
+
+## D5.11 - Restart, Concurrency and Fault Testing
+
+Compared the tests of D5.01 to D5.10 with the playbook and with the
+thresholds of ADR-206, and added the scenarios that were missing.
+One of them found that unfinished request headers could stop every
+answer; they now have a time limit (ADR-214).
+
+| Requirement | Tests |
+|---|---|
+| Hashing, framing, offsets, bounds, state and storage errors | Murmur3Test, PartitionSelectorTest, RecordFrameTest, RecordFrameReferenceTest, OffsetIndexTest, PartitionLogTest, GroupOffsetsTest |
+| Publish, fetch, commit, restart and recovery on temporary directories | RecordResourceTest, FetchResourceTest, GroupResourceTest, BrokerProcessTest, RecoveryFaultFixturesTest |
+| Producers on one and several partitions, concurrent readers | PartitionLogConcurrencyTest (8 x 2000 records), BrokerLoadTest |
+| Duplicate topic creation, monotonic commits, saturation | TopicRegistryTest, GroupOffsetsTest, BrokerLoadTest |
+| Kills around write, force, answer and commit | PartitionLogBoundaryTest, BrokerCrashTest, PartitionLogCrashTest, ConsumerGroupSemanticsTest |
+| Incomplete tails and damage | RecoveryFaultFixturesTest, PartitionLogTest, BrokerProcessTest |
+| Unauthorized access, traversal, malformed and oversized input, quotas | BrokerServerTest, TopicResourceTest, RecordResourceTest, GroupResourceTest, StorageRootTest, TopicRegistryTest |
+| Full storage and refused writes | PartitionLogTest and GroupOffsetsTest with injected faults, BrokerCrashTest with a limit of the operating system |
+| Shutdown | BrokerProcessTest, BrokerCrashTest under load |
+
+| New scenario | Result |
+|---|---|
+| 20 SIGKILLs of the broker while 3 producers publish and a group commits | Every acknowledged record at its offset, offsets without gaps, nothing stored twice, no answered commit lost |
+| A process ended before, inside and after the write and after the force of an append | Acknowledged records kept; the open record whole or absent, never in part |
+| SIGTERM while clients publish and commit | Exit code 143; everything acknowledged kept |
+| The system refuses to grow a partition file | 503 and the partition fenced, others continue; after restart the incomplete record is cut and publishing continues |
+| 16 requests create the same topic | One 201, fifteen 200, one topic |
+| 8 producers and 2 groups on 1 and on 4 partitions over HTTP | Every record delivered once to each group; both groups commit the log end |
+| 16 producers with 2 permits | Accepted requests stored exactly once, refused ones not at all |
+| 17 unfinished request headers on a pool of 17 threads | Closed at the time limit; health answers again |
+
+A kill of the process keeps what the operating system has in its
+cache, so these tests show the crash guarantee for the process. The
+force of every append, which a loss of power depends on, is checked
+separately in PartitionLogTest.
+
+Eight faults were introduced one at a time in a copy of the source:
+no time limit for headers, the limit under a wrong name, a publish
+acknowledged before its write, a partition not fenced after a
+refused write, a commit answered without the journal, requests
+accepted beyond the permits, a refusal without Retry-After and an
+incomplete record not cut off. Each time at least one named test
+failed.
+
+| Verification | Result |
+|---|---:|
+| New tests | 13 |
+| Broker tests | 904 |
+| Maven clean verify tests | 10783 |
+| Passed during clean verify | 10726 |
+| Skipped by design during clean verify | 57 |
+| Failures and errors | 0 |
+| Test suites | 332 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6768, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged broker runtime checks | 115/115 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 6 min 12 s |

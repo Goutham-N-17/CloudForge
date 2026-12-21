@@ -20,14 +20,14 @@ platform services.
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
 | Day 05 - Persistent Event Broker | In progress |
 
-Current milestone: D5.10 - Consumer-Group Semantics.
+Current milestone: D5.11 - Broker Restart, Concurrency and Fault Testing.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
 partition selection in ADR-208, the partition log layout in
 ADR-209, the publish contract in ADR-210, the fetch contract in
-ADR-211, the offset commit contract in ADR-212 and the consumer
-semantics in ADR-213.
+ADR-211, the offset commit contract in ADR-212, the consumer
+semantics in ADR-213 and the header time limit in ADR-214.
 
 ### Latest Verification Baseline
 
@@ -970,6 +970,7 @@ for detailed verification and delivery history.
 | Broker logical offset index | Completed |
 | Broker consumer-group offsets | Completed |
 | Broker consumer-group semantics | Completed |
+| Broker restart, concurrency and fault tests | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -985,7 +986,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 213 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
+The project documents 214 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
 
 ## Security and Development Notes
 
