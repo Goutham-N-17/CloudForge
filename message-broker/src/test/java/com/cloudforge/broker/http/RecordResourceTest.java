@@ -6,7 +6,6 @@ import com.cloudforge.broker.config.BrokerLimits;
 import com.cloudforge.broker.config.SyncPolicy;
 import com.cloudforge.broker.log.LogException;
 import com.cloudforge.broker.log.LogTestAccess;
-import com.cloudforge.broker.log.PartitionLog;
 import com.cloudforge.broker.log.PartitionLogs;
 import com.cloudforge.broker.log.Record;
 import com.cloudforge.broker.log.RecordAppender;

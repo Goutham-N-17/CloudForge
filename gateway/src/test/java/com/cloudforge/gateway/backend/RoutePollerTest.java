@@ -49,16 +49,16 @@ class RoutePollerTest {
         RouteTable grown = new RouteTable(T0.plusSeconds(4), Map.of(WEB, List.of(one, two)));
         answers.addAll(List.of(first, same, grown));
 
-        RoutePoller poller = new RoutePoller(source, registry, logs::add);
+        try (RoutePoller poller = new RoutePoller(source, registry, logs::add)) {
+            assertTrue(poller.poll());
+            assertTrue(poller.poll());
+            assertTrue(poller.poll());
 
-        assertTrue(poller.poll());
-        assertTrue(poller.poll());
-        assertTrue(poller.poll());
-
-        assertSame(grown, registry.current());
-        assertEquals(List.of(
-                "Routes updated: 1 routes, 1 backends",
-                "Routes updated: 1 routes, 2 backends"), logs);
+            assertSame(grown, registry.current());
+            assertEquals(List.of(
+                    "Routes updated: 1 routes, 1 backends",
+                    "Routes updated: 1 routes, 2 backends"), logs);
+        }
     }
 
     @Test
@@ -70,21 +70,21 @@ class RoutePollerTest {
         answers.add(new RouteFetchException("The Control Plane could not be reached"));
         answers.add(new RouteTable(T0.plusSeconds(6), Map.of()));
 
-        RoutePoller poller = new RoutePoller(source, registry, logs::add);
+        try (RoutePoller poller = new RoutePoller(source, registry, logs::add)) {
+            poller.poll();
+            assertFalse(poller.poll());
+            assertFalse(poller.poll());
+            assertSame(first, registry.current());
 
-        poller.poll();
-        assertFalse(poller.poll());
-        assertFalse(poller.poll());
-        assertSame(first, registry.current());
+            assertTrue(poller.poll());
+            assertTrue(registry.current().backends(WEB).isEmpty());
 
-        assertTrue(poller.poll());
-        assertTrue(registry.current().backends(WEB).isEmpty());
-
-        assertEquals(List.of(
-                "Routes updated: 1 routes, 1 backends",
-                "Route update failed, keeping the current routes: The Control Plane could not be reached",
-                "Route updates recovered",
-                "Routes updated: 0 routes, 0 backends"), logs);
+            assertEquals(List.of(
+                    "Routes updated: 1 routes, 1 backends",
+                    "Route update failed, keeping the current routes: The Control Plane could not be reached",
+                    "Route updates recovered",
+                    "Routes updated: 0 routes, 0 backends"), logs);
+        }
     }
 
     @Test
@@ -93,12 +93,12 @@ class RoutePollerTest {
         answers.add(new RouteTable(T0.plusSeconds(4), Map.of()));
         answers.add(new RouteTable(T0, Map.of(WEB, List.of(one))));
 
-        RoutePoller poller = new RoutePoller(source, registry, logs::add);
-
-        poller.poll();
-        assertFalse(poller.poll());
-        assertTrue(registry.current().backends(WEB).isEmpty());
-        assertTrue(logs.contains("Route answer ignored: older than the routes in use"));
+        try (RoutePoller poller = new RoutePoller(source, registry, logs::add)) {
+            poller.poll();
+            assertFalse(poller.poll());
+            assertTrue(registry.current().backends(WEB).isEmpty());
+            assertTrue(logs.contains("Route answer ignored: older than the routes in use"));
+        }
     }
 
     @Test

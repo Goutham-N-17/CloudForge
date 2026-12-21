@@ -4,8 +4,6 @@ import com.cloudforge.broker.auth.TokenHash;
 import com.cloudforge.broker.config.BrokerConfig;
 
 import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -53,11 +51,7 @@ final class BrokerProcess implements AutoCloseable {
     static BrokerProcess start(Path directory, List<String> options, Map<String, String> settings, int fileKib)
             throws Exception {
 
-        int port;
-        try (ServerSocket socket = new ServerSocket()) {
-            socket.bind(new InetSocketAddress("127.0.0.1", 0));
-            port = socket.getLocalPort();
-        }
+        int port = FreePorts.next();
 
         List<String> command = new ArrayList<>();
         if (fileKib > 0) {
@@ -65,7 +59,7 @@ final class BrokerProcess implements AutoCloseable {
         }
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
         command.addAll(options);
-        command.addAll(List.of("-cp", System.getProperty("java.class.path"), BrokerApplication.class.getName()));
+        command.addAll(program());
 
         Path output = Files.createTempFile(directory, "broker-", ".log");
         ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.toFile());
@@ -80,6 +74,13 @@ final class BrokerProcess implements AutoCloseable {
         BrokerProcess broker = new BrokerProcess(builder.start(), output, port);
         broker.awaitOutput("Broker listening on 127.0.0.1:" + port);
         return broker;
+    }
+
+    /** The packaged broker when cloudforge.broker.jar names it, as in the benchmark, else the classes under test. */
+    private static List<String> program() {
+        String jar = System.getProperty("cloudforge.broker.jar");
+        return jar != null ? List.of("-jar", jar)
+                : List.of("-cp", System.getProperty("java.class.path"), BrokerApplication.class.getName());
     }
 
     int port() {

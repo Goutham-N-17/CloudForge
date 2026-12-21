@@ -4812,8 +4812,8 @@ D4.12 was merged through pull request #46.
 | D5.08 Logical offset index | Completed |
 | D5.09 Persistent consumer-group offsets | Completed |
 | D5.10 Consumer-group semantics | Completed |
-| D5.11 Restart, concurrency and fault testing | Implemented |
-| D5.12 Benchmark, documentation and delivery | Pending |
+| D5.11 Restart, concurrency and fault testing | Completed |
+| D5.12 Benchmark, documentation and delivery | Implemented |
 
 ## D5.00 - Baseline Inspection
 
@@ -5538,3 +5538,100 @@ failed.
 | Packaged broker runtime checks | 115/115 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 6 min 12 s |
+
+D5.11 was merged through pull request #57.
+
+## D5.12 - Benchmark, Documentation and Delivery
+
+Added BrokerBenchmarkTest and scripts/benchmark-broker.sh, which
+measure the packaged broker on request. Six editor warnings were
+cleared without a change in behavior: two unused imports, the
+deprecated JsonNode.fields() in GroupOffsets and three pollers that
+RoutePollerTest did not close.
+
+One of 30 broker runs under parallel load failed because another
+process received the port that a test had chosen, before the broker
+listened on it. Broker processes of the tests now use ports below the
+range from which the system assigns ports, and never the same twice.
+
+The Day 05 source was packaged, measured, passed the complete
+regression with every E2E and Docker test enabled, started on a copy
+of the development database and ran both demonstrations. See ADR-215
+and D5.12 in BENCHMARKS.md.
+
+| Broker benchmark, median of 3 runs | Per second | p50 | p99 |
+|---|---:|---:|---:|
+| Records published, sync always, 1 producer | 415 | 2.23 ms | 5.69 ms |
+| Records published, sync always, 4 partitions, 16 producers | 1087 | 13.37 ms | 36.49 ms |
+| Records published, sync always, 4 producers, batches of 100 | 46538 | 7.16 ms | 24.96 ms |
+| Records published, sync os, 4 partitions, 16 producers | 11709 | 1.13 ms | 5.67 ms |
+| Records fetched, 4 consumers | 215835 | 1.78 ms | 3.79 ms |
+| Commits, 1 consumer | 429 | 2.26 ms | 4.50 ms |
+
+The start after a kill with 400000 records took 879 ms.
+
+| Acceptance check | Result |
+|---|---|
+| Complete regression with E2E and Docker tests | 10784 run, 10782 passed, 2 skipped by design |
+| Test suites | 333 |
+| Distributed E2E tests | 28/28 |
+| Real Docker runtime tests | 28/28 |
+| Executable artifact integrity | 4/4, unchanged after the regression |
+| Copy of the development database | Migrated to V4, row counts preserved |
+| Workload lifecycle demonstration | 3/3 runs |
+| Broker consumer demonstration | 3/3 runs |
+| Scoped security review | Passed |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 10784 |
+| Passed during clean verify | 10726 |
+| Skipped by design during clean verify | 58 |
+| Failures and errors | 0 |
+| Test suites | 333 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6769, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged broker runtime checks | 115/115 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 9 s |
+
+### Day 05 Completion Gate
+
+| Gate | Evidence |
+|---|---|
+| Topics and partitions with validated names and bounds | D5.02 and D5.03 tests |
+| Append-only persistent logs with explicit durability | D5.04 and D5.05 tests; every append forced before its answer with sync always |
+| Publish and fetch by logical offset | D5.06 to D5.08 tests |
+| Persistent, monotonic consumer-group offsets | D5.09 tests; both groups resume after SIGKILL |
+| At-least-once delivery | D5.10 consumer crash tests and demonstration |
+| Acknowledged records survive crashes | D5.11: 20 SIGKILLs under load, no acknowledged record or commit lost |
+| Measured performance | D5.12 benchmark |
+| Existing regression preserved | All Day 04 tests pass, including 28 E2E tests |
+
+### Day 05 Totals
+
+| Metric | End of Day 04 | End of Day 05 |
+|---|---:|---:|
+| Maven modules | 4 | 5 |
+| Automated tests | 9879 | 10784 |
+| Test suites | 296 | 333 |
+| Production Java files | 318 | 359 |
+| Test-source Java files | 309 | 350 |
+| Database migrations | 4 | 4 |
+| Application database tables | 13 | 13 |
+| Distributed E2E tests | 28 | 28 |
+| Executable artifacts | 3 | 4 |
+| Architecture decision records | 197 | 215 |
+
+Day 05 was delivered through pull requests #47 to #57 and the
+D5.12 pull request.
+
+### Day 06 Prerequisites
+
+- D5.12 merged and its main branch CI passed.
+- Local main synchronized with the remote main and clean.
+- The approved Day 06 design, summarized in the Day 05 handoff.

@@ -14,7 +14,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -103,10 +102,7 @@ class ConsumerGroupSemanticsTest {
 
     private void startBroker(List<String> options, Map<String, String> settings) throws Exception {
 
-        try (ServerSocket socket = new ServerSocket()) {
-            socket.bind(new InetSocketAddress("127.0.0.1", 0));
-            port = socket.getLocalPort();
-        }
+        port = FreePorts.next();
 
         Map<String, String> environment = new HashMap<>(Map.of(
                 BrokerConfig.DATA_DIR, temporary.resolve("data").toString(),

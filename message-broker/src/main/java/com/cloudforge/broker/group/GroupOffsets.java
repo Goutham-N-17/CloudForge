@@ -367,8 +367,7 @@ public final class GroupOffsets implements AutoCloseable {
 
             SortedMap<Integer, Long> offsets = new TreeMap<>();
 
-            for (Iterator<Map.Entry<String, JsonNode>> fields = values.fields(); fields.hasNext(); ) {
-                Map.Entry<String, JsonNode> field = fields.next();
+            for (Map.Entry<String, JsonNode> field : values.properties()) {
                 int partition = Integer.parseInt(field.getKey());
                 if (partition < 0 || !Integer.toString(partition).equals(field.getKey())
                         || !field.getValue().isIntegralNumber() || !field.getValue().canConvertToLong()

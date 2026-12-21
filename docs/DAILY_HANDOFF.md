@@ -1,3 +1,394 @@
+# CloudForge - Day 05 Technical Handoff
+
+**Date:** 2026-12-22 (IST)
+
+**Next sprint:** Day 06 - Managed Infrastructure and Monitoring
+
+**Status:** Local engineering acceptance passed.
+Final GitHub delivery of D5.12 is in progress.
+
+## 1. Delivery Baseline
+
+- Repository: https://github.com/Goutham-N-17/CloudForge
+- Day 05 baseline: bbb6776, the merge of pull request #46.
+- Last merged implementation: ccc68ed, pull request #57.
+- D5.00 through D5.11: completed and merged.
+- D5.12: benchmark, final acceptance, packaging and handoff,
+  delivered through its own pull request.
+
+| Task | Pull request | Merge commit |
+|---|---:|---|
+| D5.00 Baseline inspection and D5.01 Broker foundation | #47 | 1c64e01 |
+| D5.02 Topic registry | #48 | 9875934 |
+| D5.03 Partition selection | #49 | a3e392f |
+| D5.04 Append-only partition storage | #50 | 8da5e6b |
+| D5.05 Record framing and startup recovery | #51 | e5522f3 |
+| D5.06 Producer API | #52 | de18186 |
+| D5.07 Consumer fetch API | #53 | 7266deb |
+| D5.08 Logical offset index | #54 | 98ba1e0 |
+| D5.09 Persistent consumer-group offsets | #55 | c5fce85 |
+| D5.10 Consumer-group semantics | #56 | 4a979d8 |
+| D5.11 Restart, concurrency and fault testing | #57 | ccc68ed |
+
+The D5.12 merge commit and its main branch CI result must
+be read from GitHub after delivery.
+
+## 2. Current Architecture
+
+CloudForge consists of five Maven modules:
+
+| Module | Responsibility |
+|---|---|
+| common | Shared contracts and utilities |
+| control-plane | Nodes, commands, deployments, scheduling, reconciliation and gateway routes |
+| node-agent | Resource collection, command execution and Docker containers |
+| gateway | HTTP reverse proxy, load balancing, health checks and rate limits |
+| message-broker | Topics, partitioned append-only logs and consumer-group offsets |
+
+The Control Plane remains a modular monolith and the only
+component that accesses PostgreSQL.
+
+The broker is a separate plain Java process without Spring. It
+listens on 127.0.0.1:8091 by default and keeps everything in one
+private data directory that it locks exclusively. No other module
+calls it, so a broker outage does not affect the orchestration
+path.
+
+## 3. Verified Day 05 Implementation
+
+- Broker module with a validated configuration that accepts only
+  a loopback listen address and a local file system.
+- Topics with an immutable partition count and one owning
+  client, in a registry that is replaced atomically.
+- Partition selection by explicit number, by murmur3 hash of the
+  key, or in turn without a key.
+- Append-only partition logs of CRC32C-framed records, forced
+  before a publish is acknowledged with the default sync policy.
+- Startup recovery that cuts off an incomplete last record and
+  quarantines a damaged partition without changing its file.
+- Fetch by logical offset with a sparse in-memory index that is
+  rebuilt at startup.
+- Consumer-group offsets in a forced journal with monotonic,
+  idempotent commits and compaction.
+- At-least-once delivery for a consumer that commits after
+  processing, with a demonstration script.
+- Bounded concurrent requests, a share of them for fetches, and
+  time limits for request headers and responses.
+- Kill, restart, saturation and refused-write tests of the broker
+  process, and an on-request benchmark.
+
+## 4. Engineering Acceptance
+
+| Metric | Verified result |
+|---|---:|
+| Production Java files | 359 |
+| Test-source Java files | 350 |
+| Total Java source files | 709 |
+| Automated tests | 10784 |
+| Passing automated tests | 10782 |
+| Executed test suites | 333 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped tests | 2, the on-request benchmarks |
+| Distributed E2E tests | 28/28 |
+| Real Docker runtime tests, Docker 29.10.0 | 28/28 |
+| Real Docker runtime tests, Docker 29.4.1 | 28/28 |
+| Workload lifecycle demonstration | 3/3 runs |
+| Broker consumer demonstration | 3/3 runs |
+| Executable artifact integrity | 4/4 |
+| Database migrations | 4 |
+| Architecture decision records | 215 |
+
+The E2E and Docker tests are included in the complete
+regression.
+
+Final Linux regression duration: 16 minutes 20 seconds.
+
+Clean packaging duration: 18 seconds.
+
+Test counts are not code coverage measurements.
+
+Broker benchmark of D5.12, 1 KiB values:
+
+| Broker benchmark, median of 3 runs | Per second | p50 | p99 |
+|---|---:|---:|---:|
+| Records published, sync always, 1 producer | 415 | 2.23 ms | 5.69 ms |
+| Records published, sync always, 4 partitions, 16 producers | 1087 | 13.37 ms | 36.49 ms |
+| Records published, sync always, 4 producers, batches of 100 | 46538 | 7.16 ms | 24.96 ms |
+| Records published, sync os, 4 partitions, 16 producers | 11709 | 1.13 ms | 5.67 ms |
+| Records fetched, 4 consumers | 215835 | 1.78 ms | 3.79 ms |
+| Commits, 1 consumer | 429 | 2.26 ms | 4.50 ms |
+
+The start after a kill with 400000 records took 879 ms.
+
+See D5.12 in BENCHMARKS.md for the measurements and their
+limitations.
+
+## 5. Development Environment
+
+Windows repository:
+
+    C:\SEM-07\Cloud_Project
+
+Ubuntu WSL repository:
+
+    /mnt/c/SEM-07/Cloud_Project
+
+| Component | Verified environment |
+|---|---|
+| Operating system | Ubuntu 24.04.1 LTS on WSL2, kernel 6.6.87.2 |
+| Java runtime | OpenJDK 21.0.13.1 |
+| Maven | 3.9.16 |
+| Spring Boot | 3.5.16 |
+| PostgreSQL | 17.12 |
+| Docker Engine | 29.10.0, and 29.4.1 inside a temporary container |
+| Docker client, API and Compose | 29.10.1, 1.57 and 5.8.0 |
+
+The clock of Ubuntu WSL must not be stepped while tests run: the
+Control Plane compares times of commands, and a step back of one
+second failed one regression and two E2E runs during D5.09. The
+time service systemd-timesyncd stepped the clock about every 31
+seconds while WSL also adjusted it. It is disabled in this Ubuntu
+since 2026-12-21, and WSL follows the Windows clock.
+
+These are environment snapshots, not workload capacity.
+
+## 6. Docker Runtime Prerequisites
+
+The broker does not use Docker. The prerequisites of the Day 04
+handoff are unchanged:
+
+- The Agent user needs access to the Docker socket.
+- The E2E tests, the gateway benchmark and the workload
+  demonstration use nginx:alpine and pull it when it is missing.
+- The Agent never removes containers. Remove only containers
+  whose labels name a node of the current test or demonstration.
+
+## 7. Storage Baseline
+
+| Database | Purpose | Migration version |
+|---|---|---|
+| cloudforge | Development runtime | V3 |
+| cloudforge_test | Automated tests | V4 |
+
+Day 05 added no migration; the broker does not use PostgreSQL.
+Migrations V1 to V4 are immutable.
+
+| File in the broker data directory | Content |
+|---|---|
+| broker.lock | Exclusive lock of the running broker |
+| broker.format | Version of the storage format |
+| topics.json | Topics, owners and partition counts |
+| topics/{id}/{partition}/partition.log | Records of one partition |
+| offsets.log | Journal of the consumer-group offsets |
+
+Do not edit, copy into place or delete these files while the
+broker runs. DATABASE_DESIGN.md documents the formats.
+
+## 8. API Contracts
+
+Broker endpoints, on 127.0.0.1:8091 by default:
+
+| Method | Path | Caller |
+|---|---|---|
+| GET, HEAD | /broker/health | Anyone on the host |
+| POST | /api/v1/topics | Administrator |
+| GET | /api/v1/topics and /api/v1/topics/{topic} | Administrator or owning client |
+| POST | /api/v1/topics/{topic}/records | Owning client |
+| GET | /api/v1/topics/{topic}/partitions/{partition}/records | Owning client |
+| POST, GET | /api/v1/groups/{group}/offsets | Owning client |
+
+Every API request needs a bearer token whose SHA-256 hash is
+configured. The endpoints of Day 01 to Day 04 are unchanged. See
+API_CONTRACTS.md, D5.01 to D5.11, for bodies, errors and every
+CLOUDFORGE_BROKER_* variable.
+
+## 9. Delivery, Ordering and Recovery Rules
+
+- Order holds within one partition only.
+- A publish is acknowledged after its records are forced to the
+  device with sync always, the default. With sync os, records the
+  operating system had not written yet can be lost with a power
+  failure.
+- An answer that is lost leaves the result of a publish unknown;
+  repeating it can store the records twice.
+- A consumer fetches, processes and then commits the next offset.
+  After a failure it can process records again, so processing must
+  tolerate repetition.
+- One consumer reads a partition for a group at a time. The
+  broker does not assign partitions or fence consumers.
+- A commit never moves backwards: 409 OFFSET_REGRESSION.
+- A damaged partition is quarantined and answered with 503; the
+  others continue and health reports DEGRADED.
+- A damaged offsets.log stops the start with exit code 3.
+
+## 10. Operating Instructions
+
+Use Ubuntu WSL for builds, Docker and runtime verification,
+and Windows PowerShell for Git delivery.
+
+Build:
+
+    ./mvnw -B clean package -DskipTests
+
+Complete regression against cloudforge_test:
+
+    export AGENT_JAR="$(realpath node-agent/target/node-agent-0.1.0-SNAPSHOT.jar)"
+    export GATEWAY_JAR="$(realpath gateway/target/gateway-0.1.0-SNAPSHOT.jar)"
+    JDK_JAVA_OPTIONS="-XX:-EnableDynamicAgentLoading" \
+    ./mvnw -B test \
+        -Dcloudforge.e2e.enabled=true \
+        "-Dcloudforge.e2e.agent.jar=$AGENT_JAR" \
+        "-Dcloudforge.e2e.gateway.jar=$GATEWAY_JAR" \
+        -Dcloudforge.docker.enabled=true
+
+Broker, with CLOUDFORGE_BROKER_DATA_DIR and the token hashes set:
+
+    java -jar message-broker/target/message-broker-0.1.0-SNAPSHOT.jar
+
+Broker consumer demonstration, with its own temporary broker:
+
+    bash scripts/demo-broker-consumer.sh
+
+Broker benchmark, after a full build:
+
+    bash scripts/benchmark-broker.sh
+
+The other scripts are described in the Day 04 handoff.
+
+Do not expose the local Control Plane, the gateway or the broker
+publicly.
+
+## 11. Preserved Executable Artifacts
+
+| Artifact | SHA-256 |
+|---|---|
+| control-plane-0.1.0-SNAPSHOT.jar | d873aa0bfb06d4dd48d3be6f116c14e5ca9f460b92b1c3732f64bdd862ac8e52 |
+| node-agent-0.1.0-SNAPSHOT.jar | 6e71dc0df2acab3f86a43ae6e05f34e0f13dd606496581803750ce53d2a6cccd |
+| gateway-0.1.0-SNAPSHOT.jar | e6d0557abee4e03b65812665a107cd4c55ea63f538fe7508c1a6b69637d98320 |
+| message-broker-0.1.0-SNAPSHOT.jar | 6424a6e6b0f3db9f402f42f0445b0eb88b39b126dc3f944fb42de662b67ce5a0 |
+
+The fingerprints identify the verified local build and do
+not establish reproducible builds.
+
+## 12. Security and Known Limitations
+
+Verified protections added in Day 05:
+
+- Tokens are configured only as SHA-256 hashes and compared
+  before a resource is looked up.
+- A client reaches only its own topics and offsets.
+- The data directory is private to its user, locked against a
+  second broker, and refused on shared, network and memory file
+  systems.
+- Record keys and values are never logged.
+- Request sizes, concurrent requests, topics, partitions and
+  partition sizes are bounded, and a minimum of free disk space
+  is kept.
+
+Known limitations:
+
+- One broker process with one copy of the data: no replication
+  and no high availability.
+- Records are never deleted; a full partition refuses records.
+- At-least-once delivery; no transactions, no exactly-once.
+- No partition assignment, rebalancing or fencing for consumer
+  groups.
+- A partition count cannot be changed.
+- HTTP only, on a loopback address; not Kafka wire-compatible.
+- A loss of power was not simulated; the force of every append is
+  verified in tests.
+- Unfinished request headers can delay answers for up to 15
+  seconds.
+- The benchmark measures one development machine and runs on
+  request, not in CI.
+- The Day 04 limitations remain.
+
+## 13. Day 06 Development Direction
+
+The development playbook defines Day 06 as managed
+infrastructure and monitoring:
+
+1. Design provisioning: database request, status and ownership.
+2. Provision PostgreSQL: an isolated database and role with
+   validated identifiers.
+3. Protect credentials: generated secrets, restricted privileges
+   and no passwords in logs.
+4. Manage the lifecycle: list, inspect and delete with explicit
+   confirmation; test isolation.
+5. Storage metadata: allocation, capacity and ownership.
+6. RAID feasibility: verify the WSL kernel and mdadm before any
+   disk operation.
+7. Disposable disks: isolated virtual disk files only.
+8. RAID prototype if it is supported, else a documented
+   limitation.
+9. Metrics: deployment latency, command counts and node health
+   with Micrometer.
+10. Logging: structured logs, correlation IDs and audit events
+    with secrets removed.
+11. Visualization with Prometheus and Grafana only if the memory
+    permits it, else a metrics endpoint.
+12. Tests, documentation and delivery.
+
+Completion gate of the playbook: database isolation and metrics
+demonstrated, and RAID claimed only if it was tested safely.
+
+Approved design:
+
+- A provisioning package in the Control Plane and a second
+  PostgreSQL 17 container with its own volume on
+  127.0.0.1:5434. The platform database is never a target.
+- New migrations from V5 for managed databases, storage
+  allocations, project access tokens and audit events.
+- REQUESTED, PROVISIONING, READY or FAILED, then DELETING and
+  DELETED. The request is stored before anything is created.
+- One access token per project, stored as a hash. The operator
+  token reaches every project.
+- A provisioning role without superuser rights and one login per
+  database. Passwords are generated on request, returned once
+  and never stored.
+- Deletion repeats the database name and removes only verified
+  objects.
+- Capacity is reserved in bytes. A disk quota is not enforced.
+- Metrics in the Prometheus format, structured logs with request
+  IDs, and optional local Prometheus and Grafana containers.
+- A RAID 1 test on three temporary 256 MiB files only.
+
+## 14. Starting Day 06
+
+Begin only after the D5.12 delivery is verified on GitHub.
+
+Synchronize local main with the verified remote main and
+confirm that the working tree is clean.
+
+Read:
+
+- README.md
+- docs/ARCHITECTURE.md
+- docs/API_CONTRACTS.md
+- docs/DATABASE_DESIGN.md
+- docs/DECISIONS.md
+- docs/BENCHMARKS.md
+- docs/DEVELOPMENT_PROGRESS.md
+- docs/DAILY_HANDOFF.md
+- The development playbook
+
+Source code and applied migrations remain authoritative
+for exact implementation details.
+
+---
+
+**Historical checkpoint notice**
+
+The Day 04 technical handoff follows below.
+
+Its environment snapshots, test counts, implementation status
+and pending tasks describe the earlier Day 04 checkpoint.
+
+The Day 05 handoff above defines the current baseline.
+
+---
+
 # CloudForge - Day 04 Technical Handoff
 
 **Date:** 2026-12-17 (IST)

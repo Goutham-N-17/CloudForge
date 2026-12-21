@@ -18,9 +18,12 @@ platform services.
 | Day 02 - Node Agent and Command Engine | Completed and delivered |
 | Day 03 - Container and Workload Orchestration | Completed and delivered |
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
-| Day 05 - Persistent Event Broker | In progress |
+| Day 05 - Persistent Event Broker | Completed |
 
-Current milestone: D5.11 - Broker Restart, Concurrency and Fault Testing.
+Current milestone: D5.12 - Broker Benchmark, Final Acceptance and Handoff.
+
+Day 06 - Managed Infrastructure and Monitoring follows with
+its approved design.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -33,22 +36,23 @@ semantics in ADR-213 and the header time limit in ADR-214.
 
 | Verification | Result |
 |---|---:|
-| Automated tests passed | 9878 |
-| Test suites | 296 |
+| Automated tests passed | 10782 |
+| Test suites | 333 |
 | Distributed end-to-end tests | 28/28 |
 | Real Docker runtime tests | 28/28 |
 | Test failures | 0 |
 | Test errors | 0 |
-| Skipped tests | 1, the on-request gateway benchmark |
+| Skipped tests | 2, the on-request benchmarks |
 | Database migrations | 4 |
 | Application database tables | 13 |
-| Executable artifact integrity | 3/3 |
+| Executable artifact integrity | 4/4 |
 | Workload lifecycle demonstration | 3/3 runs |
-| Gateway benchmark tolerances | Passed |
+| Broker consumer demonstration | 3/3 runs |
+| Gateway benchmark tolerances of D4.11 | Passed |
 | Scoped security review | Passed |
 
 The final local engineering acceptance was performed
-on 2026-12-17 (IST).
+on 2026-12-22 (IST).
 
 See [Benchmarks](docs/BENCHMARKS.md) for detailed
 verification evidence and measurement limitations.
@@ -158,12 +162,13 @@ and WORKLOAD_RESTART.
 - Executable packaging and integrity verification.
 - Scoped repository and credential security review.
 
+- Event broker with partitioned logs, consumer-group offsets
+  and crash recovery.
+
 ### Planned
 
 - Database provisioning.
 - Platform monitoring dashboards.
-- Event broker publishing, fetching and consumer-group
-  offsets (Day 05, in progress).
 - Storage orchestration and redundancy.
 - Production-scale high availability.
 
@@ -381,7 +386,9 @@ schema definitions and persistence invariants.
     |   |-- src/test/java/
     |   |-- pom.xml
     |-- scripts/
+    |   |-- benchmark-broker.sh
     |   |-- benchmark-gateway.sh
+    |   |-- demo-broker-consumer.sh
     |   |-- demo-workload-lifecycle.sh
     |   |-- verify-command-e2e.sh
     |   |-- verify-docker-runtime.sh
@@ -708,7 +715,7 @@ curl -s -H "Authorization: Bearer $BROKER_CLIENT_TOKEN" \
 
 ### Latest Local Regression
 
-Final Day 04 regression verified on 2026-12-17 (IST).
+Final Day 05 regression verified on 2026-12-22 (IST).
 
 | Module | Tests passed | Test suites |
 |---|---:|---:|
@@ -716,25 +723,26 @@ Final Day 04 regression verified on 2026-12-17 (IST).
 | Control Plane | 4014 | 179 |
 | Node Agent | 5342 | 86 |
 | Gateway | 262 | 24 |
-| Total | 9878 | 296 |
+| Message broker | 904 | 37 |
+| Total | 10782 | 333 |
 
 | Verification | Result |
 |---|---|
 | Maven reactor | BUILD SUCCESS |
-| Tests executed | 9879 |
-| Tests passed | 9878 |
+| Tests executed | 10784 |
+| Tests passed | 10782 |
 | Failures | 0 |
 | Errors | 0 |
-| Skipped tests | 1 |
+| Skipped tests | 2 |
 | Distributed E2E tests | 28/28 |
 | Real Docker runtime tests | 28/28 |
-| Regression duration | 12 minutes 59 seconds |
+| Regression duration | 16 minutes 20 seconds |
 
 The distributed E2E tests are included within the
 Control Plane test count, and the real Docker runtime
-tests within the Node Agent test count. The skipped test
-is the gateway benchmark, which runs only through
-scripts/benchmark-gateway.sh.
+tests within the Node Agent test count. The skipped tests
+are the gateway and broker benchmarks, which run only through
+scripts/benchmark-gateway.sh and scripts/benchmark-broker.sh.
 
 The test pass rate does not represent measured code
 coverage.
@@ -878,6 +886,15 @@ Docker workload runtime acceptance:
 This script starts and removes its own labelled containers.
 It fails if any other container or volume changes.
 
+Broker benchmark, run on request and not in CI, after a full
+build:
+
+    bash scripts/benchmark-broker.sh
+
+It starts the packaged broker with temporary data directories
+and measures publishing, fetching, commits and the restart after
+a kill. See D5.12 in docs/BENCHMARKS.md.
+
 Gateway benchmark, run on request and not in CI:
 
     bash scripts/benchmark-gateway.sh
@@ -971,6 +988,10 @@ for detailed verification and delivery history.
 | Broker consumer-group offsets | Completed |
 | Broker consumer-group semantics | Completed |
 | Broker restart, concurrency and fault tests | Completed |
+| Broker benchmark | Completed |
+| Final Day 05 engineering acceptance | Passed |
+| Day 05 documentation and technical handoff | Completed |
+| Persistent event broker | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -986,7 +1007,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 214 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
+The project documents 215 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
 
 ## Security and Development Notes
 

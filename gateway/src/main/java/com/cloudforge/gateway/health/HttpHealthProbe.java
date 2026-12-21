@@ -4,7 +4,6 @@ import com.cloudforge.gateway.backend.Backend;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;

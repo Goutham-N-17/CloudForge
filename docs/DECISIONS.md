@@ -5293,3 +5293,34 @@ to 15 seconds, and a process that keeps opening them can repeat this.
 The broker listens on a loopback address only, so this takes a
 process on the same host. The limit is measured with the wall clock,
 as in ADR-213.
+
+## ADR-215 - Broker Benchmark and Day 05 Final Acceptance
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** The Day 05 completion gate requires measured
+performance of the broker and evidence that acknowledged records
+and commits survive, with the existing regression preserved. The
+results depend on the disk and the load of one laptop.
+
+**Decision:** An opt-in test starts the packaged broker as its own
+process and measures publishing with 1 KiB values for both sync
+policies, on 1 and 4 partitions with 1, 4 and 16 producers, batches
+of 100, fetches, forced commits, disk growth and the start after
+SIGKILL. Each setting runs three times; the median run and the
+range are reported. There are no performance thresholds: the run
+fails when a request fails or the stored records differ from the
+answers. The final acceptance packages all four executables, runs
+the complete regression with every E2E and Docker test enabled,
+starts the Control Plane on a copy of the development database and
+runs both demonstrations three times.
+
+**Rationale:** A threshold measured on one laptop would fail on
+another machine without a defect. The check of the stored records
+keeps a fast but wrong result from being reported.
+
+**Consequence:** The benchmark runs only on request and is a
+skipped test in the regression. A slower broker is noticed only when
+the benchmark is run and compared.
