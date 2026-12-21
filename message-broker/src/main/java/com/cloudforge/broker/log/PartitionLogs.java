@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  * first use. The number of open channels is bounded by the total
  * partition quota.
  */
-public final class PartitionLogs implements RecordAppender, RecordReader, AutoCloseable {
+public final class PartitionLogs implements RecordAppender, RecordReader, EndOffsets, AutoCloseable {
 
     private record Key(UUID topic, int partition) {
     }
@@ -126,6 +126,11 @@ public final class PartitionLogs implements RecordAppender, RecordReader, AutoCl
 
     private static String label(Topic topic, int partition) {
         return topic.name() + "/" + partition;
+    }
+
+    @Override
+    public long endOffset(Topic topic, int partition) throws LogException {
+        return log(topic, partition).end().nextOffset();
     }
 
     /** Entries of the offset indexes of all open partition logs. */

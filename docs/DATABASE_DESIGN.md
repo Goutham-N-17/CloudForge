@@ -1480,3 +1480,38 @@ three runs each; the table gives the median of the three runs:
 The startup scan reads every frame either way; the open times of
 the three runs overlap and vary more between runs than between the
 two versions. A lookup no longer grows with the offset.
+
+## D5.09 - Broker Consumer-Group Offsets
+
+The committed offsets live in the journal offsets.log in the data
+directory, with mode rw-------, as decided in ADR-204. The journal
+uses the record format and recovery of the partition logs: every
+commit is one record whose value is a JSON object, forced before
+the commit is acknowledged.
+
+```json
+{"client":"billing","group":"readers","topic":"6f0c2a54-8d1e-4c8a-9a51-3f4b2d7e9c10","offsets":{"0":18,"2":5}}
+```
+
+| Field | Rule |
+|---|---|
+| client | The committing client |
+| group | The group name |
+| topic | The internal topic identifier, never the name, so a path or name never enters the journal |
+| offsets | Partition number to next offset; 1 to 256 entries |
+
+The key of a committed offset is client, group, topic and
+partition. A later record replaces the offsets it names.
+
+| Event | Result |
+|---|---|
+| Startup | Every record is replayed; an incomplete last record is cut off as in a partition log |
+| Damaged record or invalid content | The broker does not start (exit 3) and the journal is left unchanged, as with damaged topic metadata |
+| Journal above 16 MiB and twice its size after the last compaction | Rewritten with one record per client, group and topic as offsets.log.compact, forced, renamed over offsets.log, directory forced |
+| Stop during a compaction | The old or the new journal is complete; a leftover offsets.log.compact is removed at startup |
+| Failed append | Nothing applied; the journal refuses commits until restart |
+
+Commits are serialized by one lock that covers the check against
+the committed offsets and the append; no partition log lock is
+held during a commit. Reads see the offsets of a group and topic
+before or after a commit, never part of one.

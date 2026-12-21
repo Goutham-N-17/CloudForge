@@ -20,13 +20,13 @@ platform services.
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
 | Day 05 - Persistent Event Broker | In progress |
 
-Current milestone: D5.08 - Logical Offset Index.
+Current milestone: D5.09 - Persistent Consumer-Group Offsets.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
 partition selection in ADR-208, the partition log layout in
-ADR-209, the publish contract in ADR-210 and the fetch contract in
-ADR-211.
+ADR-209, the publish contract in ADR-210, the fetch contract in
+ADR-211 and the offset commit contract in ADR-212.
 
 ### Latest Verification Baseline
 
@@ -681,6 +681,18 @@ curl -s -H "Authorization: Bearer $BROKER_CLIENT_TOKEN" \
     'http://127.0.0.1:8091/api/v1/topics/invoices/partitions/2/records?offset=0&maxRecords=100'
 ```
 
+After processing, a consumer group commits the next offset it reads
+and finds it again after any restart:
+
+```bash
+curl -s -H "Authorization: Bearer $BROKER_CLIENT_TOKEN" \
+    -H 'Content-Type: application/json' \
+    -d '{"topic":"invoices","offsets":[{"partition":2,"offset":18}]}' \
+    http://127.0.0.1:8091/api/v1/groups/readers/offsets
+curl -s -H "Authorization: Bearer $BROKER_CLIENT_TOKEN" \
+    'http://127.0.0.1:8091/api/v1/groups/readers/offsets?topic=invoices'
+```
+
 ## Health Endpoints
 
 | Endpoint | Purpose |
@@ -938,6 +950,7 @@ for detailed verification and delivery history.
 | Broker producer API | Completed |
 | Broker consumer fetch API | Completed |
 | Broker logical offset index | Completed |
+| Broker consumer-group offsets | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -953,7 +966,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 211 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
+The project documents 212 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
 
 ## Security and Development Notes
 

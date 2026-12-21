@@ -6,7 +6,9 @@ import com.cloudforge.broker.http.ApiDispatcher;
 import com.cloudforge.broker.http.BrokerApi;
 import com.cloudforge.broker.http.BrokerServer;
 import com.cloudforge.broker.http.ErrorResponses;
+import com.cloudforge.broker.group.GroupOffsets;
 import com.cloudforge.broker.http.FetchResource;
+import com.cloudforge.broker.http.GroupResource;
 import com.cloudforge.broker.http.RecordResource;
 import com.cloudforge.broker.http.TopicResource;
 import com.cloudforge.broker.log.PartitionLogs;
@@ -63,6 +65,7 @@ public final class BrokerApplication {
         StorageRoot storage;
         TopicRegistry topics;
         PartitionLogs partitions;
+        GroupOffsets offsets;
 
         try {
             storage = openStorage(config.get(), log);
@@ -82,11 +85,23 @@ public final class BrokerApplication {
             return;
         }
 
+        try {
+            offsets = openOffsets(config.get(), storage, log);
+        } catch (StorageException exception) {
+            partitions.close();
+            storage.close();
+            System.err.println("Broker storage could not be opened: " + exception.getMessage());
+            System.exit(EXIT_START_FAILED);
+            return;
+        }
+
         BrokerServer server;
 
         try {
-            server = start(config.get(), api(config.get(), topics, partitions), log, partitions::unavailableCount);
+            server = start(config.get(), api(config.get(), topics, partitions, offsets), log,
+                    partitions::unavailableCount);
         } catch (IOException exception) {
+            offsets.close();
             partitions.close();
             storage.close();
             System.err.println("Broker could not listen on "
@@ -100,6 +115,7 @@ public final class BrokerApplication {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             log.accept("Broker stopping");
             server.close();
+            offsets.close();
             partitions.close();
             storage.close();
             log.accept("Broker stopped");
@@ -185,13 +201,30 @@ public final class BrokerApplication {
         return partitions;
     }
 
+    /**
+     * Replays the consumer-group offsets journal. A damaged journal
+     * stops the start, as damaged topic metadata does.
+     */
+    static GroupOffsets openOffsets(BrokerConfig config, StorageRoot storage, Consumer<String> log)
+            throws StorageException {
+
+        GroupOffsets offsets = GroupOffsets.open(storage.directory(), config.limits(), Clock.systemUTC(), log);
+
+        log.accept("Consumer-group offsets loaded: " + offsets.scopeCount() + " groups and topics in "
+                + offsets.journalBytes() + " bytes");
+
+        return offsets;
+    }
+
     /** The API resources of the broker. */
-    static ApiDispatcher api(BrokerConfig config, TopicRegistry topics, PartitionLogs partitions) {
+    static ApiDispatcher api(BrokerConfig config, TopicRegistry topics, PartitionLogs partitions,
+                             GroupOffsets offsets) {
         ErrorResponses errors = new ErrorResponses(Clock.systemUTC());
         return new BrokerApi(List.of(
                 new TopicResource(topics, errors),
                 new RecordResource(topics, new PartitionSelector(), partitions, config.limits(), errors),
-                new FetchResource(topics, partitions, config.limits(), errors)));
+                new FetchResource(topics, partitions, config.limits(), errors),
+                new GroupResource(topics, offsets, partitions, errors)));
     }
 
     static BrokerServer start(BrokerConfig config, ApiDispatcher dispatcher, Consumer<String> log)

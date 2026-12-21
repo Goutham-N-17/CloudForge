@@ -459,6 +459,60 @@ class BrokerProcessTest {
         assertFalse(second.text().contains(CLIENT_TOKEN));
     }
 
+    @Test
+    void shouldResumeEveryGroupFromItsCommittedOffsetAfterSigkill() throws Exception {
+
+        ObjectMapper json = new ObjectMapper();
+        int port = freePort();
+        Started first = startListening(port);
+
+        assertEquals(201, post(port, "/api/v1/topics", ADMIN_TOKEN,
+                "{\"name\":\"invoices\",\"partitions\":2,\"owner\":\"billing\"}").statusCode());
+
+        for (int n = 0; n < 10; n++) {
+            String value = Base64.getEncoder().encodeToString(("record-" + n).getBytes(StandardCharsets.UTF_8));
+            assertEquals(200, post(port, "/api/v1/topics/invoices/records", CLIENT_TOKEN,
+                    "{\"partition\":0,\"records\":[{\"value\":\"" + value + "\"}]}").statusCode());
+        }
+
+        HttpResponse<String> readers = post(port, "/api/v1/groups/readers/offsets", CLIENT_TOKEN,
+                "{\"topic\":\"invoices\",\"offsets\":[{\"partition\":0,\"offset\":7}]}");
+        HttpResponse<String> audit = post(port, "/api/v1/groups/audit/offsets", CLIENT_TOKEN,
+                "{\"topic\":\"invoices\",\"offsets\":[{\"partition\":0,\"offset\":3},{\"partition\":1,\"offset\":0}]}");
+
+        assertEquals(200, readers.statusCode(), readers.body());
+        assertEquals(200, audit.statusCode(), audit.body());
+
+        first.process().destroyForcibly();
+        exitCode(first);
+
+        assertEquals("rw-------", PosixFilePermissions.toString(
+                Files.getPosixFilePermissions(data().resolve("offsets.log"))));
+
+        int restartPort = freePort();
+        Started second = startListening(restartPort);
+
+        assertTrue(second.text().contains("Consumer-group offsets loaded: 2 groups and topics"), second.text());
+        assertEquals("{\"group\":\"readers\",\"topic\":\"invoices\",\"offsets\":[{\"partition\":0,\"offset\":7}]}",
+                get(restartPort, "/api/v1/groups/readers/offsets?topic=invoices", CLIENT_TOKEN).body());
+        assertEquals("{\"group\":\"audit\",\"topic\":\"invoices\",\"offsets\":[{\"partition\":0,\"offset\":3},"
+                + "{\"partition\":1,\"offset\":0}]}",
+                get(restartPort, "/api/v1/groups/audit/offsets?topic=invoices", CLIENT_TOKEN).body());
+
+        // Each group continues from its own committed offset.
+        for (int offset : new int[] {7, 3}) {
+            JsonNode record = json.readTree(get(restartPort, "/api/v1/topics/invoices/partitions/0/records?offset="
+                    + offset + "&maxRecords=1", CLIENT_TOKEN).body()).get("records").get(0);
+            assertEquals(offset, record.get("offset").asInt());
+            assertEquals("record-" + offset, new String(Base64.getDecoder().decode(record.get("value").asText()),
+                    StandardCharsets.UTF_8));
+        }
+
+        HttpResponse<String> regression = post(restartPort, "/api/v1/groups/readers/offsets", CLIENT_TOKEN,
+                "{\"topic\":\"invoices\",\"offsets\":[{\"partition\":0,\"offset\":6}]}");
+        assertEquals(409, regression.statusCode(), regression.body());
+    }
+
     private void createInvoicesAndStop(int partitions) throws Exception {
 
         int port = freePort();

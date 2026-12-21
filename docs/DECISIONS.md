@@ -5192,3 +5192,38 @@ never sent as a cut-off 200.
 commits offsets with D5.09. Until the offset index of D5.08, a
 fetch walks the frame lengths from the start of the log, so its
 cost grows with the offset.
+
+## ADR-212 - Broker Offset Commit Contract
+
+**Status:** Accepted
+
+**Date:** 2026-12-21
+
+**Context:** ADR-204 decided what a committed offset means and how
+it is stored. Clients also need the request and answer, the checks
+against the log, and the behaviour when the journal fails.
+
+**Decision:** POST /api/v1/groups/{group}/offsets takes a topic and
+1 to 256 entries of partition and next offset; GET with the topic
+as query returns the committed offsets of the group for the topic.
+Only the owning client may commit or read; groups are scoped by the
+client. An offset must not exceed the log end offset of its
+partition at the time of the commit. The answer is 200 with every
+committed offset of the group for the topic. The journal records
+the topic identifier, uses records of up to 1 MiB regardless of the
+record limits of topics, and is compacted when it exceeds 16 MiB
+and twice its size after the last compaction. A damaged journal
+stops the start with exit code 3; a failed append refuses commits
+with 500 INTERNAL_ERROR until restart.
+
+**Rationale:** Returning all offsets of the group lets a consumer
+resume from one answer. Checking against the log end keeps a
+commit from skipping records that do not exist yet. Stopping on a
+damaged journal avoids serving older offsets, which would redeliver
+silently or, worse, let progress move backwards. The doubling rule
+keeps compaction from repeating when many groups exist.
+
+**Consequence:** A consumer that commits before processing loses
+records when it fails; D5.10 documents the commit order. The number
+of groups is not bounded; only configured clients on loopback can
+create them.

@@ -236,7 +236,14 @@ Its responsibilities after D5.01:
   follows at most one interval of frames. See ADR-203 and
   DATABASE_DESIGN, D5.08.
 
-Consumer-group offsets follow in D5.09 and D5.10.
+- Consumer-group offsets (D5.09): a client commits the next offset
+  its group reads per topic and partition with POST
+  /api/v1/groups/{group}/offsets and reads it back with GET. Every
+  commit is one forced record of the journal offsets.log, replayed
+  at startup and compacted beyond 16 MiB. Commits are serialized and
+  never move an offset backwards. See ADR-204 and ADR-212.
+
+The consumer-group semantics follow in D5.10.
 
 ```mermaid
 flowchart LR
