@@ -124,6 +124,9 @@ Its responsibilities include:
 - A read-only RAID feasibility inspection and the isolation rules of
   the RAID demonstration: loop-backed test files only, each step
   approved, no host disk (D6.06, ADR-230).
+- Disposable storage preparation: three 256 MiB files attached as
+  loop devices, each checked against its backing file, then detached
+  and deleted (D6.07, ADR-230).
 - Graceful application shutdown.
 
 The persistence infrastructure uses Spring Data JPA,

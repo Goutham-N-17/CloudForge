@@ -5652,8 +5652,8 @@ D5.12 was merged through pull request #58.
 | D6.03 Credential security | Completed |
 | D6.04 Managed database lifecycle | Completed |
 | D6.05 Storage allocation metadata | Completed |
-| D6.06 RAID feasibility and safety gate | Implemented |
-| D6.07 Disposable storage preparation | Pending |
+| D6.06 RAID feasibility and safety gate | Completed |
+| D6.07 Disposable storage preparation | Implemented |
 | D6.08 RAID redundancy prototype | Pending |
 | D6.09 Operational metrics | Pending |
 | D6.10 Structured logging and audit | Pending |
@@ -6080,3 +6080,83 @@ loop devices were the same before and after the inspection.
 | Packaged broker runtime checks | 115/115 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 24 s |
+
+D6.06 was merged through pull request #64.
+
+## D6.07 - Disposable Storage Preparation
+
+Added scripts/demo-raid-redundancy.sh with the mode prepare, as
+ADR-230 allows. Run as root, it creates three 256 MiB files in
+/var/tmp/cloudforge-raid-test (two members and one replacement),
+attaches each as a loop device and checks that the device is backed
+by its file, then detaches the devices and deletes the files. No
+array was created and mdadm was not needed.
+
+Run as root on the development machine, between two snapshots of the
+block devices, attached loop devices, md arrays, test paths and
+mounts:
+
+```text
+--- before
+block devices: sda disk 388.6M;sdb disk 186M;sdc disk 2G;sdd disk 1T;
+attached loop devices: 0
+md arrays: 0
+test paths: 0
+mounts: b35b2fcc6d5e
+--- run
+PASS member-a.img attached, backing file, bytes, mount point: /var/tmp/cloudforge-raid-test/member-a.img 268435456 none
+PASS member-b.img attached, backing file, bytes, mount point: /var/tmp/cloudforge-raid-test/member-b.img 268435456 none
+PASS replacement.img attached, backing file, bytes, mount point: /var/tmp/cloudforge-raid-test/replacement.img 268435456 none
+PASS loop devices detached: 0
+PASS test files deleted: 0
+PASS mount point removed: absent
+RAID prepare checks: 6 passed, 0 failed
+exit=0
+--- after
+block devices: sda disk 388.6M;sdb disk 186M;sdc disk 2G;sdd disk 1T;
+attached loop devices: 0
+md arrays: 0
+test paths: 0
+mounts: b35b2fcc6d5e
+state unchanged: yes
+```
+
+Refusals, run as the normal user:
+
+```text
+no mode: exit 2
+unknown mode: exit 2
+ERROR: run as root on Linux
+prepare without root: exit 2
+0
+```
+
+The last line counts the test directories left behind.
+
+| Safety requirement | Result |
+|---|---|
+| Members | Three new 256 MiB files, each attached as a loop device |
+| Backing file checked before every device step | Yes, shown for each device |
+| Existing test path or loop device on the test directory | Refused before any change |
+| Physical disks, WSL block devices, existing arrays | Not touched; block devices equal before and after |
+| Cleanup | Loop devices detached, files and directory deleted |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 10994 |
+| Passed during clean verify | 10909 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 354 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 203, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6770, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance | 80/80 |
+| Packaged broker runtime checks | 115/115 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 47 s |
