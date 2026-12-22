@@ -21,7 +21,7 @@ platform services.
 | Day 05 - Persistent Event Broker | Completed |
 | Day 06 - Managed Infrastructure and Monitoring | In progress |
 
-Current milestone: D6.06 - RAID Feasibility and Safety Gate.
+Current milestone: D6.07 - Disposable Storage Preparation.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -389,6 +389,7 @@ schema definitions and persistence invariants.
     |   |-- benchmark-broker.sh
     |   |-- benchmark-gateway.sh
     |   |-- demo-broker-consumer.sh
+    |   |-- demo-raid-redundancy.sh
     |   |-- demo-workload-lifecycle.sh
     |   |-- inspect-raid-feasibility.sh
     |   |-- verify-command-e2e.sh
@@ -515,6 +516,13 @@ the kernel offers the md driver, the RAID 1 personality and loop
 devices, whether mdadm and root rights are available, whether the
 test paths are unused and whether there is space for three 256 MiB
 test files. It loads, installs, attaches and creates nothing.
+
+scripts/demo-raid-redundancy.sh prepare, run as root, creates the
+three 256 MiB test files in /var/tmp/cloudforge-raid-test, attaches
+each as a loop device, checks that the device is backed by its file,
+then detaches the devices and deletes the files. It refuses to start
+when a test path exists or a loop device is already backed by the
+test directory, and stops when a device is backed by anything else.
 
 ## Build and Test
 
