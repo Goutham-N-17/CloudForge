@@ -5753,3 +5753,41 @@ limits that this prototype does not have.
 
 **Consequence:** A database can exceed its reservation; the operator
 sees it in overReservation. Sizes are as old as the last measurement.
+
+## ADR-230 - RAID Feasibility and Isolation
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** RAID 1 mirrors every block on two members and keeps
+data readable when one member fails; RAID 0 stripes for speed and
+loses everything with one member. Neither is a backup: a deletion or
+a corruption is mirrored at once. Creating an array writes to block
+devices, and a mistake on a real disk of the laptop or on the virtual
+disk that holds WSL would destroy data.
+
+**Decision:** RAID is demonstrated only with RAID 1 on three new
+256 MiB files in /var/tmp/cloudforge-raid-test (two members and one
+replacement), attached as loop devices, with the array mounted at
+/mnt/cloudforge-raid-test. Physical disks, the block devices of WSL
+and existing arrays are never used. Before each step the device must
+be backed by one of those files, or the demonstration stops. Every
+step was approved by the owner of the machine in advance; anything
+beyond them needs a new approval. scripts/inspect-raid-feasibility.sh
+reads the prerequisites without changing anything and decides
+feasible or deferred. The inspection of this machine found the md
+driver and the RAID 1 personality as kernel modules, loop devices,
+no existing array, no loop device attached, enough space and the test
+paths unused; mdadm is not installed and the default shell has no
+root rights, so both belong to the approved steps.
+
+**Rationale:** Files that the demonstration creates and deletes
+itself cannot hold anyone else's data, and a check of the backing
+file before every step keeps a changed device name from redirecting a
+command to another device.
+
+**Consequence:** All members lie on one virtual disk on one physical
+drive, so they are no independent failure domains: the demonstration
+shows mirroring, degraded operation and rebuild, not protection
+against a failing drive. Managed databases do not use the array.

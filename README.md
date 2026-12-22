@@ -21,7 +21,7 @@ platform services.
 | Day 05 - Persistent Event Broker | Completed |
 | Day 06 - Managed Infrastructure and Monitoring | In progress |
 
-Current milestone: D6.05 - Storage Allocation Metadata.
+Current milestone: D6.06 - RAID Feasibility and Safety Gate.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -390,6 +390,7 @@ schema definitions and persistence invariants.
     |   |-- benchmark-gateway.sh
     |   |-- demo-broker-consumer.sh
     |   |-- demo-workload-lifecycle.sh
+    |   |-- inspect-raid-feasibility.sh
     |   |-- verify-command-e2e.sh
     |   |-- verify-docker-runtime.sh
     |   |-- verify-managed-databases.sh
@@ -507,6 +508,13 @@ every database. A project reads its storage from
 GET /api/v1/projects/{project}/storage, the operator the pool from
 GET /api/v1/provisioning/storage. The measured size is reported, not
 limited: no disk quota is enforced.
+
+RAID is an isolated experiment, never an automatic host operation.
+scripts/inspect-raid-feasibility.sh only reads: it reports whether
+the kernel offers the md driver, the RAID 1 personality and loop
+devices, whether mdadm and root rights are available, whether the
+test paths are unused and whether there is space for three 256 MiB
+test files. It loads, installs, attaches and creates nothing.
 
 ## Build and Test
 
@@ -1066,7 +1074,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 229 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
+The project documents 230 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
 
 ## Security and Development Notes
 
