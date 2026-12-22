@@ -5,7 +5,7 @@ set -euo pipefail
 # ============================================================
 # CloudForge managed database verification
 #
-# Provisions databases and issues their credentials on disposable
+# Provisions, issues credentials for and deletes databases on disposable
 # managed PostgreSQL instances, which the tests start with the
 # shipped init script and remove again, and confirms that
 # containers and volumes which do not belong to the tests remain
@@ -103,10 +103,11 @@ import xml.etree.ElementTree as ET
 reports = Path(sys.argv[1])
 package = sys.argv[2]
 
-# Tests of each class: provisioning, then credentials.
+# Tests of each class: provisioning, credentials, deletion.
 classes = {
     "PostgresManagedServerIntegrationTest": 9,
     "PostgresManagedServerCredentialsIntegrationTest": 8,
+    "PostgresManagedServerDeletionIntegrationTest": 7,
 }
 
 cases = []

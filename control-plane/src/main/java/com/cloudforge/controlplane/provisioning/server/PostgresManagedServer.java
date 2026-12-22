@@ -14,6 +14,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Properties;
 import java.util.regex.Pattern;
 
@@ -122,6 +124,70 @@ public class PostgresManagedServer implements ManagedServer {
         }
     }
 
+    @Override
+    public void delete(ManagedObjects objects) {
+
+        try (Connection administration = connect(settings.database())) {
+
+            requireRestrictedForeignServer(administration);
+            lock(administration, objects);
+
+            // Both are checked before anything changes.
+            boolean role = markedRoleExists(administration, objects);
+            boolean database = databaseExists(administration, objects);
+
+            if (role) {
+                execute(administration, "ALTER ROLE " + objects.quotedRole()
+                        + " NOLOGIN PASSWORD NULL");
+                endSessions(administration, objects);
+            }
+
+            if (database) {
+                execute(administration, "ALTER DATABASE "
+                        + objects.quotedDatabase()
+                        + " WITH ALLOW_CONNECTIONS false");
+                execute(administration, "DROP DATABASE "
+                        + objects.quotedDatabase() + " WITH (FORCE)");
+            }
+
+            if (role) {
+                execute(administration, "DROP ROLE " + objects.quotedRole());
+            }
+
+            requireRemoved(administration, objects);
+
+        } catch (SQLException exception) {
+            throw translate(exception);
+        }
+    }
+
+    @Override
+    public ManagedInventory inventory() {
+
+        try (Connection administration = connect(settings.database())) {
+
+            requireRestrictedForeignServer(administration);
+
+            return new ManagedInventory(
+                    comments(administration, """
+                            SELECT rolname,
+                                   shobj_description(oid, 'pg_authid')
+                            FROM pg_roles
+                            WHERE rolname ~ '^cfrole_[0-9a-f]{32}$'
+                            """),
+                    comments(administration, """
+                            SELECT datname,
+                                   shobj_description(oid, 'pg_database')
+                            FROM pg_database
+                            WHERE datname ~ '^cfdb_[0-9a-f]{32}$'
+                            """)
+            );
+
+        } catch (SQLException exception) {
+            throw translate(exception);
+        }
+    }
+
     /**
      * Hashes a password with a random salt, as PostgreSQL itself
      * does, so that the server and its logs never see it.
@@ -224,6 +290,82 @@ public class PostgresManagedServer implements ManagedServer {
                 return true;
             }
         }
+    }
+
+    /**
+     * Whether the role exists. Only its marker is required: a role
+     * of this managed database that was given more rights is still
+     * removed by a deletion.
+     */
+    private static boolean markedRoleExists(
+            Connection connection,
+            ManagedObjects objects
+    ) throws SQLException {
+
+        try (PreparedStatement query = connection.prepareStatement("""
+                SELECT shobj_description(oid, 'pg_authid')
+                FROM pg_roles
+                WHERE rolname = ?
+                """)) {
+
+            query.setString(1, objects.roleName());
+
+            try (ResultSet role = query.executeQuery()) {
+
+                if (!role.next()) {
+                    return false;
+                }
+
+                if (!objects.marker().equals(role.getString(1))) {
+                    throw new ManagedServerException(
+                            Reason.UNEXPECTED_OBJECT
+                    );
+                }
+
+                return true;
+            }
+        }
+    }
+
+    /** Checks the result of a deletion instead of trusting it. */
+    private static void requireRemoved(
+            Connection connection,
+            ManagedObjects objects
+    ) throws SQLException {
+
+        try (PreparedStatement query = connection.prepareStatement("""
+                SELECT NOT EXISTS (
+                           SELECT 1 FROM pg_roles WHERE rolname = ?
+                       )
+                       AND NOT EXISTS (
+                           SELECT 1 FROM pg_database WHERE datname = ?
+                       )
+                """)) {
+
+            query.setString(1, objects.roleName());
+            query.setString(2, objects.databaseName());
+
+            if (!isTrue(query)) {
+                throw new ManagedServerException(Reason.SERVER_ERROR);
+            }
+        }
+    }
+
+    private static Map<String, String> comments(
+            Connection connection,
+            String sql
+    ) throws SQLException {
+
+        Map<String, String> found = new HashMap<>();
+
+        try (Statement statement = connection.createStatement();
+                ResultSet rows = statement.executeQuery(sql)) {
+            while (rows.next()) {
+                found.put(rows.getString(1), rows.getString(2));
+            }
+        }
+
+        return found;
     }
 
     /**

@@ -132,22 +132,49 @@ public class ManagedDatabase {
     }
 
     /**
-     * Starts an attempt, from REQUESTED or after an attempt whose
-     * time ran out. The reason of the last failure is kept.
+     * Starts an attempt of a provisioning, from REQUESTED, or of a
+     * deletion, or after an attempt whose time ran out. The reason
+     * of the last failure is kept.
      */
     public void beginAttempt(
             UUID newOperationId,
             Instant now,
             Duration timeout
     ) {
-        if (status != ManagedDatabaseStatus.PROVISIONING) {
+        if (status == ManagedDatabaseStatus.REQUESTED) {
             moveTo(ManagedDatabaseStatus.PROVISIONING);
+        } else if (status != ManagedDatabaseStatus.PROVISIONING
+                && status != ManagedDatabaseStatus.DELETING) {
+            throw invalidTransition(status);
         }
 
         operationId = Objects.requireNonNull(newOperationId);
         operationExpiresAt = now.plus(timeout);
         nextAttemptAt = operationExpiresAt;
         attemptCount++;
+        touch(now);
+    }
+
+    /**
+     * Records a confirmed deletion as an intent for the worker.
+     * The attempts of the deletion are counted from zero.
+     */
+    public void requestDeletion(Instant now) {
+        moveTo(ManagedDatabaseStatus.DELETING);
+        endOperation();
+        errorCode = null;
+        attemptCount = 0;
+        nextAttemptAt = now;
+        touch(now);
+    }
+
+    /** Ends the attempt of a deletion that removed everything. */
+    public void completeDeletion(Instant now) {
+        moveTo(ManagedDatabaseStatus.DELETED);
+        endOperation();
+        errorCode = null;
+        nextAttemptAt = null;
+        deletedAt = now;
         touch(now);
     }
 
@@ -171,7 +198,8 @@ public class ManagedDatabase {
             Instant now,
             Instant retryAt
     ) {
-        if (status != ManagedDatabaseStatus.PROVISIONING) {
+        if (status != ManagedDatabaseStatus.PROVISIONING
+                && status != ManagedDatabaseStatus.DELETING) {
             throw invalidTransition(status);
         }
 

@@ -1,6 +1,7 @@
 package com.cloudforge.controlplane.provisioning.service;
 
 import com.cloudforge.controlplane.config.ProvisioningProperties;
+import com.cloudforge.controlplane.provisioning.domain.ManagedDatabaseStatus;
 import com.cloudforge.controlplane.provisioning.dto.ProvisioningOperation;
 import com.cloudforge.controlplane.provisioning.entity.ManagedDatabase;
 import com.cloudforge.controlplane.provisioning.repository.ManagedDatabaseRepository;
@@ -100,7 +101,8 @@ public class ProvisioningTransaction {
                             database.getId(),
                             database.getDatabaseName(),
                             database.getRoleName()
-                    )
+                    ),
+                    database.getStatus() == ManagedDatabaseStatus.DELETING
             ));
         }
     }
@@ -108,7 +110,12 @@ public class ProvisioningTransaction {
     /** Returns false if the attempt no longer owns the request. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean succeed(ProvisioningOperation operation) {
-        return finish(operation, ManagedDatabase::completeProvisioning);
+        return finish(
+                operation,
+                operation.deletion()
+                        ? ManagedDatabase::completeDeletion
+                        : ManagedDatabase::completeProvisioning
+        );
     }
 
     /** Returns false if the attempt no longer owns the request. */

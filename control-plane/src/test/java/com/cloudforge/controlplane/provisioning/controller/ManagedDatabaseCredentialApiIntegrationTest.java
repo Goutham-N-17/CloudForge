@@ -1,5 +1,6 @@
 package com.cloudforge.controlplane.provisioning.controller;
 
+import com.cloudforge.controlplane.provisioning.server.ManagedInventory;
 import com.cloudforge.controlplane.provisioning.server.ManagedObjects;
 import com.cloudforge.controlplane.provisioning.server.ManagedServer;
 import com.cloudforge.controlplane.provisioning.server.ManagedServerException;
@@ -390,6 +391,20 @@ class ManagedDatabaseCredentialApiIntegrationTest
             if (reason != null) {
                 throw new ManagedServerException(reason);
             }
+        }
+
+        @Override
+        public void delete(ManagedObjects objects) {
+            throw new UnsupportedOperationException(
+                    "The worker does not run in this test"
+            );
+        }
+
+        @Override
+        public ManagedInventory inventory() {
+            throw new UnsupportedOperationException(
+                    "Not reconciled in this test"
+            );
         }
     }
 }

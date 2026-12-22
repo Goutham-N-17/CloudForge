@@ -3220,3 +3220,58 @@ ask again.
 
 The database object gains credentialsIssuedAt, the time of the last
 password or null; it never contains a password.
+
+## D6.04 - Deletion and Reconciliation
+
+See ADR-226 and ADR-227.
+
+### DELETE /api/v1/projects/{project}/databases/{databaseId}
+
+The operator token or a token of the project.
+
+```json
+{"name": "orders"}
+```
+
+Response 202 with the database in DELETING, or 200 with the database
+as it is when it is already DELETING or DELETED; Cache-Control:
+no-store. The worker ends the login and the sessions, drops the
+database and the role and sets DELETED with deletedAt. A deletion that
+finds an object CloudForge did not create, or uses up its attempts,
+ends as FAILED with errorCode and can be asked again.
+
+| Status | code | Meaning |
+|---|---|---|
+| 400 | CONFIRMATION_MISMATCH | The name is not the name of this database |
+| 400 | VALIDATION_FAILED | No name |
+| 400 | INVALID_REQUEST | Another field, or a body that is not JSON |
+| 404 | RESOURCE_NOT_FOUND | No such project, or no such database in it |
+| 409 | DATABASE_BUSY | An attempt of provisioning is running; repeat |
+| 503 | PROVISIONING_DISABLED | Provisioning is not enabled |
+
+### GET /api/v1/provisioning/reconciliation
+
+The operator token only. Nothing is changed. Response 200 with
+Cache-Control: no-store:
+
+```json
+{
+  "checkedAt": "2026-12-22T06:10:00Z",
+  "pending": 0,
+  "failed": [{"databaseId": "...", "project": "shop", "name": "orders", "errorCode": "UNEXPECTED_OBJECT"}],
+  "missing": [{"databaseId": "...", "project": "shop", "name": "events", "objects": ["database"]}],
+  "orphaned": ["cfrole_..."],
+  "unmarked": ["cfdb_..."]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| pending | Provisionings and deletions the worker has not finished |
+| failed | Databases that were given up, with the reason |
+| missing | READY databases whose database or role no longer exists |
+| orphaned | Objects with the marker of a database that was deleted or never stored |
+| unmarked | Objects with a generated name but without their marker, which CloudForge never changes |
+
+503 MANAGED_SERVER_UNAVAILABLE when the managed instance cannot be
+used.

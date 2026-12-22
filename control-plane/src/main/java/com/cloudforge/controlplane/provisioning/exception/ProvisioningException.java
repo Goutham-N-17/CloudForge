@@ -33,7 +33,10 @@ public final class ProvisioningException
         MANAGED_SERVER_UNAVAILABLE,
 
         /** The managed server did not complete the operation. */
-        MANAGED_SERVER_ERROR
+        MANAGED_SERVER_ERROR,
+
+        /** A deletion did not repeat the name of the database. */
+        CONFIRMATION_MISMATCH
     }
 
     private final Reason reason;

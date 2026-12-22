@@ -285,6 +285,12 @@ public class GlobalExceptionHandler {
                                         "MANAGED_SERVER_ERROR",
                                         "The managed database server did not complete the operation",
                                         request);
+
+                        case CONFIRMATION_MISMATCH -> buildResponse(
+                                        HttpStatus.BAD_REQUEST,
+                                        "CONFIRMATION_MISMATCH",
+                                        "The name does not confirm this managed database",
+                                        request);
                 };
         }
 

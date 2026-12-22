@@ -5649,8 +5649,8 @@ D5.12 was merged through pull request #58.
 | D6.00 Baseline inspection and architecture review | Complete |
 | D6.01 Provisioning design and contracts | Completed |
 | D6.02 PostgreSQL provisioning | Completed |
-| D6.03 Credential security | Implemented |
-| D6.04 Managed database lifecycle | Pending |
+| D6.03 Credential security | Completed |
+| D6.04 Managed database lifecycle | Implemented |
 | D6.05 Storage allocation metadata | Pending |
 | D6.06 RAID feasibility and safety gate | Pending |
 | D6.07 Disposable storage preparation | Pending |
@@ -5879,3 +5879,70 @@ disposable managed PostgreSQL that logs every statement.
 | Packaged broker runtime checks | 115/115 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 52 s |
+
+D6.03 was merged through pull request #61.
+
+## D6.04 - Managed Database Lifecycle
+
+Added the confirmed deletion of managed databases and a reconciliation
+report. The worker ends the login and the sessions, then drops the
+database and its role, only when they carry the marker of that
+database; an interrupted deletion is completed after a restart. The
+report compares the platform with the managed instance and changes
+nothing. See ADR-226 and ADR-227.
+
+| Requirement | Tests |
+|---|---|
+| Deletion ends access and removes only the objects of that database | PostgresManagedServerDeletionIntegrationTest |
+| A deletion interrupted at any statement is completed by the next | PostgresManagedServerDeletionIntegrationTest |
+| What an interrupted provisioning left is removed | PostgresManagedServerDeletionIntegrationTest |
+| Objects that CloudForge did not create are never changed | PostgresManagedServerDeletionIntegrationTest, ProvisioningWorkerIntegrationTest |
+| Only the repeated name, the project and the operator delete | ManagedDatabaseLifecycleApiIntegrationTest |
+| Repeated, retried, interrupted and refused deletions behave as documented | ProvisioningWorkerIntegrationTest, ManagedDatabaseTest |
+| Reconciliation reports missing, orphaned and unmarked objects and changes nothing | ManagedDatabaseLifecycleApiIntegrationTest, PostgresManagedServerDeletionIntegrationTest |
+
+Each safeguard was broken on purpose, one at a time in a throwaway
+copy; the tests caught 18 of 18. The real-server tests ran against a
+disposable managed PostgreSQL that logs every statement.
+
+| Safeguard removed | Caught by |
+|---|---|
+| The login of the role is kept until the drop | shouldCompleteEveryInterruptedStep |
+| A role without the marker is dropped | shouldNotTouchObjectsItDidNotCreate |
+| The database is checked only after changes | shouldNotTouchObjectsItDidNotCreate |
+| A busy database is not excluded | shouldWaitForAnotherOperation |
+| Server and role are not checked before deletion | shouldRefuseThePlatformServerAndASuperuser |
+| An interrupted deletion is not completed | shouldCompleteEveryInterruptedStep, shouldRemoveWhatAnInterruptedProvisioningLeft |
+| The inventory includes other names | shouldListOnlyObjectsWithGeneratedNames |
+| Deletion without the repeated name | shouldDeleteOnlyWithTheRepeatedName |
+| A database of another project is deleted | shouldLetOnlyTheProjectAndTheOperatorDelete |
+| A repeated deletion starts again | shouldDeleteOnlyWithTheRepeatedName |
+| Deletion during an attempt of provisioning | shouldRefuseADeletionDuringAnAttempt |
+| The worker does not take deletions | shouldDeleteAReadyDatabaseAndFreeItsName, shouldDeleteARequestThatWasNeverProvisioned |
+| A deletion is recorded as provisioning | shouldDeleteAReadyDatabaseAndFreeItsName, shouldDeleteARequestThatWasNeverProvisioned |
+| Deletion attempts are not counted from zero | ManagedDatabaseTest |
+| A failed deletion is retried forever | ManagedDatabaseStatusTest |
+| Orphaned objects are not reported | shouldReportDifferencesWithoutChangingAnything |
+| Unmarked objects of finished work are hidden | shouldReportDifferencesWithoutChangingAnything |
+| Missing objects are not reported | shouldReportDifferencesWithoutChangingAnything |
+
+| Verification | Result |
+|---|---:|
+| New tests | 19 |
+| Maven clean verify tests | 10966 |
+| Passed during clean verify | 10884 |
+| Skipped by design during clean verify | 82 |
+| Failures and errors | 0 |
+| Test suites | 351 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 24/24 |
+| Provisioning tests, 10 runs on one CPU | 10 x 178, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6770, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance | 64/64 |
+| Packaged broker runtime checks | 115/115 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 4 min 53 s |

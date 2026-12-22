@@ -5620,3 +5620,69 @@ transaction waits for the managed instance.
 log in again with the new password. Passwords do not expire, a role
 has one password, and nothing rotates on a schedule. Credentials are
 revoked at deletion in D6.04.
+
+## ADR-226 - Confirmed Deletion of Managed Databases
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** A deletion removes data that cannot be recovered. A wrong
+identifier, a repeated request or a restart in the middle must not
+remove anything else, and an object that CloudForge did not create
+must survive.
+
+**Decision:** DELETE /api/v1/projects/{project}/databases/{databaseId}
+requires the name of the database in the body; another name is
+refused with 400 CONFIRMATION_MISMATCH. The operator or a token of the
+project may delete. REQUESTED, READY and FAILED become DELETING with
+the attempts counted from zero; PROVISIONING is refused with 409
+DATABASE_BUSY; a repeated request returns the database as it is. The
+worker takes DELETING like other work: with the session lock of the
+database it first requires that an existing role carries the marker
+and that an existing database belongs to the provisioning role and
+carries the marker or is an interrupted creation, then sets the role
+NOLOGIN PASSWORD NULL, ends its sessions, closes and drops the
+database WITH (FORCE), drops the role and checks that both are gone.
+Each step looks at what exists, so an attempt interrupted at any
+statement is completed by the next. A deletion that finds an object it
+did not create, or uses up its attempts, becomes FAILED with the
+reason; FAILED can be deleted again. DELETED keeps the row and frees
+the name.
+
+**Rationale:** Repeating the name is a confirmation that a client
+cannot give by accident with a wrong identifier. The marker is the
+proof of ownership that provisioning wrote.
+
+**Consequence:** The lifecycle of ADR-217 gains DELETING to FAILED.
+The data of a deleted database is gone; there is no recycle bin.
+
+## ADR-227 - Reconciliation Without Changes
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** The platform database and the managed instance can
+disagree: an object can be removed by hand, a deletion can leave
+something behind, or an object with a generated name can appear that
+CloudForge did not create.
+
+**Decision:** GET /api/v1/provisioning/reconciliation, for the
+operator only, lists the roles and databases with generated names on
+the managed instance and compares them with the managed databases. It
+reports the number of pending provisionings and deletions, the FAILED
+databases with their reason, READY databases whose database or role
+is missing, objects with the marker of a database that was deleted or
+never stored as orphaned, and objects with a generated name but
+without their marker as unmarked, except an interrupted creation of
+pending work. It creates, changes and drops nothing. Pending work is
+resumed by the worker after a restart, as before.
+
+**Rationale:** Dropping an object that no row explains could destroy
+data that someone placed there on purpose; a report leaves that
+decision to an operator.
+
+**Consequence:** Differences are not repaired automatically. A report
+taken while the worker deletes can name the objects of that deletion
+once.
