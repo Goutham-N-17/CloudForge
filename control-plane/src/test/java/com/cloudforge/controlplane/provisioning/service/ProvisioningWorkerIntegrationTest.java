@@ -10,6 +10,8 @@ import com.cloudforge.controlplane.provisioning.server.ManagedServerException.Re
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -70,6 +72,9 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
 
     @Autowired
     private MutableClock testClock;
+
+    @Autowired
+    private MeterRegistry meters;
 
     @DynamicPropertySource
     static void configureAttempts(DynamicPropertyRegistry registry) {
@@ -132,6 +137,8 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
 
         UUID id = request();
         server.failures.add(Reason.SERVER_ERROR);
+        double failedBefore = attempts("failed", "server_error");
+        double succeededBefore = attempts("succeeded", "none");
 
         assertThat(worker.runOnce()).isEqualTo(1);
 
@@ -153,6 +160,12 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
         assertThat(row.get("status")).isEqualTo("READY");
         assertThat(row.get("attempt_count")).isEqualTo(2);
         assertThat(row.get("error_code")).isNull();
+
+        // Each saved attempt is counted once, with its reason.
+        assertThat(attempts("failed", "server_error") - failedBefore)
+                .isEqualTo(1.0);
+        assertThat(attempts("succeeded", "none") - succeededBefore)
+                .isEqualTo(1.0);
     }
 
     @Test
@@ -160,8 +173,12 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
 
         UUID id = request();
         server.failures.add(Reason.UNEXPECTED_OBJECT);
+        double before = attempts("failed", "unexpected_object");
 
         worker.runOnce();
+
+        assertThat(attempts("failed", "unexpected_object") - before)
+                .isEqualTo(1.0);
 
         Map<String, Object> row = row(id);
         assertThat(row.get("status")).isEqualTo("FAILED");
@@ -712,5 +729,15 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
         public Instant instant() {
             return now.get();
         }
+    }
+
+    /** Provisioning attempts counted with the given result. */
+    private double attempts(String outcome, String reason) {
+        return meters.get("cloudforge.provisioning.attempts")
+                .tag("operation", "provision")
+                .tag("outcome", outcome)
+                .tag("reason", reason)
+                .counter()
+                .count();
     }
 }

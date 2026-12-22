@@ -5654,8 +5654,8 @@ D5.12 was merged through pull request #58.
 | D6.05 Storage allocation metadata | Completed |
 | D6.06 RAID feasibility and safety gate | Completed |
 | D6.07 Disposable storage preparation | Completed |
-| D6.08 RAID redundancy prototype | Implemented |
-| D6.09 Operational metrics | Pending |
+| D6.08 RAID redundancy prototype | Completed |
+| D6.09 Operational metrics | Implemented |
 | D6.10 Structured logging and audit | Pending |
 | D6.11 Monitoring visualization and validation | Pending |
 | D6.12 Testing, documentation and delivery | Pending |
@@ -6247,3 +6247,57 @@ state unchanged: yes
 | Packaged broker runtime checks | 115/115 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 14 s |
+
+D6.08 was merged through pull request #66.
+
+## D6.09 - Operational Metrics
+
+Added metrics to the Control Plane, the gateway and the broker, as
+ADR-231 describes. The Control Plane registers a Prometheus registry
+and serves GET /api/v1/monitoring/metrics behind the monitoring token.
+CommandResultService counts the first result of a command with the
+time since its creation, ProvisioningWorker counts every attempt it
+still owned with its operation, outcome, reason and duration, and
+OperationalStateSampler reads node, command, workload, managed
+database and storage figures in one read-only transaction every
+CLOUDFORGE_MONITORING_STATE_REFRESH_MS on its own scheduler. The
+gateway serves GET /gateway/metrics with its error answers,
+forwarding outcomes and times, routes, backend health and requests in
+flight; the broker serves GET /broker/metrics with its error answers,
+request outcomes and times, topics, partitions and requests in
+flight. The Control Plane also exposes the liveness and readiness
+probes of Spring Boot; only readiness depends on the platform
+database. No migration was added.
+
+| Requirement | Result |
+|---|---|
+| Metrics only for the monitoring token | Other tokens and no token refused in all three processes |
+| No new actuator endpoints | /actuator/prometheus and /actuator/metrics answer 404 |
+| Liveness and readiness | Liveness 200 while the platform database is paused, readiness 503, and 200 again after it returned |
+| Command results and deployment duration | Counted once by type and outcome; a repeated result is not counted |
+| Provisioning attempts | Counted with operation, outcome and reason; an outage of the platform database counts none |
+| State gauges | Equal to the database after a sample |
+| Restart | Counters start at zero; gauges return after the next sample |
+| Labels | Only fixed values; no project, database, topic, path or token in the metrics |
+| Invalid token hash | Gateway and broker stop with exit code 2 without printing the value |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11046 |
+| Passed during clean verify | 10961 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 362 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 277, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6788, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance and metrics | 100/100 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 21 s |

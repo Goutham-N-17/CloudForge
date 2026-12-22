@@ -30,3 +30,6 @@ cloudforge:
   provisioning:
     worker:
       enabled: false
+
+  monitoring:
+    state-enabled: false

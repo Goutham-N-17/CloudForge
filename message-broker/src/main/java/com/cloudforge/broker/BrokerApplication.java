@@ -6,12 +6,14 @@ import com.cloudforge.broker.http.ApiDispatcher;
 import com.cloudforge.broker.http.BrokerApi;
 import com.cloudforge.broker.http.BrokerServer;
 import com.cloudforge.broker.http.ErrorResponses;
+import com.cloudforge.broker.http.MetricsEndpoint;
 import com.cloudforge.broker.group.GroupOffsets;
 import com.cloudforge.broker.http.FetchResource;
 import com.cloudforge.broker.http.GroupResource;
 import com.cloudforge.broker.http.RecordResource;
 import com.cloudforge.broker.http.TopicResource;
 import com.cloudforge.broker.log.PartitionLogs;
+import com.cloudforge.broker.metrics.BrokerMetrics;
 import com.cloudforge.broker.partition.PartitionSelector;
 import com.cloudforge.broker.storage.StorageException;
 import com.cloudforge.broker.storage.StorageRoot;
@@ -95,11 +97,23 @@ public final class BrokerApplication {
             return;
         }
 
+        BrokerMetrics metrics = new BrokerMetrics();
+        Optional<MetricsEndpoint> endpoint =
+                metricsEndpoint(System.getenv(), metrics, topics, partitions, System.err, log);
+
+        if (endpoint.isEmpty()) {
+            offsets.close();
+            partitions.close();
+            storage.close();
+            System.exit(EXIT_INVALID_CONFIGURATION);
+            return;
+        }
+
         BrokerServer server;
 
         try {
-            server = start(config.get(), api(config.get(), topics, partitions, offsets), log,
-                    partitions::unavailableCount);
+            server = start(config.get(), api(config.get(), topics, partitions, offsets, metrics), log,
+                    partitions::unavailableCount, endpoint, metrics);
         } catch (IOException exception) {
             offsets.close();
             partitions.close();
@@ -216,10 +230,51 @@ public final class BrokerApplication {
         return offsets;
     }
 
+    /**
+     * The metrics endpoint for the monitoring token hash in the
+     * environment, or none and a single line when the hash is invalid.
+     * The message never contains the configured value.
+     */
+    static Optional<MetricsEndpoint> metricsEndpoint(
+            Map<String, String> environment,
+            BrokerMetrics metrics,
+            TopicRegistry topics,
+            PartitionLogs partitions,
+            PrintStream err,
+            Consumer<String> log
+    ) {
+        try {
+            MetricsEndpoint endpoint = MetricsEndpoint.fromEnvironment(
+                    environment,
+                    inFlight -> metrics.render(topics.topicCount(), topics.totalPartitions(),
+                            partitions.unavailableCount(), inFlight),
+                    errors(metrics));
+
+            if (!endpoint.hasToken()) {
+                log.accept("No monitoring token is configured; the metrics refuse all requests");
+            }
+
+            return Optional.of(endpoint);
+        } catch (IllegalArgumentException exception) {
+            err.println("Invalid broker configuration: " + exception.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /** Error responses that count every error they send. */
+    static ErrorResponses errors(BrokerMetrics metrics) {
+        return new ErrorResponses(Clock.systemUTC(), metrics::error);
+    }
+
     /** The API resources of the broker. */
     static ApiDispatcher api(BrokerConfig config, TopicRegistry topics, PartitionLogs partitions,
                              GroupOffsets offsets) {
-        ErrorResponses errors = new ErrorResponses(Clock.systemUTC());
+        return api(config, topics, partitions, offsets, new BrokerMetrics());
+    }
+
+    static ApiDispatcher api(BrokerConfig config, TopicRegistry topics, PartitionLogs partitions,
+                             GroupOffsets offsets, BrokerMetrics metrics) {
+        ErrorResponses errors = errors(metrics);
         return new BrokerApi(List.of(
                 new TopicResource(topics, errors),
                 new RecordResource(topics, new PartitionSelector(), partitions, config.limits(), errors),
@@ -238,6 +293,12 @@ public final class BrokerApplication {
      */
     static BrokerServer start(BrokerConfig config, ApiDispatcher dispatcher, Consumer<String> log,
                               LongSupplier unavailablePartitions) throws IOException {
+        return start(config, dispatcher, log, unavailablePartitions, Optional.empty(), new BrokerMetrics());
+    }
+
+    static BrokerServer start(BrokerConfig config, ApiDispatcher dispatcher, Consumer<String> log,
+                              LongSupplier unavailablePartitions, Optional<MetricsEndpoint> metricsEndpoint,
+                              BrokerMetrics metrics) throws IOException {
 
         Objects.requireNonNull(config, "Configuration is required");
 
@@ -246,10 +307,12 @@ public final class BrokerApplication {
                 config.limits().maxConcurrentRequests(),
                 new BrokerAuthenticator(config.adminTokenHash(), config.clients()),
                 dispatcher,
-                new ErrorResponses(Clock.systemUTC()),
+                errors(metrics),
                 log,
                 SHUTDOWN_GRACE,
-                unavailablePartitions
+                unavailablePartitions,
+                metricsEndpoint,
+                metrics::request
         );
 
         log.accept("Broker listening on " + server.address().getAddress().getHostAddress()

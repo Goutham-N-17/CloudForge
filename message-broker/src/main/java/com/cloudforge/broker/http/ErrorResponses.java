@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * Writes broker error responses in the error format of the Control
@@ -26,8 +27,19 @@ public final class ErrorResponses {
 
     private final Clock clock;
 
+    private final Consumer<BrokerError> sent;
+
     public ErrorResponses(Clock clock) {
+        this(clock, error -> { });
+    }
+
+    /**
+     * @param sent told of every error before it is written, also when
+     *             the client is gone
+     */
+    public ErrorResponses(Clock clock, Consumer<BrokerError> sent) {
         this.clock = Objects.requireNonNull(clock, "Clock is required");
+        this.sent = Objects.requireNonNull(sent, "Error listener is required");
     }
 
     public void send(HttpExchange exchange, BrokerError error) throws IOException {
@@ -36,6 +48,8 @@ public final class ErrorResponses {
 
     public void send(HttpExchange exchange, BrokerError error, Map<String, String> extraHeaders)
             throws IOException {
+
+        sent.accept(error);
 
         byte[] body = body(error, clock.instant());
 

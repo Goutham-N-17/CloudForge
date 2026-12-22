@@ -12,6 +12,7 @@ import com.cloudforge.controlplane.config.NodeProperties;
 import com.cloudforge.controlplane.config.SecurityProperties;
 import com.cloudforge.controlplane.config.HealthMonitorProperties;
 import com.cloudforge.controlplane.config.MetricRetentionProperties;
+import com.cloudforge.controlplane.config.MonitoringProperties;
 import com.cloudforge.controlplane.config.OperatorProperties;
 import com.cloudforge.controlplane.config.ProvisioningProperties;
 import com.cloudforge.controlplane.config.StorageProperties;
@@ -25,6 +26,7 @@ import com.cloudforge.controlplane.config.WorkloadProperties;
         MetricRetentionProperties.class,
         OperatorProperties.class,
         GatewayProperties.class,
+        MonitoringProperties.class,
         ProvisioningProperties.class,
         StorageProperties.class,
         WorkloadProperties.class

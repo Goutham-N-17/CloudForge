@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -76,6 +77,8 @@ public final class GatewayServer implements AutoCloseable {
     private final ErrorResponses errors;
     private final Consumer<String> log;
     private final Duration shutdownGrace;
+    private final int maxConcurrentRequests;
+    private final Optional<MetricsEndpoint> metrics;
 
     private GatewayServer(
             HttpServer server,
@@ -84,10 +87,13 @@ public final class GatewayServer implements AutoCloseable {
             RouteDispatcher dispatcher,
             ErrorResponses errors,
             Consumer<String> log,
-            Duration shutdownGrace
+            Duration shutdownGrace,
+            Optional<MetricsEndpoint> metrics
     ) {
         this.server = server;
         this.executor = executor;
+        this.maxConcurrentRequests = maxConcurrentRequests;
+        this.metrics = metrics;
         this.permits = new Semaphore(maxConcurrentRequests);
         this.dispatcher = dispatcher;
         this.errors = errors;
@@ -113,13 +119,29 @@ public final class GatewayServer implements AutoCloseable {
             Consumer<String> log,
             Duration shutdownGrace
     ) throws IOException {
+        return start(address, maxConcurrentRequests, dispatcher, errors, log, shutdownGrace, Optional.empty());
+    }
+
+    /**
+     * Starts a listener that also answers the metrics endpoint, if one
+     * is given.
+     */
+    public static GatewayServer start(
+            InetSocketAddress address,
+            int maxConcurrentRequests,
+            RouteDispatcher dispatcher,
+            ErrorResponses errors,
+            Consumer<String> log,
+            Duration shutdownGrace,
+            Optional<MetricsEndpoint> metrics
+    ) throws IOException {
 
         if (maxConcurrentRequests < 1) {
             throw new IllegalArgumentException("At least one concurrent request is required");
         }
 
         return start(address, maxConcurrentRequests, dispatcher, errors, log, shutdownGrace,
-                requestExecutor(maxConcurrentRequests + EXTRA_THREADS, QUEUE_CAPACITY));
+                requestExecutor(maxConcurrentRequests + EXTRA_THREADS, QUEUE_CAPACITY), metrics);
     }
 
     static GatewayServer start(
@@ -131,8 +153,23 @@ public final class GatewayServer implements AutoCloseable {
             Duration shutdownGrace,
             ExecutorService executor
     ) throws IOException {
+        return start(address, maxConcurrentRequests, dispatcher, errors, log, shutdownGrace, executor,
+                Optional.empty());
+    }
+
+    static GatewayServer start(
+            InetSocketAddress address,
+            int maxConcurrentRequests,
+            RouteDispatcher dispatcher,
+            ErrorResponses errors,
+            Consumer<String> log,
+            Duration shutdownGrace,
+            ExecutorService executor,
+            Optional<MetricsEndpoint> metrics
+    ) throws IOException {
 
         Objects.requireNonNull(address, "Address is required");
+        Objects.requireNonNull(metrics, "Metrics endpoint is required, empty when absent");
         Objects.requireNonNull(dispatcher, "Dispatcher is required");
         Objects.requireNonNull(errors, "Error responses are required");
         Objects.requireNonNull(log, "Log is required");
@@ -156,7 +193,7 @@ public final class GatewayServer implements AutoCloseable {
         }
 
         GatewayServer gateway = new GatewayServer(
-                server, executor, maxConcurrentRequests, dispatcher, errors, log, shutdownGrace);
+                server, executor, maxConcurrentRequests, dispatcher, errors, log, shutdownGrace, metrics);
 
         server.createContext("/", gateway::handle);
         server.setExecutor(executor);
@@ -249,6 +286,14 @@ public final class GatewayServer implements AutoCloseable {
                 && target.getRawAuthority() == null
                 && HEALTH_PATH.equals(target.getRawPath())) {
             health(exchange, method);
+            return;
+        }
+
+        if (metrics.isPresent()
+                && !target.isAbsolute()
+                && target.getRawAuthority() == null
+                && MetricsEndpoint.PATH.equals(target.getRawPath())) {
+            metrics.get().handle(exchange, method, maxConcurrentRequests - permits.availablePermits());
             return;
         }
 

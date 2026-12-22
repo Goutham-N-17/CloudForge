@@ -58,6 +58,15 @@ management:
   endpoint:
     health:
       show-details: never
+      # Liveness reports only that the process runs; readiness adds the
+      # platform database. Node and workload health are in the APIs.
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
 
 logging:
   level:
@@ -134,6 +143,12 @@ cloudforge:
       database: ${CLOUDFORGE_MANAGED_POSTGRES_DATABASE:postgres}
       username: ${CLOUDFORGE_PROVISIONER_USER:cloudforge_provisioner}
       password: ${CLOUDFORGE_PROVISIONER_PASSWORD:}
+
+  # Metrics at /api/v1/monitoring/metrics, only with the monitoring token.
+  monitoring:
+    token-hash: ${CLOUDFORGE_MONITORING_TOKEN_HASH:}
+    state-enabled: ${CLOUDFORGE_MONITORING_STATE_ENABLED:true}
+    state-refresh-ms: ${CLOUDFORGE_MONITORING_STATE_REFRESH_MS:15000}
 
   workload:
     headroom-cpu-millicores: ${CLOUDFORGE_WORKLOAD_HEADROOM_CPU_MILLICORES:500}

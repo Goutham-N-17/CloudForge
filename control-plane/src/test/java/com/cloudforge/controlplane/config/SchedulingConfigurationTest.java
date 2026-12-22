@@ -121,6 +121,45 @@ class SchedulingConfigurationTest {
 
 
     @Test
+    void shouldCreateMonitoringSchedulerOnlyWhenStateSamplingIsEnabled() {
+
+        webRunner.withPropertyValues(
+                "cloudforge.monitoring.state-enabled=true"
+        ).run(context -> {
+
+            assertNull(context.getStartupFailure());
+
+            assertEquals(
+                    "cloudforge-monitoring-",
+                    context.getBean(
+                            "monitoringTaskScheduler",
+                            ThreadPoolTaskScheduler.class
+                    ).getThreadNamePrefix()
+            );
+        });
+
+        webRunner.withPropertyValues(
+                "cloudforge.monitoring.state-enabled=false"
+        ).run(context -> {
+
+            assertNull(context.getStartupFailure());
+
+            assertFalse(
+                    context.containsBean(
+                            "monitoringTaskScheduler"
+                    )
+            );
+        });
+
+        webRunner.run(context -> assertFalse(
+                context.containsBean(
+                        "monitoringTaskScheduler"
+                )
+        ));
+    }
+
+
+    @Test
     void shouldDisableBothDedicatedSchedulers() {
 
         webRunner.withPropertyValues(

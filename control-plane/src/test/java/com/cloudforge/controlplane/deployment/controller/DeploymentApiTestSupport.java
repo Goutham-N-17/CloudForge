@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * HTTP calls of an operator and of a Node Agent.
  */
 @AutoConfigureMockMvc
-abstract class DeploymentApiTestSupport
+public abstract class DeploymentApiTestSupport
         extends WorkloadDatabaseTestSupport {
 
     protected static final String DEPLOYMENTS =

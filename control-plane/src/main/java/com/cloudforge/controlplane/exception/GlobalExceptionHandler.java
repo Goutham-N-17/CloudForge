@@ -5,6 +5,7 @@ import com.cloudforge.controlplane.auth.exception.AuthenticationException;
 import com.cloudforge.controlplane.auth.exception.CredentialConflictException;
 import com.cloudforge.controlplane.auth.exception.EnrollmentTokenException;
 import com.cloudforge.controlplane.auth.exception.GatewayAuthenticationException;
+import com.cloudforge.controlplane.auth.exception.MonitoringAuthenticationException;
 import com.cloudforge.controlplane.auth.exception.NodeAccessDeniedException;
 import com.cloudforge.controlplane.auth.exception.OperatorAuthenticationException;
 import com.cloudforge.controlplane.auth.exception.ProjectAccessException;
@@ -143,6 +144,33 @@ public class GlobalExceptionHandler {
                                 HttpStatus.UNAUTHORIZED,
                                 "AUTHENTICATION_FAILED",
                                 "Gateway authentication failed",
+                                request,
+                                headers);
+        }
+
+        // ==========================================
+        // Monitoring authentication
+        // ==========================================
+
+        @ExceptionHandler(MonitoringAuthenticationException.class)
+        public ResponseEntity<ApiErrorResponse> handleMonitoringAuthentication(
+
+                        MonitoringAuthenticationException exception,
+
+                        HttpServletRequest request
+
+        ) {
+
+                HttpHeaders headers = new HttpHeaders();
+
+                headers.set(
+                                HttpHeaders.WWW_AUTHENTICATE,
+                                "Bearer");
+
+                return buildResponse(
+                                HttpStatus.UNAUTHORIZED,
+                                "AUTHENTICATION_FAILED",
+                                "Monitoring authentication failed",
                                 request,
                                 headers);
         }

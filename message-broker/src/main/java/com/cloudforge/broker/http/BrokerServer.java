@@ -21,6 +21,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
@@ -92,6 +93,9 @@ public final class BrokerServer implements AutoCloseable {
     private final Consumer<String> log;
     private final Duration shutdownGrace;
     private final LongSupplier unavailablePartitions;
+    private final int maxConcurrentRequests;
+    private final Optional<MetricsEndpoint> metrics;
+    private final BiConsumer<Integer, Duration> apiRequests;
 
     private BrokerServer(
             HttpServer server,
@@ -102,10 +106,15 @@ public final class BrokerServer implements AutoCloseable {
             ErrorResponses errors,
             Consumer<String> log,
             Duration shutdownGrace,
-            LongSupplier unavailablePartitions
+            LongSupplier unavailablePartitions,
+            Optional<MetricsEndpoint> metrics,
+            BiConsumer<Integer, Duration> apiRequests
     ) {
         this.server = server;
         this.executor = executor;
+        this.maxConcurrentRequests = maxConcurrentRequests;
+        this.metrics = metrics;
+        this.apiRequests = apiRequests;
         this.permits = new Semaphore(maxConcurrentRequests);
         this.authenticator = authenticator;
         this.dispatcher = dispatcher;
@@ -145,8 +154,31 @@ public final class BrokerServer implements AutoCloseable {
             Duration shutdownGrace,
             LongSupplier unavailablePartitions
     ) throws IOException {
+        return start(address, maxConcurrentRequests, authenticator, dispatcher, errors, log, shutdownGrace,
+                unavailablePartitions, Optional.empty(), (status, time) -> { });
+    }
+
+    /**
+     * Starts a server that also answers the metrics endpoint, if one is
+     * given, and tells of the status and the time of every request
+     * below /api/v1.
+     */
+    public static BrokerServer start(
+            InetSocketAddress address,
+            int maxConcurrentRequests,
+            BrokerAuthenticator authenticator,
+            ApiDispatcher dispatcher,
+            ErrorResponses errors,
+            Consumer<String> log,
+            Duration shutdownGrace,
+            LongSupplier unavailablePartitions,
+            Optional<MetricsEndpoint> metrics,
+            BiConsumer<Integer, Duration> apiRequests
+    ) throws IOException {
 
         Objects.requireNonNull(address, "Address is required");
+        Objects.requireNonNull(metrics, "Metrics endpoint is required, empty when absent");
+        Objects.requireNonNull(apiRequests, "Request listener is required");
         Objects.requireNonNull(authenticator, "Authenticator is required");
         Objects.requireNonNull(dispatcher, "Dispatcher is required");
         Objects.requireNonNull(errors, "Error responses are required");
@@ -174,7 +206,8 @@ public final class BrokerServer implements AutoCloseable {
         }
 
         BrokerServer broker = new BrokerServer(server, executor, maxConcurrentRequests,
-                authenticator, dispatcher, errors, log, shutdownGrace, unavailablePartitions);
+                authenticator, dispatcher, errors, log, shutdownGrace, unavailablePartitions,
+                metrics, apiRequests);
 
         server.createContext("/", broker::handle);
         server.setExecutor(executor);
@@ -302,6 +335,11 @@ public final class BrokerServer implements AutoCloseable {
             return;
         }
 
+        if (metrics.isPresent() && MetricsEndpoint.PATH.equals(path)) {
+            metrics.get().handle(exchange, method, maxConcurrentRequests - permits.availablePermits());
+            return;
+        }
+
         if (!path.equals(API_PREFIX) && !path.startsWith(API_PREFIX + "/")) {
             errors.send(exchange, BrokerError.NOT_FOUND);
             return;
@@ -324,6 +362,8 @@ public final class BrokerServer implements AutoCloseable {
             return;
         }
 
+        long started = System.nanoTime();
+
         try {
             Optional<Principal> principal =
                     authenticator.authenticate(exchange.getRequestHeaders().get("Authorization"));
@@ -338,6 +378,8 @@ public final class BrokerServer implements AutoCloseable {
             }
         } finally {
             permits.release();
+            // -1 when the request failed before an answer was sent.
+            apiRequests.accept(exchange.getResponseCode(), Duration.ofNanos(System.nanoTime() - started));
         }
     }
 

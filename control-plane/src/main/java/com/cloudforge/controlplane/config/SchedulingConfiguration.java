@@ -80,6 +80,23 @@ public class SchedulingConfiguration {
         );
     }
 
+    /**
+     * Dedicated scheduler for the samples of the state of the
+     * platform that the metrics report.
+     */
+    @Bean(name = "monitoringTaskScheduler")
+    @ConditionalOnProperty(
+            prefix = "cloudforge.monitoring",
+            name = "state-enabled",
+            havingValue = "true"
+    )
+    public ThreadPoolTaskScheduler monitoringTaskScheduler() {
+
+        return createScheduler(
+                "cloudforge-monitoring-"
+        );
+    }
+
     private ThreadPoolTaskScheduler createScheduler(
             String threadNamePrefix
     ) {
