@@ -110,6 +110,10 @@ Its responsibilities include:
 - A provisioning worker that creates the role and the database of
   each request on a separate managed PostgreSQL instance with a
   restricted role (D6.02, ADR-220 to ADR-223).
+- Credentials of managed databases: a generated password, returned
+  once and never stored, reaches the managed instance only as a
+  SCRAM-SHA-256 verifier; asking again rotates it and ends the old
+  sessions (D6.03, ADR-224 and ADR-225).
 - Graceful application shutdown.
 
 The persistence infrastructure uses Spring Data JPA,

@@ -3178,3 +3178,45 @@ the last attempt the database is FAILED with that reason.
 | CLOUDFORGE_MANAGED_POSTGRES_DATABASE | postgres | Database for administration on the managed instance |
 | CLOUDFORGE_PROVISIONER_USER | cloudforge_provisioner | Restricted role |
 | CLOUDFORGE_PROVISIONER_PASSWORD | none | Required when provisioning is enabled |
+
+## D6.03 - Credentials
+
+The operator token, or an active token of the project in the path, is
+required. See ADR-224 and ADR-225.
+
+### POST /api/v1/projects/{project}/databases/{databaseId}/credentials
+
+No body. Sets a new password of a READY database and returns it once.
+Response 200 with Cache-Control: no-store:
+
+```json
+{
+  "databaseId": "9b2d4f61-0c3e-4a7b-8f15-2e6a9c0d1b34",
+  "host": "127.0.0.1",
+  "port": 5434,
+  "database": "cfdb_9b2d4f610c3e4a7b8f152e6a9c0d1b34",
+  "username": "cfrole_9b2d4f610c3e4a7b8f152e6a9c0d1b34",
+  "password": "<43 characters, shown only here>",
+  "issuedAt": "2026-12-22T06:00:05Z"
+}
+```
+
+The password is not stored and cannot be read again. Asking again
+replaces it and ends every session that logged in with the earlier
+password. host and port are those the Control Plane uses for the
+managed instance.
+
+| Status | code | Meaning |
+|---|---|---|
+| 404 | RESOURCE_NOT_FOUND | No such project, or no such database in it |
+| 409 | DATABASE_NOT_READY | The database is not READY |
+| 409 | DATABASE_BUSY | Another operation works on the database; repeat |
+| 502 | MANAGED_SERVER_ERROR | The managed instance did not complete it, or its objects were changed outside CloudForge |
+| 503 | MANAGED_SERVER_UNAVAILABLE | The managed instance cannot be reached or used |
+| 503 | PROVISIONING_DISABLED | Provisioning is not enabled |
+
+After a 502 or 503 the earlier password may have stopped working;
+ask again.
+
+The database object gains credentialsIssuedAt, the time of the last
+password or null; it never contains a password.

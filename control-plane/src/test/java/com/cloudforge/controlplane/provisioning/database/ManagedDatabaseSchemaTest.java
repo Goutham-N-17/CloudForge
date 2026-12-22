@@ -72,6 +72,27 @@ class ManagedDatabaseSchemaTest {
     }
 
     @Test
+    void shouldUpgradeVersionFiveAndKeepItsRows() {
+
+        assertThat(migrateTo("5")).isEqualTo(5);
+        insertProject();
+        UUID ready = insertRequest();
+        change(ready, "status = 'READY', next_attempt_at = NULL,"
+                + " ready_at = created_at");
+
+        assertThat(migrateTo("6")).isEqualTo(1);
+        assertThat(migrateTo("6")).isZero();
+
+        assertThat(jdbc.queryForObject(
+                "SELECT status || ':' || (credentials_issued_at IS NULL)"
+                        + " FROM " + schema + ".managed_databases"
+                        + " WHERE id = ?",
+                String.class,
+                ready
+        )).isEqualTo("READY:true");
+    }
+
+    @Test
     void shouldAcceptEveryStateOfTheLifecycle() {
 
         prepare();
@@ -85,7 +106,12 @@ class ManagedDatabaseSchemaTest {
                         + " ready_at = created_at",
                 "status = 'FAILED', next_attempt_at = NULL,"
                         + " error_code = 'SERVER_BUSY'",
+                "status = 'READY', next_attempt_at = NULL,"
+                        + " ready_at = created_at,"
+                        + " credentials_issued_at = created_at",
                 "status = 'DELETING', ready_at = created_at",
+                "status = 'DELETING', ready_at = created_at,"
+                        + " credentials_issued_at = now()",
                 "status = 'DELETED', next_attempt_at = NULL,"
                         + " deleted_at = created_at"
         }) {
@@ -115,7 +141,11 @@ class ManagedDatabaseSchemaTest {
             "lifecycle_time | status = 'READY', next_attempt_at = NULL",
             "lifecycle_time | status = 'DELETED', next_attempt_at = NULL",
             "lifecycle_time | deleted_at = created_at",
-            "version | version = -1"
+            "version | version = -1",
+            "credentials | credentials_issued_at = now()",
+            "credentials | status = 'READY', next_attempt_at = NULL,"
+                    + " ready_at = created_at,"
+                    + " credentials_issued_at = created_at - interval '1 s'"
     })
     void shouldRefuseAnInvalidRow(String constraint, String change) {
 
@@ -156,7 +186,7 @@ class ManagedDatabaseSchemaTest {
     // ========================================================
 
     private void prepare() {
-        assertThat(migrateTo("5")).isEqualTo(5);
+        assertThat(migrateTo("6")).isEqualTo(6);
         insertProject();
     }
 

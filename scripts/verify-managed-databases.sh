@@ -5,17 +5,19 @@ set -euo pipefail
 # ============================================================
 # CloudForge managed database verification
 #
-# Provisions databases on a disposable managed PostgreSQL
-# instance, which the tests start with the shipped init script
-# and remove again, and confirms that containers and volumes
-# which do not belong to the test remain unchanged.
+# Provisions databases and issues their credentials on disposable
+# managed PostgreSQL instances, which the tests start with the
+# shipped init script and remove again, and confirms that
+# containers and volumes which do not belong to the tests remain
+# unchanged.
 # ============================================================
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 cd "$ROOT_DIR"
 
-REPORT="$ROOT_DIR/control-plane/target/surefire-reports/TEST-com.cloudforge.controlplane.provisioning.server.PostgresManagedServerIntegrationTest.xml"
+REPORTS="$ROOT_DIR/control-plane/target/surefire-reports"
+PACKAGE="com.cloudforge.controlplane.provisioning.server"
 
 DOCKER=(/usr/bin/docker --host unix:///var/run/docker.sock)
 
@@ -53,7 +55,7 @@ BEFORE="$(describe_docker_host)"
 # 3. Remove any stale test report
 # ============================================================
 
-rm -f "$REPORT"
+rm -f "$REPORTS/TEST-$PACKAGE.PostgresManagedServer"*IntegrationTest.xml
 
 # ============================================================
 # 4. Execute the tests against real Docker
@@ -62,7 +64,7 @@ rm -f "$REPORT"
 TEST_EXIT=0
 
 ./mvnw -B -pl control-plane -am \
-    -Dtest=PostgresManagedServerIntegrationTest \
+    -Dtest='PostgresManagedServer*IntegrationTest' \
     -Dsurefire.failIfNoSpecifiedTests=false \
     -Dcloudforge.managed-postgres.enabled=true \
     test || TEST_EXIT=$?
@@ -92,26 +94,43 @@ fi
 # 6. Verify fresh test report
 # ============================================================
 
-python3 - "$REPORT" <<'PY'
+python3 - "$REPORTS" "$PACKAGE" <<'PY'
 
 import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-report = Path(sys.argv[1])
+reports = Path(sys.argv[1])
+package = sys.argv[2]
 
-if not report.is_file():
-    raise SystemExit("ERROR: Managed database test report was not generated")
+# Tests of each class: provisioning, then credentials.
+classes = {
+    "PostgresManagedServerIntegrationTest": 9,
+    "PostgresManagedServerCredentialsIntegrationTest": 8,
+}
 
-root = ET.parse(report).getroot()
-cases = root.findall("testcase")
+cases = []
+tests = failures = errors = skipped = 0
 
-tests = int(root.attrib["tests"])
-failures = int(root.attrib["failures"])
-errors = int(root.attrib["errors"])
-skipped = int(root.attrib["skipped"])
+for name, count in classes.items():
 
-expected = 9
+    report = reports / f"TEST-{package}.{name}.xml"
+
+    if not report.is_file():
+        raise SystemExit(f"ERROR: Test report of {name} was not generated")
+
+    root = ET.parse(report).getroot()
+
+    if int(root.attrib["tests"]) != count:
+        raise SystemExit(f"ERROR: {name} ran {root.attrib['tests']} tests, expected {count}")
+
+    cases += root.findall("testcase")
+    tests += int(root.attrib["tests"])
+    failures += int(root.attrib["failures"])
+    errors += int(root.attrib["errors"])
+    skipped += int(root.attrib["skipped"])
+
+expected = sum(classes.values())
 
 print("=" * 60)
 print("CLOUDFORGE MANAGED DATABASE SUMMARY")
@@ -141,7 +160,9 @@ if (
     or failures != 0
     or errors != 0
     or skipped != 0
-    or len({case.attrib["name"] for case in cases}) != expected
+    or len({
+        (case.attrib["classname"], case.attrib["name"]) for case in cases
+    }) != expected
 ):
     raise SystemExit("MANAGED DATABASE VERIFICATION FAILED")
 

@@ -5551,3 +5551,72 @@ init script that operators use.
 
 **Consequence:** Plain clean verify skips this test by design, like
 the Docker runtime test.
+
+## ADR-224 - Credentials of Managed Databases
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** The role of a managed database needs a password. A stored
+password could leak with the platform database or its backups, and a
+statement log of the managed instance would record a password sent in
+ALTER ROLE.
+
+**Decision:** POST
+/api/v1/projects/{project}/databases/{databaseId}/credentials, with
+the operator token or a token of the project, sets the password of a
+READY database. The password is 32 bytes from SecureRandom, 43
+characters of URL-safe Base64. The Control Plane turns it into a
+SCRAM-SHA-256 verifier with a random salt and sends only the verifier,
+in ALTER ROLE ... WITH LOGIN PASSWORD. Before that it checks the
+identity of the server and the restricted role, takes the session
+lock of the database, and requires the role and the database that
+provisioning created: the marker, no attribute beyond LOGIN, no
+membership of another role, CONNECT for the role only and the database
+open. Otherwise nothing changes. The answer contains host, port,
+database, username and password, only in its body and with
+Cache-Control: no-store. Only credentials_issued_at is stored,
+migration V6; the password is in no column, URL, header, log or
+exception message.
+
+**Rationale:** 256 random bits make a verifier that leaks from a log
+useless for guessing the password. A password that exists only in one
+answer cannot leak from CloudForge later.
+
+**Consequence:** A lost answer cannot be retrieved. The client asks
+again, which replaces the password.
+
+## ADR-225 - Rotation and Separation of Credentials
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** A password that was lost or leaked must be replaced, and
+a session that logged in with it must not continue. Project, platform
+and administration credentials must not be mixed.
+
+**Decision:** Asking again is the rotation: it sets a new password and
+ends every session of the role through pg_signal_backend, and it fails
+if a session remains. The platform database is not locked while the
+managed instance works; two requests for one database at the same
+time are kept apart by the session lock of the managed instance, and
+the second is answered with 409 DATABASE_BUSY. The time is stored
+after the change, only if the database is still READY. A failed
+request, 503 MANAGED_SERVER_UNAVAILABLE or 502 MANAGED_SERVER_ERROR,
+may already have replaced the password; the client asks again. The
+Control Plane holds only the password of cloudforge_provisioner, from
+the environment; .env.example holds placeholders. A project holds only
+the password of its own role. The init script turns off the logging of
+statement text for the transaction that sets the password of the
+provisioner, which psql places into the statement.
+
+**Rationale:** A rotation that leaves sessions open revokes nothing.
+Keeping the platform database unlocked keeps the rule that no platform
+transaction waits for the managed instance.
+
+**Consequence:** A rotation disconnects the clients of the role; they
+log in again with the new password. Passwords do not expire, a role
+has one password, and nothing rotates on a schedule. Credentials are
+revoked at deletion in D6.04.

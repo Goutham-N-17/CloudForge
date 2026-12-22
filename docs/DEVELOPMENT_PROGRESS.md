@@ -5648,8 +5648,8 @@ D5.12 was merged through pull request #58.
 |---|---|
 | D6.00 Baseline inspection and architecture review | Complete |
 | D6.01 Provisioning design and contracts | Completed |
-| D6.02 PostgreSQL provisioning | Implemented |
-| D6.03 Credential security | Pending |
+| D6.02 PostgreSQL provisioning | Completed |
+| D6.03 Credential security | Implemented |
 | D6.04 Managed database lifecycle | Pending |
 | D6.05 Storage allocation metadata | Pending |
 | D6.06 RAID feasibility and safety gate | Pending |
@@ -5806,3 +5806,76 @@ disposable managed PostgreSQL for every mutation.
 | Packaged broker runtime checks | 115/115 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 4 min 44 s |
+
+D6.02 was merged through pull request #60.
+
+## D6.03 - Credential Security
+
+Added the credentials of managed databases. A project receives the
+login of a ready database once; the password is generated for that
+answer, reaches the managed instance only as a SCRAM-SHA-256 verifier
+and is never stored. Asking again replaces it and ends the sessions
+of the old one. See ADR-224 and ADR-225.
+
+| Requirement | Tests |
+|---|---|
+| The role reaches only its own database, and only after credentials are issued | PostgresManagedServerCredentialsIntegrationTest |
+| A new password replaces the old one and ends its sessions | PostgresManagedServerCredentialsIntegrationTest, ManagedDatabaseCredentialApiIntegrationTest |
+| No password reaches the log of the managed instance, the provisioner's included | PostgresManagedServerCredentialsIntegrationTest |
+| Objects that were changed, removed or are in use are left as they are | PostgresManagedServerCredentialsIntegrationTest |
+| The password is returned once, only in the body, and stored nowhere | ManagedDatabaseCredentialApiIntegrationTest |
+| Only the project and the operator receive credentials, only of a ready database | ManagedDatabaseCredentialApiIntegrationTest |
+| Failures of the managed instance are reported without the password | ManagedDatabaseCredentialApiIntegrationTest |
+| Only a verifier with a random salt is sent | PostgresManagedServerVerifierTest |
+| Only the time is stored, never before READY | ManagedDatabaseSchemaTest, ManagedDatabaseTest |
+
+Not implemented: expiry of passwords, several passwords per role and
+scheduled rotation. Credentials are revoked at deletion in D6.04.
+
+Each safeguard was broken on purpose, one at a time in a throwaway
+copy; the tests caught 20 of 20. The real-server tests ran against a
+disposable managed PostgreSQL that logs every statement.
+
+| Safeguard removed | Caught by |
+|---|---|
+| The password is sent instead of its verifier | shouldKeepPasswordsOutOfTheServerLog |
+| The role is not allowed to log in | shouldLetTheRoleReachOnlyItsOwnDatabase |
+| Sessions of the old password are kept | shouldReplaceThePasswordAndEndItsSessions |
+| A role without the marker is accepted | shouldNotTouchARoleItDidNotCreate |
+| A role with another membership is accepted | shouldNotTouchARoleItDidNotCreate |
+| Missing objects are not detected | shouldReportObjectsThatNoLongerExist |
+| Isolation is not checked before the password | shouldRefuseADatabaseThatIsNoLongerIsolated |
+| A busy database is not excluded | shouldWaitForAnotherOperation |
+| Server and role are not checked before the password | shouldRefuseThePlatformServerAndASuperuser |
+| The provisioner password reaches the statement log | shouldKeepPasswordsOutOfTheServerLog |
+| Credentials of a database that is not ready | shouldRefuseADatabaseThatIsNotReady |
+| The time is stored for a database being deleted | shouldNotRecordCredentialsOfADatabaseThatIsBeingDeleted |
+| A database of another project is reachable | shouldRefuseEveryoneButTheProjectAndTheOperator |
+| The password is written to the log | shouldReturnAPasswordOnceAndStoreOnlyItsTime |
+| The time of the password is not stored | shouldReturnAPasswordOnceAndStoreOnlyItsTime, shouldReplaceThePasswordWhenAskedAgain |
+| A busy database is reported as a server error | shouldReportAFailureOfTheManagedServer |
+| The answer may be stored by caches | shouldReturnAPasswordOnceAndStoreOnlyItsTime |
+| The password is in the text of the answer | ManagedDatabaseCredentialsResponseTest |
+| Credentials are recorded before READY | ManagedDatabaseTest |
+| The schema accepts credentials before READY | ManagedDatabaseSchemaTest |
+
+| Verification | Result |
+|---|---:|
+| New tests | 29 |
+| Maven clean verify tests | 10947 |
+| Passed during clean verify | 10872 |
+| Skipped by design during clean verify | 75 |
+| Failures and errors | 0 |
+| Test suites | 349 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 17/17 |
+| Provisioning tests, 10 runs on one CPU | 10 x 166, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6770, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance | 48/48 |
+| Packaged broker runtime checks | 115/115 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 52 s |

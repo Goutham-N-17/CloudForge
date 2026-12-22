@@ -426,6 +426,16 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
                 throw new ManagedServerException(reason);
             }
         }
+
+        @Override
+        public void issueCredentials(
+                ManagedObjects objects,
+                char[] password
+        ) {
+            throw new UnsupportedOperationException(
+                    "The worker issues no credentials"
+            );
+        }
     }
 
     static final class MutableClock extends Clock {

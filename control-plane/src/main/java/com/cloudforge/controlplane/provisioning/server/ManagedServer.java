@@ -24,4 +24,17 @@ public interface ManagedServer {
      * @throws ManagedServerException if it did not finish
      */
     void provision(ManagedObjects objects);
+
+    /**
+     * Sets a new password of the role and allows it to log in.
+     * Sessions that logged in with an earlier password are ended.
+     *
+     * Only the SCRAM-SHA-256 verifier of the password reaches the
+     * server, so a statement log cannot contain the password.
+     *
+     * @param password the new password; it is not kept
+     * @throws ManagedServerException if the password was not set;
+     *         the earlier password may then have stopped working
+     */
+    void issueCredentials(ManagedObjects objects, char[] password);
 }

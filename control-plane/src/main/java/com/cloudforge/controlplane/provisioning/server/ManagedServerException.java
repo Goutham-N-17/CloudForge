@@ -32,7 +32,13 @@ public final class ManagedServerException
          * An object with the generated name exists that was not
          * created for this managed database. It is never changed.
          */
-        UNEXPECTED_OBJECT(false);
+        UNEXPECTED_OBJECT(false),
+
+        /**
+         * The role or the database of a ready managed database no
+         * longer exists on the server.
+         */
+        OBJECT_MISSING(false);
 
         private final boolean retryable;
 

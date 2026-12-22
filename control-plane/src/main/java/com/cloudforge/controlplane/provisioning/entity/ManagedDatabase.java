@@ -90,6 +90,10 @@ public class ManagedDatabase {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /** Time of the last password; the password is never stored. */
+    @Column(name = "credentials_issued_at")
+    private Instant credentialsIssuedAt;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
@@ -197,6 +201,22 @@ public class ManagedDatabase {
         touch(now);
     }
 
+    /**
+     * Records that a new password of the role was set on the
+     * managed server. Only a ready database has credentials.
+     */
+    public void recordCredentials(Instant now) {
+        if (status != ManagedDatabaseStatus.READY) {
+            throw new IllegalStateException(
+                    "A managed database that is " + status
+                            + " has no credentials"
+            );
+        }
+
+        touch(now);
+        credentialsIssuedAt = now;
+    }
+
     private void moveTo(ManagedDatabaseStatus next) {
         if (!status.canBecome(next)) {
             throw invalidTransition(next);
@@ -297,5 +317,9 @@ public class ManagedDatabase {
 
     public Instant getDeletedAt() {
         return deletedAt;
+    }
+
+    public Instant getCredentialsIssuedAt() {
+        return credentialsIssuedAt;
     }
 }

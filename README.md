@@ -21,7 +21,7 @@ platform services.
 | Day 05 - Persistent Event Broker | Completed |
 | Day 06 - Managed Infrastructure and Monitoring | In progress |
 
-Current milestone: D6.02 - PostgreSQL Provisioning.
+Current milestone: D6.03 - Credential Security.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -485,6 +485,12 @@ template1 to every other role. The Control Plane connects only
 with that role and refuses to start if the settings name the
 platform database server.
 
+A project receives the login of a ready database from
+POST /api/v1/projects/{project}/databases/{databaseId}/credentials.
+The password is generated for that answer and never stored;
+asking again replaces it and ends the sessions of the old one.
+Only its SCRAM-SHA-256 verifier reaches the managed instance.
+
 ## Build and Test
 
 From Windows PowerShell in the project root, load the
@@ -914,10 +920,12 @@ Managed database provisioning acceptance:
 
     bash scripts/verify-managed-databases.sh
 
-The tests start a disposable managed PostgreSQL with the shipped
-init script, provision databases on it, interrupt provisioning at
-every statement and remove the container. The script fails if any
-other container or volume changes.
+The tests start disposable managed PostgreSQL instances with the
+shipped init script and every statement logged, provision databases
+on them, interrupt provisioning at every statement, issue and
+replace credentials, check that no password reaches the log of the
+server and remove the containers. The script fails if any other
+container or volume changes.
 
 Broker benchmark, run on request and not in CI, after a full
 build:
@@ -1040,7 +1048,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 223 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
+The project documents 225 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
 
 ## Security and Development Notes
 
