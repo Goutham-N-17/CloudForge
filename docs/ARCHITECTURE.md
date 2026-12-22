@@ -127,6 +127,9 @@ Its responsibilities include:
 - Disposable storage preparation: three 256 MiB files attached as
   loop devices, each checked against its backing file, then detached
   and deleted (D6.07, ADR-230).
+- RAID 1 redundancy prototype on those files: mirror, fail a member,
+  read degraded, rebuild onto a replacement and compare checksums;
+  managed databases do not use the array (D6.08, ADR-230).
 - Graceful application shutdown.
 
 The persistence infrastructure uses Spring Data JPA,

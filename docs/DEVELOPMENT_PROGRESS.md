@@ -5653,8 +5653,8 @@ D5.12 was merged through pull request #58.
 | D6.04 Managed database lifecycle | Completed |
 | D6.05 Storage allocation metadata | Completed |
 | D6.06 RAID feasibility and safety gate | Completed |
-| D6.07 Disposable storage preparation | Implemented |
-| D6.08 RAID redundancy prototype | Pending |
+| D6.07 Disposable storage preparation | Completed |
+| D6.08 RAID redundancy prototype | Implemented |
 | D6.09 Operational metrics | Pending |
 | D6.10 Structured logging and audit | Pending |
 | D6.11 Monitoring visualization and validation | Pending |
@@ -6160,3 +6160,90 @@ The last line counts the test directories left behind.
 | Packaged broker runtime checks | 115/115 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 47 s |
+
+D6.07 was merged through pull request #65.
+
+## D6.08 - RAID Redundancy Prototype
+
+Added the mode mirror to scripts/demo-raid-redundancy.sh, as ADR-230
+allows. mdadm 4.3 was installed in Ubuntu without recommended
+packages. Run as root, the script prepares the three test files as in
+D6.07, loads the RAID 1 personality, builds a RAID 1 array with
+metadata 1.2 from member-a and member-b, creates an ext4 filesystem,
+mounts it at /mnt/cloudforge-raid-test and writes 64 MiB of random
+data. It then fails and removes member-b, remounts and reads the data
+from the degraded array, adds replacement as new member, waits for
+the rebuild, remounts and reads the data again, and finally unmounts,
+stops the array, detaches the devices and deletes the files. Before
+every step that addresses a device, the device must be backed by its
+test file, and the array must consist of exactly the expected
+devices. The health ignores whether a write is pending: md reports a
+degraded array right after a write as active,degraded and later as
+clean,degraded.
+
+Run as root on the development machine, between two snapshots of the
+block devices, attached loop devices, md arrays, test paths and
+mounts:
+
+```text
+--- before
+block devices: sda disk 388.6M;sdb disk 186M;sdc disk 2G;sdd disk 1T;
+attached loop devices: 0
+md arrays: 0
+test paths: 0
+mounts: b35b2fcc6d5e
+--- run
+PASS member-a.img attached, backing file, bytes, mount point: /var/tmp/cloudforge-raid-test/member-a.img 268435456 none
+PASS member-b.img attached, backing file, bytes, mount point: /var/tmp/cloudforge-raid-test/member-b.img 268435456 none
+PASS replacement.img attached, backing file, bytes, mount point: /var/tmp/cloudforge-raid-test/replacement.img 268435456 none
+PASS array built, level, health, active members: raid1 optimal 2
+PASS synthetic data written: 67108864
+PASS member failed and removed, level, health, active members: raid1 degraded 1
+PASS data readable while degraded: add66abfba14605fbbd5b7a2d9ff63408c4682ccd35452e26ed38ab369930360
+PASS array rebuilt, level, health, active members: raid1 optimal 2
+PASS replacement is a member: 1
+PASS data unchanged after rebuild: add66abfba14605fbbd5b7a2d9ff63408c4682ccd35452e26ed38ab369930360
+PASS array stopped: 0
+PASS loop devices detached: 0
+PASS test files deleted: 0
+PASS mount point removed: absent
+RAID mirror checks: 14 passed, 0 failed
+exit=0
+--- after
+block devices: sda disk 388.6M;sdb disk 186M;sdc disk 2G;sdd disk 1T;
+attached loop devices: 0
+md arrays: 0
+test paths: 0
+mounts: b35b2fcc6d5e
+state unchanged: yes
+```
+
+| Requirement | Result |
+|---|---|
+| RAID 1 from two loop-backed members | Built, optimal, 2 active members |
+| One member failed and removed | Degraded, 1 active member |
+| Data while degraded | Checksum equal to the written data |
+| Rebuild onto the replacement file | Optimal, 2 active members, replacement in sync |
+| Data after the rebuild | Checksum equal to the written data |
+| Cleanup | Array stopped, 0 loop devices, 0 test paths, mounts unchanged |
+| Physical disks, WSL block devices, existing arrays | Not touched |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 10994 |
+| Passed during clean verify | 10909 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 354 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 203, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6770, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance | 80/80 |
+| Packaged broker runtime checks | 115/115 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 14 s |
