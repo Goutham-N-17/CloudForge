@@ -63,6 +63,23 @@ public class SchedulingConfiguration {
         );
     }
 
+    /**
+     * Dedicated scheduler for the provisioning of managed
+     * databases, which waits for another PostgreSQL instance.
+     */
+    @Bean(name = "provisioningTaskScheduler")
+    @ConditionalOnProperty(
+            prefix = "cloudforge.provisioning",
+            name = {"enabled", "worker.enabled"},
+            havingValue = "true"
+    )
+    public ThreadPoolTaskScheduler provisioningTaskScheduler() {
+
+        return createScheduler(
+                "cloudforge-provisioning-"
+        );
+    }
+
     private ThreadPoolTaskScheduler createScheduler(
             String threadNamePrefix
     ) {

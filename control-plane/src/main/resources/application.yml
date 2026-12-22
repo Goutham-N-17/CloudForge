@@ -115,6 +115,20 @@ cloudforge:
   provisioning:
     enabled: ${CLOUDFORGE_PROVISIONING_ENABLED:false}
     max-databases-per-project: ${CLOUDFORGE_PROVISIONING_MAX_DATABASES_PER_PROJECT:5}
+    max-attempts: ${CLOUDFORGE_PROVISIONING_MAX_ATTEMPTS:8}
+    operation-timeout-seconds: ${CLOUDFORGE_PROVISIONING_OPERATION_TIMEOUT_SECONDS:120}
+
+    worker:
+      enabled: ${CLOUDFORGE_PROVISIONING_WORKER_ENABLED:true}
+      interval-ms: ${CLOUDFORGE_PROVISIONING_WORKER_INTERVAL_MS:2000}
+
+    # A different PostgreSQL instance than the platform database.
+    server:
+      host: ${CLOUDFORGE_MANAGED_POSTGRES_HOST:127.0.0.1}
+      port: ${CLOUDFORGE_MANAGED_POSTGRES_PORT:5434}
+      database: ${CLOUDFORGE_MANAGED_POSTGRES_DATABASE:postgres}
+      username: ${CLOUDFORGE_PROVISIONER_USER:cloudforge_provisioner}
+      password: ${CLOUDFORGE_PROVISIONER_PASSWORD:}
 
   workload:
     headroom-cpu-millicores: ${CLOUDFORGE_WORKLOAD_HEADROOM_CPU_MILLICORES:500}

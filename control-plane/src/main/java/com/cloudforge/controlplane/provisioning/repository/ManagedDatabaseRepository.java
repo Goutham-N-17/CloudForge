@@ -3,8 +3,11 @@ package com.cloudforge.controlplane.provisioning.repository;
 import com.cloudforge.controlplane.provisioning.domain.ManagedDatabaseStatus;
 import com.cloudforge.controlplane.provisioning.entity.ManagedDatabase;
 
+import jakarta.persistence.LockModeType;
+
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,7 +18,8 @@ import java.util.UUID;
 
 /**
  * Every query of a caller contains the project, so that a row of
- * another project is not found rather than refused.
+ * another project is not found rather than refused. The queries of
+ * the provisioning worker do not.
  */
 public interface ManagedDatabaseRepository
         extends JpaRepository<ManagedDatabase, UUID> {
@@ -45,6 +49,35 @@ public interface ManagedDatabaseRepository
             UUID projectId,
             Limit limit
     );
+
+    /**
+     * Due work: requested, retried or interrupted. The operation of
+     * an attempt in progress is due when its time ran out.
+     */
+    @Query(value = """
+            SELECT *
+            FROM managed_databases
+            WHERE status IN ('REQUESTED', 'PROVISIONING')
+              AND next_attempt_at <= :now
+            ORDER BY next_attempt_at, id
+            LIMIT 1
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    Optional<ManagedDatabase> findWork(@Param("now") Instant now);
+
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM managed_databases
+                WHERE status IN ('REQUESTED', 'PROVISIONING')
+                  AND next_attempt_at <= :now
+            )
+            """, nativeQuery = true)
+    boolean existsWork(@Param("now") Instant now);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT d FROM ManagedDatabase d WHERE d.id = :id")
+    Optional<ManagedDatabase> findByIdForUpdate(@Param("id") UUID id);
 
     @Query("""
             SELECT d

@@ -21,7 +21,7 @@ platform services.
 | Day 05 - Persistent Event Broker | Completed |
 | Day 06 - Managed Infrastructure and Monitoring | In progress |
 
-Current milestone: D6.01 - Managed Database Contracts.
+Current milestone: D6.02 - PostgreSQL Provisioning.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -383,6 +383,8 @@ schema definitions and persistence invariants.
     |   |-- src/main/java/
     |   |-- src/test/java/
     |   |-- pom.xml
+    |-- infrastructure/
+    |   |-- managed-postgres/
     |-- scripts/
     |   |-- benchmark-broker.sh
     |   |-- benchmark-gateway.sh
@@ -390,6 +392,7 @@ schema definitions and persistence invariants.
     |   |-- demo-workload-lifecycle.sh
     |   |-- verify-command-e2e.sh
     |   |-- verify-docker-runtime.sh
+    |   |-- verify-managed-databases.sh
     |-- docs/
     |-- .github/workflows/
     |-- docker-compose.yml
@@ -458,6 +461,29 @@ The default local PostgreSQL host port is 5433.
 
 Flyway applies the required database migrations
 automatically during application and test startup.
+
+## Start the Managed PostgreSQL
+
+Managed databases of projects live on a second PostgreSQL
+instance, never on the platform database. It is needed only
+when CLOUDFORGE_PROVISIONING_ENABLED is true.
+
+Set MANAGED_POSTGRES_PASSWORD and
+CLOUDFORGE_PROVISIONER_PASSWORD in .env to two different
+strong passwords, then from Ubuntu WSL2 in the project root:
+
+```bash
+docker compose --env-file .env \
+  -f infrastructure/managed-postgres/compose.yml up -d --wait
+```
+
+The instance listens on 127.0.0.1:5434 with its own volume,
+cloudforge_managed_postgres_data. On its first start it creates
+the role cloudforge_provisioner, which may create databases and
+roles but is no superuser, and closes the databases postgres and
+template1 to every other role. The Control Plane connects only
+with that role and refuses to start if the settings name the
+platform database server.
 
 ## Build and Test
 
@@ -884,6 +910,15 @@ Docker workload runtime acceptance:
 This script starts and removes its own labelled containers.
 It fails if any other container or volume changes.
 
+Managed database provisioning acceptance:
+
+    bash scripts/verify-managed-databases.sh
+
+The tests start a disposable managed PostgreSQL with the shipped
+init script, provision databases on it, interrupt provisioning at
+every statement and remove the container. The script fails if any
+other container or volume changes.
+
 Broker benchmark, run on request and not in CI, after a full
 build:
 
@@ -1005,7 +1040,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 219 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
+The project documents 223 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
 
 ## Security and Development Notes
 

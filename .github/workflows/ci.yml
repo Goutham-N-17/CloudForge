@@ -73,6 +73,9 @@ jobs:
       - name: Verify Docker workload runtime
         run: bash scripts/verify-docker-runtime.sh
 
+      - name: Verify managed databases
+        run: bash scripts/verify-managed-databases.sh
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v6

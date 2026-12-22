@@ -106,7 +106,10 @@ Its responsibilities include:
 - Application health monitoring.
 - Project tokens and requests for managed databases (D6.01,
   ADR-216 to ADR-219). The requests are stored as intents in the
-  platform database; nothing is created on a managed instance yet.
+  platform database.
+- A provisioning worker that creates the role and the database of
+  each request on a separate managed PostgreSQL instance with a
+  restricted role (D6.02, ADR-220 to ADR-223).
 - Graceful application shutdown.
 
 The persistence infrastructure uses Spring Data JPA,

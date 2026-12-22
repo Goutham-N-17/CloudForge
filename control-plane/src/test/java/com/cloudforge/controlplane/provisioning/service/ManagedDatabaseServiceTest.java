@@ -29,7 +29,19 @@ class ManagedDatabaseServiceTest {
                 mock(ManagedDatabaseRepository.class);
 
         ManagedDatabaseService service = new ManagedDatabaseService(
-                new ProvisioningProperties(false, 5),
+                new ProvisioningProperties(
+                        false,
+                        5,
+                        8,
+                        120,
+                        new ProvisioningProperties.Server(
+                                "127.0.0.1",
+                                5434,
+                                "postgres",
+                                "cloudforge_provisioner",
+                                "unused"
+                        )
+                ),
                 projects,
                 databases,
                 Clock.systemUTC()
