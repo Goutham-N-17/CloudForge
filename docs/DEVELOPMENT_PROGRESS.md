@@ -5647,8 +5647,8 @@ D5.12 was merged through pull request #58.
 | Task | Status |
 |---|---|
 | D6.00 Baseline inspection and architecture review | Complete |
-| D6.01 Provisioning design and contracts | Implemented |
-| D6.02 PostgreSQL provisioning | Pending |
+| D6.01 Provisioning design and contracts | Completed |
+| D6.02 PostgreSQL provisioning | Implemented |
 | D6.03 Credential security | Pending |
 | D6.04 Managed database lifecycle | Pending |
 | D6.05 Storage allocation metadata | Pending |
@@ -5741,3 +5741,68 @@ copy; the tests caught 12 of 12.
 | Packaged broker runtime checks | 115/115 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 4 min 59 s |
+
+D6.01 was merged through pull request #59.
+
+## D6.02 - PostgreSQL Provisioning
+
+Added the managed PostgreSQL instance, its restricted provisioning
+role and the worker that fulfils stored requests. A request becomes
+READY with a role and a database that only that role can reach;
+the role cannot log in until D6.03. See ADR-220 to ADR-223.
+
+| Requirement | Tests |
+|---|---|
+| A database is reachable only by its own role | PostgresManagedServerIntegrationTest |
+| An attempt interrupted at any of the 9 statements is completed by the next | PostgresManagedServerIntegrationTest |
+| Objects that CloudForge did not create are never changed | PostgresManagedServerIntegrationTest |
+| The platform server and a superuser are refused | PostgresManagedServerIntegrationTest, ManagedServerSettingsCheckTest |
+| Every attempt has one owner and late results are ignored | ProvisioningWorkerIntegrationTest |
+| Retries, limits and outages behave as documented | ProvisioningWorkerIntegrationTest, ManagedDatabaseTest |
+| Only generated names reach the server | ManagedObjectsTest |
+
+Each safeguard was broken on purpose, one at a time in a throwaway
+copy; the tests caught 18 of 18. The real-server tests ran against a
+disposable managed PostgreSQL for every mutation.
+
+| Safeguard removed | Caught by |
+|---|---|
+| A late result of a taken-over attempt is stored | shouldIgnoreTheResultOfAnAttemptThatWasTakenOver |
+| Work is taken without a row lock | shouldGiveEveryAttemptToOneWorker |
+| The attempt limit is ignored | shouldGiveUpAnInterruptedAttemptWithoutAttemptsLeft |
+| A permanent failure is retried | shouldFailAtOnceForAnObjectItDidNotCreate |
+| Work is taken without checking the server | shouldNotSpendAttemptsWhileTheServerCannotBeUsed |
+| Stored times follow a clock that steps back | shouldKeepTimesInOrderWhenTheClockStepsBack |
+| No growing pause between attempts | shouldDoublePauseBetweenAttemptsUpToAMinute |
+| The platform server is accepted | shouldRefuseThePlatformServer |
+| A superuser is accepted | shouldRefuseASuperuser |
+| A role without the marker is adopted | shouldNotTouchObjectsItDidNotCreate |
+| An open database without the marker is adopted | shouldNotTouchObjectsItDidNotCreate |
+| The database stays open to PUBLIC | shouldCreateAnIsolatedDatabase, shouldCompleteEveryInterruptedStep |
+| The public schema stays open to PUBLIC | shouldCreateAnIsolatedDatabase, shouldCompleteEveryInterruptedStep |
+| A concurrent attempt is not excluded | shouldWaitForAnotherAttempt |
+| The role of a project can log in | shouldCreateAnIsolatedDatabase, shouldCompleteEveryInterruptedStep |
+| A refused login counts as a server error | shouldReportAServerThatCannotBeUsed |
+| The platform address is accepted at startup | ManagedServerSettingsCheckTest |
+| Names that were not generated are accepted | ManagedObjectsTest |
+
+| Verification | Result |
+|---|---:|
+| New tests | 57 |
+| Maven clean verify tests | 10918 |
+| Passed during clean verify | 10851 |
+| Skipped by design during clean verify | 67 |
+| Failures and errors | 0 |
+| Test suites | 344 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 9/9 |
+| Provisioning tests, 10 runs on one CPU | 10 x 145, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6770, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance | 24/24 |
+| Packaged broker runtime checks | 115/115 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 4 min 44 s |

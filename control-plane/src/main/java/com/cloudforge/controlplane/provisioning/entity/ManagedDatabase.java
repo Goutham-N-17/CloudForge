@@ -15,6 +15,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -124,6 +125,106 @@ public class ManagedDatabase {
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.updatedAt = createdAt;
         this.nextAttemptAt = createdAt;
+    }
+
+    /**
+     * Starts an attempt, from REQUESTED or after an attempt whose
+     * time ran out. The reason of the last failure is kept.
+     */
+    public void beginAttempt(
+            UUID newOperationId,
+            Instant now,
+            Duration timeout
+    ) {
+        if (status != ManagedDatabaseStatus.PROVISIONING) {
+            moveTo(ManagedDatabaseStatus.PROVISIONING);
+        }
+
+        operationId = Objects.requireNonNull(newOperationId);
+        operationExpiresAt = now.plus(timeout);
+        nextAttemptAt = operationExpiresAt;
+        attemptCount++;
+        touch(now);
+    }
+
+    /** Ends the attempt of a database that now exists. */
+    public void completeProvisioning(Instant now) {
+        moveTo(ManagedDatabaseStatus.READY);
+        endOperation();
+        errorCode = null;
+        nextAttemptAt = null;
+        readyAt = now;
+        touch(now);
+    }
+
+    /**
+     * Ends a failed attempt.
+     *
+     * @param retryAt time of the next attempt, or null to give up
+     */
+    public void failAttempt(
+            String reason,
+            Instant now,
+            Instant retryAt
+    ) {
+        if (status != ManagedDatabaseStatus.PROVISIONING) {
+            throw invalidTransition(status);
+        }
+
+        endOperation();
+        errorCode = Objects.requireNonNull(reason, "reason");
+        touch(now);
+
+        if (retryAt == null) {
+            moveTo(ManagedDatabaseStatus.FAILED);
+            nextAttemptAt = null;
+        } else {
+            nextAttemptAt = retryAt;
+        }
+    }
+
+    /**
+     * Gives up a request whose attempts are used up and whose last
+     * attempt never reported a result.
+     */
+    public void giveUp(Instant now) {
+        moveTo(ManagedDatabaseStatus.FAILED);
+        endOperation();
+        if (errorCode == null) {
+            errorCode = "OPERATION_INTERRUPTED";
+        }
+        nextAttemptAt = null;
+        touch(now);
+    }
+
+    private void moveTo(ManagedDatabaseStatus next) {
+        if (!status.canBecome(next)) {
+            throw invalidTransition(next);
+        }
+        status = next;
+    }
+
+    private IllegalStateException invalidTransition(
+            ManagedDatabaseStatus next
+    ) {
+        return new IllegalStateException(
+                "A managed database cannot change from " + status
+                        + " to " + next
+        );
+    }
+
+    private void endOperation() {
+        operationId = null;
+        operationExpiresAt = null;
+    }
+
+    private void touch(Instant now) {
+        if (now.isBefore(updatedAt)) {
+            throw new IllegalArgumentException(
+                    "A change cannot precede the previous one"
+            );
+        }
+        updatedAt = now;
     }
 
     public UUID getId() {

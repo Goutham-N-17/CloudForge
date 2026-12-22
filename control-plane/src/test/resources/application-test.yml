@@ -26,3 +26,7 @@ cloudforge:
   command:
     recovery:
       enabled: false
+
+  provisioning:
+    worker:
+      enabled: false

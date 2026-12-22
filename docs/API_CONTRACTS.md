@@ -3148,3 +3148,33 @@ nextAfter is null on the last page:
 |---|---|---|
 | CLOUDFORGE_PROVISIONING_ENABLED | false | Accept new databases |
 | CLOUDFORGE_PROVISIONING_MAX_DATABASES_PER_PROJECT | 5 | Databases of a project that are not deleted, 1 to 1000 |
+
+## D6.02 - Provisioning Results
+
+The API is unchanged. Requests now reach READY when provisioning is
+enabled and the managed instance is configured.
+
+| errorCode | Meaning | Further attempts |
+|---|---|---|
+| SERVER_UNAVAILABLE | No connection, refused login or the instance is starting or stopping | Yes |
+| SERVER_ERROR | The managed instance refused a statement | Yes |
+| OPERATION_BUSY | Another attempt works on the same database | Yes |
+| PLATFORM_SERVER | The settings name the platform database server | Yes, after the settings are fixed |
+| ROLE_NOT_RESTRICTED | The configured role is a superuser | Yes, after the settings are fixed |
+| UNEXPECTED_OBJECT | An object with the generated name was not created by CloudForge | No, FAILED at once |
+| OPERATION_INTERRUPTED | The last attempt never reported a result and no attempt is left | No |
+
+While PROVISIONING, errorCode names the last failed attempt. After
+the last attempt the database is FAILED with that reason.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| CLOUDFORGE_PROVISIONING_MAX_ATTEMPTS | 8 | Attempts before FAILED, 1 to 100 |
+| CLOUDFORGE_PROVISIONING_OPERATION_TIMEOUT_SECONDS | 120 | Time after which another attempt may take over, 60 to 3600 |
+| CLOUDFORGE_PROVISIONING_WORKER_ENABLED | true | Run the worker in this instance |
+| CLOUDFORGE_PROVISIONING_WORKER_INTERVAL_MS | 2000 | Pause between cycles |
+| CLOUDFORGE_MANAGED_POSTGRES_HOST | 127.0.0.1 | Managed instance |
+| CLOUDFORGE_MANAGED_POSTGRES_PORT | 5434 | Managed instance |
+| CLOUDFORGE_MANAGED_POSTGRES_DATABASE | postgres | Database for administration on the managed instance |
+| CLOUDFORGE_PROVISIONER_USER | cloudforge_provisioner | Restricted role |
+| CLOUDFORGE_PROVISIONER_PASSWORD | none | Required when provisioning is enabled |

@@ -5436,3 +5436,118 @@ lost without notice.
 **Consequence:** A lost answer leaves an unknown token active; the
 operator lists the tokens and revokes it. There are no users or roles
 within a project.
+
+## ADR-220 - Managed PostgreSQL Instance and Restricted Provisioner
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** Creating databases and roles needs privileges that the
+platform database must never grant to a request of a project.
+
+**Decision:** The managed instance is a PostgreSQL 17 container of its
+own on 127.0.0.1:5434 with the volume cloudforge_managed_postgres_data.
+Its init script creates cloudforge_provisioner with LOGIN, CREATEDB
+and CREATEROLE but without SUPERUSER, REPLICATION or BYPASSRLS, grants
+it pg_signal_backend for later deletions, and revokes the access of
+PUBLIC to the databases postgres and template1. The Control Plane
+connects only with this role. It refuses to start if the configured
+host and port are those of the platform database, and before every
+change it compares the system identifiers of both servers and refuses
+a superuser.
+
+**Rationale:** A role that can create roles but is no superuser cannot
+create a superuser, cannot read the data of a project and cannot
+change the platform. The identifier comparison also catches one server
+behind two addresses.
+
+**Consequence:** The managed instance needs its own password and is
+started separately. The superuser password of the instance is used
+only by its administrator.
+
+## ADR-221 - Repeatable Provisioning Sequence
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** CREATE DATABASE cannot run in a transaction, so an
+attempt can stop between any two statements and leave part of the
+work behind.
+
+**Decision:** An attempt creates the role and its marker comment in
+one transaction, without LOGIN. It creates the database owned by the
+provisioner from template0 with connections disallowed, marks it,
+revokes the access of PUBLIC and only then allows connections. Inside
+the database it revokes the public schema from PUBLIC and grants
+USAGE and CREATE on it to the role, then grants CONNECT and TEMPORARY
+on the database. It checks the result before reporting success. An
+existing object is continued only if it carries the marker of the same
+managed database, or is a database of the provisioner that is still
+closed and unmarked. Any other object with the generated name stops
+the attempt with UNEXPECTED_OBJECT and is never changed. A session
+lock per database keeps two attempts apart. Errors keep only their SQL
+state.
+
+**Rationale:** Every state that an interrupted attempt can leave is
+recognized and completed by the next one, so retries need no cleanup.
+The marker distinguishes objects of CloudForge from objects that an
+administrator created.
+
+**Consequence:** A database is READY without a login; credentials
+follow in D6.03. A request whose name is taken by a foreign object
+fails and keeps the object.
+
+## ADR-222 - Provisioning Worker and Attempt Ownership
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** Several Control Plane instances may run, a worker may
+stop during an attempt and the managed instance may be unavailable.
+
+**Decision:** A worker on its own scheduler thread takes one due
+request at a time with FOR UPDATE SKIP LOCKED, records a new operation
+identifier with an expiry of 120 seconds and commits before it calls
+the managed instance. A result is stored only if the operation
+identifier still matches. An attempt whose time ran out is taken over.
+A failure that can pass is retried after 2, 4, 8 seconds and so on, at
+most one minute, up to 8 attempts; UNEXPECTED_OBJECT fails at once.
+The worker checks the managed instance before it takes a request, so
+an outage costs no attempt. Stored times never move backwards.
+
+**Rationale:** Short transactions keep the platform database free of
+locks during slow calls. The operation identifier fences a late result
+of an attempt that was taken over.
+
+**Consequence:** A request can be repeated on the managed instance,
+which ADR-221 makes harmless. A request that keeps failing ends as
+FAILED with the last reason.
+
+## ADR-223 - Verification Against a Real Managed Server
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** Privileges and catalog rules of PostgreSQL decide whether
+isolation holds; a fake server cannot show that.
+
+**Decision:** PostgresManagedServerIntegrationTest starts a disposable
+postgres:17 container with the shipped init script and its data in
+memory, and removes it afterwards. It provisions databases, proves
+that a role reaches only its own database, interrupts the sequence at
+each of its 9 statements, and checks the refusal of foreign objects,
+of the platform server, of a superuser and of a busy database. It runs
+when cloudforge.managed-postgres.enabled is true, through
+scripts/verify-managed-databases.sh in CI, which also checks that no
+other container or volume changed. The worker is tested against the
+platform schema with a server that the test controls.
+
+**Rationale:** The same script runs locally and in CI and verifies the
+init script that operators use.
+
+**Consequence:** Plain clean verify skips this test by design, like
+the Docker runtime test.

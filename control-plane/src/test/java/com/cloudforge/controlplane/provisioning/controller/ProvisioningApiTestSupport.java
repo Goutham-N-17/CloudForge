@@ -65,6 +65,17 @@ public abstract class ProvisioningApiTestSupport
                 "cloudforge.provisioning.max-databases-per-project",
                 () -> MAX_DATABASES
         );
+
+        // Never contacted: the worker does not run in these tests.
+        registry.add(
+                "cloudforge.provisioning.server.host",
+                () -> "127.0.0.1"
+        );
+        registry.add("cloudforge.provisioning.server.port", () -> 1);
+        registry.add(
+                "cloudforge.provisioning.server.password",
+                () -> "unused"
+        );
     }
 
     @AfterEach
