@@ -143,12 +143,15 @@ class DeploymentApiIntegrationTest extends DeploymentApiTestSupport {
                         mappings.getHandler(request);
 
                 // Exactly one kind of token protects each path. A
-                // project token opens only the databases of its
-                // project, the gateway token only its read API.
+                // project token opens only the databases and the
+                // storage of its project, the gateway token only its
+                // read API.
                 Class<?> expected = pattern.startsWith("/api/v1/gateway/")
                         ? GatewayAuthenticationInterceptor.class
                         : pattern.startsWith(
                                 "/api/v1/projects/{project}/databases"
+                        ) || pattern.equals(
+                                "/api/v1/projects/{project}/storage"
                         )
                         ? ProjectAuthenticationInterceptor.class
                         : OperatorAuthenticationInterceptor.class;
@@ -164,8 +167,8 @@ class DeploymentApiIntegrationTest extends DeploymentApiTestSupport {
         }
 
         assertThat(paths).isEqualTo(Map.of(
-                OperatorAuthenticationInterceptor.class, 8,
-                ProjectAuthenticationInterceptor.class, 5,
+                OperatorAuthenticationInterceptor.class, 9,
+                ProjectAuthenticationInterceptor.class, 6,
                 GatewayAuthenticationInterceptor.class, 1
         ));
     }

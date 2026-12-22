@@ -291,6 +291,12 @@ public class GlobalExceptionHandler {
                                         "CONFIRMATION_MISMATCH",
                                         "The name does not confirm this managed database",
                                         request);
+
+                        case STORAGE_CAPACITY_EXHAUSTED -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "STORAGE_CAPACITY_EXHAUSTED",
+                                        "The storage pool cannot reserve the requested capacity",
+                                        request);
                 };
         }
 

@@ -188,6 +188,44 @@ public class PostgresManagedServer implements ManagedServer {
         }
     }
 
+    @Override
+    public Map<String, Long> databaseSizes() {
+
+        try (Connection administration = connect(settings.database())) {
+
+            requireRestrictedForeignServer(administration);
+
+            Map<String, Long> sizes = new HashMap<>();
+
+            // Only a database whose marker names it: the identifier
+            // in the marker, without dashes, is the generated name.
+            try (Statement statement = administration.createStatement();
+                    ResultSet rows = statement.executeQuery("""
+                            SELECT datname, pg_database_size(oid)
+                            FROM pg_database
+                            WHERE datname ~ '^cfdb_[0-9a-f]{32}$'
+                              AND datallowconn
+                              AND has_database_privilege(oid, 'CONNECT')
+                              AND shobj_description(oid, 'pg_database')
+                                  = 'cloudforge:managed-database:'
+                                    || regexp_replace(
+                                        substr(datname, 6),
+                                        '^(.{8})(.{4})(.{4})(.{4})(.{12})$',
+                                        '\\1-\\2-\\3-\\4-\\5'
+                                    )
+                            """)) {
+                while (rows.next()) {
+                    sizes.put(rows.getString(1), rows.getLong(2));
+                }
+            }
+
+            return sizes;
+
+        } catch (SQLException exception) {
+            throw translate(exception);
+        }
+    }
+
     /**
      * Hashes a password with a random salt, as PostgreSQL itself
      * does, so that the server and its logs never see it.

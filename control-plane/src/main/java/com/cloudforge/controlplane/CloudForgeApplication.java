@@ -14,6 +14,7 @@ import com.cloudforge.controlplane.config.HealthMonitorProperties;
 import com.cloudforge.controlplane.config.MetricRetentionProperties;
 import com.cloudforge.controlplane.config.OperatorProperties;
 import com.cloudforge.controlplane.config.ProvisioningProperties;
+import com.cloudforge.controlplane.config.StorageProperties;
 import com.cloudforge.controlplane.config.WorkloadProperties;
 
 @SpringBootApplication
@@ -25,6 +26,7 @@ import com.cloudforge.controlplane.config.WorkloadProperties;
         OperatorProperties.class,
         GatewayProperties.class,
         ProvisioningProperties.class,
+        StorageProperties.class,
         WorkloadProperties.class
 })
 public class CloudForgeApplication {

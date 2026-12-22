@@ -5686,3 +5686,70 @@ decision to an operator.
 **Consequence:** Differences are not repaired automatically. A report
 taken while the worker deletes can name the objects of that deletion
 once.
+
+## ADR-228 - Storage Allocation Accounting
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** Every managed database states the capacity it needs in
+storageBytes. Without accounting, the requests of all projects could
+together promise more storage than the managed instance has, and a
+release that is repeated or a counter that drifts would give capacity
+away twice.
+
+**Decision:** Migration V7 adds storage_pools and
+storage_allocations. One pool, managed-postgres, stands for the
+managed instance; its capacity is the configuration value
+CLOUDFORGE_PROVISIONING_STORAGE_CAPACITY_BYTES and is recorded with
+every reservation. Each managed database has one allocation with its
+requested bytes, its project and, as backend reference, its generated
+database name; no caller supplies a path, device or mount point. The
+request transaction stores the database, locks the pool row, sums the
+requested bytes of the allocations that are not released and inserts
+the allocation only if the sum stays within the capacity; otherwise
+the request is refused with 409 STORAGE_CAPACITY_EXHAUSTED and nothing
+is stored. The reserved capacity is always that sum, never a stored
+counter. An allocation is RESERVED when requested, ATTACHED when the
+database becomes READY and RELEASED, in the transaction that records
+DELETED, only for a deleted database. A repeated release changes
+nothing. FAILED and DELETING databases keep their capacity because
+their objects may still exist. Databases that were requested before
+V7 receive their allocations from the migration.
+
+**Rationale:** Counting under one lock makes over-allocation
+impossible for concurrent requests of all projects, and a sum cannot
+drift or count a release twice.
+
+**Consequence:** Requests are serialized on the pool row for the
+length of one short transaction. Lowering the capacity below the
+reserved sum refuses new requests until deletions free capacity.
+
+## ADR-229 - Measured Storage Without a Quota
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** A reservation is a promise, not a measurement. A project
+can store more than it reserved, and PostgreSQL offers no per-database
+disk quota.
+
+**Decision:** The provisioning scheduler measures every
+CLOUDFORGE_PROVISIONING_STORAGE_MEASURE_INTERVAL_MS the size of each
+database on the managed instance that carries the marker of its own
+name and accepts connections, outside any platform transaction, and
+records it with the time in the allocation. GET
+/api/v1/projects/{project}/storage shows a project its allocations,
+GET /api/v1/provisioning/storage shows the operator capacity,
+reserved, available and used bytes and the databases that use more
+than they reserved. Nothing is limited or stopped. An outage of the
+managed instance is logged once and keeps the last measurement.
+
+**Rationale:** Reporting what is measured, next to what is reserved,
+is honest; enforcing a quota would need filesystem or tablespace
+limits that this prototype does not have.
+
+**Consequence:** A database can exceed its reservation; the operator
+sees it in overReservation. Sizes are as old as the last measurement.

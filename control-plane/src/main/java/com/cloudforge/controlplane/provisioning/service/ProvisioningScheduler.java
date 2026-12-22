@@ -28,8 +28,14 @@ public class ProvisioningScheduler {
 
     private final ProvisioningWorker worker;
 
-    public ProvisioningScheduler(ProvisioningWorker worker) {
+    private final StorageMeasurement measurement;
+
+    public ProvisioningScheduler(
+            ProvisioningWorker worker,
+            StorageMeasurement measurement
+    ) {
         this.worker = worker;
+        this.measurement = measurement;
     }
 
     @Scheduled(
@@ -46,6 +52,25 @@ public class ProvisioningScheduler {
             // Keeps later cycles running.
             LOGGER.error(
                     "Provisioning cycle failed: exception={}",
+                    exception.getClass().getSimpleName()
+            );
+        }
+    }
+
+    @Scheduled(
+            scheduler = "provisioningTaskScheduler",
+            fixedDelayString =
+                    "${cloudforge.provisioning.storage.measure-interval-ms}",
+            initialDelayString =
+                    "${cloudforge.provisioning.storage.measure-interval-ms}"
+    )
+    public void measure() {
+        try {
+            measurement.measureOnce();
+        } catch (RuntimeException exception) {
+            // Keeps later cycles running.
+            LOGGER.error(
+                    "Storage measurement failed: exception={}",
                     exception.getClass().getSimpleName()
             );
         }

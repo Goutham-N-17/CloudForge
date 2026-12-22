@@ -366,5 +366,12 @@ class ManagedDatabaseLifecycleApiIntegrationTest
             }
             return new ManagedInventory(roles, databases);
         }
+
+        @Override
+        public Map<String, Long> databaseSizes() {
+            throw new UnsupportedOperationException(
+                    "Not measured in this test"
+            );
+        }
     }
 }

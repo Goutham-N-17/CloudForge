@@ -3142,12 +3142,15 @@ nextAfter is null on the last page:
 | 409 | IDEMPOTENCY_CONFLICT | Key used for different content |
 | 409 | DATABASE_NAME_IN_USE | Name used by another database of the project |
 | 409 | DATABASE_LIMIT_REACHED | The project cannot have more databases |
+| 409 | STORAGE_CAPACITY_EXHAUSTED | The storage pool cannot reserve storageBytes |
 | 503 | PROVISIONING_DISABLED | CLOUDFORGE_PROVISIONING_ENABLED is not true |
 
 | Variable | Default | Meaning |
 |---|---|---|
 | CLOUDFORGE_PROVISIONING_ENABLED | false | Accept new databases |
 | CLOUDFORGE_PROVISIONING_MAX_DATABASES_PER_PROJECT | 5 | Databases of a project that are not deleted, 1 to 1000 |
+| CLOUDFORGE_PROVISIONING_STORAGE_CAPACITY_BYTES | 107374182400 | Capacity that all databases may reserve together, at least 33554432 |
+| CLOUDFORGE_PROVISIONING_STORAGE_MEASURE_INTERVAL_MS | 60000 | Pause between measurements of the sizes, 1000 to 86400000 |
 
 ## D6.02 - Provisioning Results
 
@@ -3275,3 +3278,61 @@ Cache-Control: no-store:
 
 503 MANAGED_SERVER_UNAVAILABLE when the managed instance cannot be
 used.
+
+## D6.05 - Storage
+
+See ADR-228 and ADR-229. Sizes are in bytes. Reserved capacity is
+accounting; the measured size is reported and no quota is enforced.
+
+### GET /api/v1/projects/{project}/storage
+
+The operator token or a token of the project. Response 200 with
+Cache-Control: no-store, the allocations that are not released:
+
+```json
+{
+  "project": "shop",
+  "reservedBytes": 134217728,
+  "usedBytes": 7930403,
+  "allocations": [
+    {"databaseId": "...", "name": "orders", "status": "ATTACHED", "requestedBytes": 67108864, "usedBytes": 7930403, "measuredAt": "2026-12-22T06:10:00Z"},
+    {"databaseId": "...", "name": "events", "status": "RESERVED", "requestedBytes": 67108864, "usedBytes": null, "measuredAt": null}
+  ]
+}
+```
+
+| Status | Meaning |
+|---|---|
+| RESERVED | Reserved when the database was requested |
+| ATTACHED | The database became ready |
+| RELEASED | The database was deleted; not listed |
+
+401 without a token, 403 with a token of another project, 404
+RESOURCE_NOT_FOUND for an unknown project.
+
+### GET /api/v1/provisioning/storage
+
+The operator token only. Response 200 with Cache-Control: no-store:
+
+```json
+{
+  "pool": "managed-postgres",
+  "backend": "MANAGED_POSTGRES",
+  "capacityBytes": 107374182400,
+  "reservedBytes": 134217728,
+  "availableBytes": 107240964672,
+  "usedBytes": 7930403,
+  "allocations": 2,
+  "unmeasured": 1,
+  "overReservation": [{"databaseId": "...", "project": "shop", "name": "orders", "requestedBytes": 67108864, "usedBytes": 90234880, "measuredAt": "2026-12-22T06:10:00Z"}]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| capacityBytes | CLOUDFORGE_PROVISIONING_STORAGE_CAPACITY_BYTES |
+| reservedBytes | Sum of the allocations that are not released |
+| availableBytes | Capacity that can still be reserved |
+| usedBytes | Sum of the last measured sizes |
+| unmeasured | Allocations without a measurement yet |
+| overReservation | Databases whose measured size is larger than their reservation |

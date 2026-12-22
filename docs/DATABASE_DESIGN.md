@@ -17,7 +17,7 @@ through REST APIs and does not directly access PostgreSQL.
 The final Day 02 database baseline was verified on
 2026-12-14 (IST).
 
-Current application schema version: V4.
+Current application schema version: V7.
 
 ### 1.1 Current Schema Inventory
 
@@ -37,10 +37,12 @@ Current application schema version: V4.
 | resource_reservations | Reserved node capacity and ports | 10 | 7 | 4 |
 | workload_events | History of observed state changes | 10 | 5 | 2 |
 | project_access_tokens | Hashes of tokens that act for a project | 6 | 5 | 3 |
-| managed_databases | Requested databases and their lifecycle | 19 | 14 | 7 |
-| Total | | 166 | 138 | 57 |
+| managed_databases | Requested databases and their lifecycle | 20 | 15 | 7 |
+| storage_pools | Storage pool of the managed instance | 6 | 6 | 2 |
+| storage_allocations | Capacity reserved by each managed database | 12 | 13 | 5 |
+| Total | | 185 | 158 | 64 |
 
-Application tables: 15.
+Application tables: 17.
 
 The inventory was obtained directly from the PostgreSQL
 system catalogs using a read-only transaction.
@@ -66,8 +68,10 @@ application schema inventory counts.
 | resource_reservations | 1 | 1 | 0 | 5 | 7 |
 | workload_events | 1 | 1 | 0 | 3 | 5 |
 | project_access_tokens | 1 | 1 | 1 | 2 | 5 |
-| managed_databases | 1 | 1 | 3 | 9 | 14 |
-| Total | 15 | 15 | 18 | 90 | 138 |
+| managed_databases | 1 | 1 | 3 | 10 | 15 |
+| storage_pools | 1 | 0 | 1 | 4 | 6 |
+| storage_allocations | 1 | 3 | 2 | 7 | 13 |
+| Total | 17 | 18 | 21 | 102 | 158 |
 
 The constraint inventory represents entries in
 PostgreSQL pg_constraint.
@@ -79,18 +83,18 @@ inventory.
 The index inventory includes constraint-backed indexes,
 partial indexes and independently defined indexes.
 
-The 57 indexes must not be interpreted as 57 additional
+The 64 indexes must not be interpreted as 64 additional
 performance optimization indexes.
 
 ### 1.3 Database Evolution
 
-| Database object | Day 01 V1 baseline | Day 02 V3 baseline | Day 03 V4 | D6.01 V5 |
-|---|---:|---:|---:|---:|
-| Application tables | 4 | 6 | 13 | 15 |
-| Application columns | 53 | 84 | 141 | 166 |
-| Named constraints | 37 | 73 | 119 | 138 |
-| Database indexes | 15 | 26 | 47 | 57 |
-| Successful Flyway migrations | 1 | 3 | 4 | 5 |
+| Database object | Day 01 V1 baseline | Day 02 V3 baseline | Day 03 V4 | D6.01 V5 | D6.03 V6 | D6.05 V7 |
+|---|---:|---:|---:|---:|---:|---:|
+| Application tables | 4 | 6 | 13 | 15 | 15 | 17 |
+| Application columns | 53 | 84 | 141 | 166 | 167 | 185 |
+| Named constraints | 37 | 73 | 119 | 138 | 139 | 158 |
+| Database indexes | 15 | 26 | 47 | 57 | 57 | 64 |
+| Successful Flyway migrations | 1 | 3 | 4 | 5 | 6 | 7 |
 
 Day 02 introduced durable command and execution-attempt
 persistence.
@@ -307,6 +311,8 @@ Migration directory:
 | V3 | V3__preserve_initial_command_availability.sql | Preservation of initial command availability |
 | V4 | V4__create_workload_schema.sql | Applications, workloads, reservations and workload commands |
 | V5 | V5__create_managed_database_schema.sql | Project access tokens and managed databases |
+| V6 | V6__add_managed_database_credentials.sql | Time of the last credentials of a managed database |
+| V7 | V7__create_storage_allocation_schema.sql | Storage pools and allocations of managed databases |
 
 ### Migration Configuration
 
@@ -1568,3 +1574,57 @@ V5 is applied to an isolated schema from an empty database and on top
 of V4 with an existing project. One test per rule shows that
 PostgreSQL refuses a row that breaks it. The development database was
 not used.
+
+## D6.03 - Managed Database Credentials V6
+
+Migration V6 adds credentials_issued_at to managed_databases and
+ck_managed_databases_credentials: the time exists only for a database
+that became ready, and never precedes ready_at. No password or
+verifier is stored. Existing rows keep a null time.
+
+## D6.05 - Storage Allocation Schema V7
+
+Migration V7 is additive. Existing tables are unchanged.
+
+| Table | Purpose | Changes after insertion |
+|---|---|---|
+| storage_pools | One pool per storage backend with its configured capacity | Capacity and update time |
+| storage_allocations | Capacity reserved by one managed database | Status, measurement and release time |
+
+### Rules enforced by PostgreSQL
+
+| Rule | Object |
+|---|---|
+| One allocation per managed database and per backend object | uq_storage_allocations_database, uq_storage_allocations_backend_reference |
+| A backend reference is a generated database name, never a path | ck_storage_allocations_backend_reference |
+| Requested capacity is positive, a measured size is not negative | ck_storage_allocations_requested, ck_storage_allocations_used |
+| A size and its time are measured together | ck_storage_allocations_measurement |
+| Exactly RELEASED has a release time | ck_storage_allocations_released |
+| A pool has a lower case name, a known backend and a positive capacity | ck_storage_pools_name, ck_storage_pools_backend, ck_storage_pools_capacity |
+| A database, pool or project with allocations cannot be deleted | fk_storage_allocations_database, fk_storage_allocations_pool, fk_storage_allocations_project |
+
+The reserved capacity of a pool is not stored: it is the sum of the
+allocations that are not released, which ix_storage_allocations_active
+serves. See ADR-228.
+
+### Transactions
+
+A request locks its project row, inserts the managed database, then
+creates or updates the pool row with INSERT ... ON CONFLICT DO UPDATE,
+which locks it until the transaction ends, sums the reserved capacity
+and inserts the allocation. Releasing updates the allocation in the
+transaction that records DELETED. Measurements are recorded in a short
+transaction of their own after the managed instance was asked.
+
+### Upgrade
+
+V7 creates the pool and an allocation for every managed database that
+is not deleted: RESERVED before it became ready, ATTACHED after. The
+capacity of that pool is the sum of their requests until the next
+reservation records the configured capacity.
+
+### Verification
+
+V7 is applied to an isolated schema on top of V6 with and without
+managed databases. One test per rule shows that PostgreSQL refuses a
+row that breaks it. The development database was not used.

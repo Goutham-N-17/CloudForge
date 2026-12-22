@@ -9,6 +9,7 @@ import com.cloudforge.controlplane.provisioning.dto.ManagedDatabasePageResponse;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseRequest;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseResponse;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseResult;
+import com.cloudforge.controlplane.provisioning.dto.ProjectStorageResponse;
 import com.cloudforge.controlplane.provisioning.entity.ManagedDatabase;
 import com.cloudforge.controlplane.provisioning.exception.InvalidProvisioningRequestException;
 import com.cloudforge.controlplane.provisioning.exception.ProvisioningException;
@@ -43,17 +44,21 @@ public class ManagedDatabaseService {
 
     private final ManagedDatabaseRepository databases;
 
+    private final StorageAccounting storage;
+
     private final Clock clock;
 
     public ManagedDatabaseService(
             ProvisioningProperties properties,
             ProjectRepository projects,
             ManagedDatabaseRepository databases,
+            StorageAccounting storage,
             Clock clock
     ) {
         this.properties = properties;
         this.projects = projects;
         this.databases = databases;
+        this.storage = storage;
         this.clock = clock;
     }
 
@@ -62,7 +67,9 @@ public class ManagedDatabaseService {
      * already stored for the same idempotency key.
      *
      * The project row orders the requests of a project, so its
-     * limit, names and keys are checked without a race.
+     * limit, names and keys are checked without a race. The
+     * capacity is reserved in the same transaction, so a request
+     * that the storage pool cannot hold leaves nothing behind.
      *
      * @throws IdempotencyConflictException if the key belongs to a
      *                                      different request
@@ -121,13 +128,12 @@ public class ManagedDatabaseService {
             );
         }
 
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+
         ManagedDatabase database = databases.saveAndFlush(
-                new ManagedDatabase(
-                        project,
-                        request,
-                        clock.instant().truncatedTo(ChronoUnit.MICROS)
-                )
+                new ManagedDatabase(project, request, now)
         );
+        storage.reserve(database, now);
 
         return new ManagedDatabaseResult(
                 ManagedDatabaseResponse.of(database),
@@ -260,6 +266,12 @@ public class ManagedDatabaseService {
                 page.stream().map(ManagedDatabaseResponse::of).toList(),
                 found.size() > limit ? page.getLast().getId() : null
         );
+    }
+
+    /** Storage of the databases of a project that is not released. */
+    @Transactional(readOnly = true)
+    public ProjectStorageResponse storage(String projectName) {
+        return storage.project(project(projectName));
     }
 
     private Project project(String projectName) {

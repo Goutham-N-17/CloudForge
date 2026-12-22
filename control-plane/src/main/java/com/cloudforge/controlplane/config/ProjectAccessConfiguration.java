@@ -24,6 +24,9 @@ public class ProjectAccessConfiguration
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(interceptor)
-                .addPathPatterns("/api/v1/projects/*/databases/**");
+                .addPathPatterns(
+                        "/api/v1/projects/*/databases/**",
+                        "/api/v1/projects/*/storage"
+                );
     }
 }

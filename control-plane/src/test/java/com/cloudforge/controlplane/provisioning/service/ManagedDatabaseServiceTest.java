@@ -27,6 +27,7 @@ class ManagedDatabaseServiceTest {
         ProjectRepository projects = mock(ProjectRepository.class);
         ManagedDatabaseRepository databases =
                 mock(ManagedDatabaseRepository.class);
+        StorageAccounting storage = mock(StorageAccounting.class);
 
         ManagedDatabaseService service = new ManagedDatabaseService(
                 new ProvisioningProperties(
@@ -44,6 +45,7 @@ class ManagedDatabaseServiceTest {
                 ),
                 projects,
                 databases,
+                storage,
                 Clock.systemUTC()
         );
 
@@ -57,7 +59,7 @@ class ManagedDatabaseServiceTest {
                 ))
         );
 
-        verifyNoInteractions(projects, databases);
+        verifyNoInteractions(projects, databases, storage);
 
         var answer = new GlobalExceptionHandler(Clock.systemUTC())
                 .handleProvisioning(

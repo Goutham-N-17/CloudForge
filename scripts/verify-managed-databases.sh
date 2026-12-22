@@ -103,11 +103,12 @@ import xml.etree.ElementTree as ET
 reports = Path(sys.argv[1])
 package = sys.argv[2]
 
-# Tests of each class: provisioning, credentials, deletion.
+# Tests of each class: provisioning, credentials, deletion, storage.
 classes = {
     "PostgresManagedServerIntegrationTest": 9,
     "PostgresManagedServerCredentialsIntegrationTest": 8,
     "PostgresManagedServerDeletionIntegrationTest": 7,
+    "PostgresManagedServerStorageIntegrationTest": 3,
 }
 
 cases = []
