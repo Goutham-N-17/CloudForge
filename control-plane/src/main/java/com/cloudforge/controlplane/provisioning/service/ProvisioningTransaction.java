@@ -32,16 +32,20 @@ public class ProvisioningTransaction {
 
     private final ManagedDatabaseRepository databases;
 
+    private final StorageAccounting storage;
+
     private final ProvisioningProperties properties;
 
     private final Clock clock;
 
     public ProvisioningTransaction(
             ManagedDatabaseRepository databases,
+            StorageAccounting storage,
             ProvisioningProperties properties,
             Clock clock
     ) {
         this.databases = databases;
+        this.storage = storage;
         this.properties = properties;
         this.clock = clock;
     }
@@ -107,15 +111,22 @@ public class ProvisioningTransaction {
         }
     }
 
-    /** Returns false if the attempt no longer owns the request. */
+    /**
+     * Returns false if the attempt no longer owns the request. The
+     * storage becomes used with the result, or is released with the
+     * deletion, in the same transaction.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean succeed(ProvisioningOperation operation) {
-        return finish(
-                operation,
-                operation.deletion()
-                        ? ManagedDatabase::completeDeletion
-                        : ManagedDatabase::completeProvisioning
-        );
+        return finish(operation, (database, now) -> {
+            if (operation.deletion()) {
+                database.completeDeletion(now);
+                storage.release(database, now);
+            } else {
+                database.completeProvisioning(now);
+                storage.attach(database, now);
+            }
+        });
     }
 
     /** Returns false if the attempt no longer owns the request. */

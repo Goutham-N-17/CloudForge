@@ -83,6 +83,7 @@ public abstract class ProvisioningApiTestSupport
 
         for (String project : projects) {
             for (String table : List.of(
+                    "storage_allocations",
                     "managed_databases",
                     "project_access_tokens"
             )) {
@@ -95,6 +96,15 @@ public abstract class ProvisioningApiTestSupport
             }
             jdbc.update("DELETE FROM projects WHERE name = ?", project);
         }
+
+        // The pool is created again by the next reservation.
+        jdbc.update("""
+                DELETE FROM storage_pools p
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM storage_allocations a
+                    WHERE a.pool_id = p.id
+                )
+                """);
     }
 
     /** Returns an unused name and removes its project afterwards. */

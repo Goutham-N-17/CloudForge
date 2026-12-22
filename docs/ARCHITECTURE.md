@@ -117,6 +117,10 @@ Its responsibilities include:
 - Confirmed deletion by the worker, which drops only objects that
   carry the marker of their database, and a reconciliation report
   that changes nothing (D6.04, ADR-226 and ADR-227).
+- Storage allocations: each request reserves its capacity in the pool
+  of the managed instance under the pool lock, a deletion releases it
+  once, and measured sizes are reported without a quota (D6.05,
+  ADR-228 and ADR-229).
 - Graceful application shutdown.
 
 The persistence infrastructure uses Spring Data JPA,

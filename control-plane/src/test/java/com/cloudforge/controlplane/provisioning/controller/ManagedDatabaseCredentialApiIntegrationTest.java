@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -404,6 +405,13 @@ class ManagedDatabaseCredentialApiIntegrationTest
         public ManagedInventory inventory() {
             throw new UnsupportedOperationException(
                     "Not reconciled in this test"
+            );
+        }
+
+        @Override
+        public Map<String, Long> databaseSizes() {
+            throw new UnsupportedOperationException(
+                    "Not measured in this test"
             );
         }
     }

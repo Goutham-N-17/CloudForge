@@ -36,7 +36,10 @@ public final class ProvisioningException
         MANAGED_SERVER_ERROR,
 
         /** A deletion did not repeat the name of the database. */
-        CONFIRMATION_MISMATCH
+        CONFIRMATION_MISMATCH,
+
+        /** The storage pool cannot hold the requested capacity. */
+        STORAGE_CAPACITY_EXHAUSTED
     }
 
     private final Reason reason;

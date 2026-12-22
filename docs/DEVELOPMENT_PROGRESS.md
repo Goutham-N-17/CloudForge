@@ -5650,8 +5650,8 @@ D5.12 was merged through pull request #58.
 | D6.01 Provisioning design and contracts | Completed |
 | D6.02 PostgreSQL provisioning | Completed |
 | D6.03 Credential security | Completed |
-| D6.04 Managed database lifecycle | Implemented |
-| D6.05 Storage allocation metadata | Pending |
+| D6.04 Managed database lifecycle | Completed |
+| D6.05 Storage allocation metadata | Implemented |
 | D6.06 RAID feasibility and safety gate | Pending |
 | D6.07 Disposable storage preparation | Pending |
 | D6.08 RAID redundancy prototype | Pending |
@@ -5946,3 +5946,72 @@ disposable managed PostgreSQL that logs every statement.
 | Packaged broker runtime checks | 115/115 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 4 min 53 s |
+
+D6.04 was merged through pull request #62.
+
+## D6.05 - Storage Allocation Metadata
+
+Added storage pools and allocations (migration V7). Every request
+reserves its capacity in the pool of the managed instance under the
+pool lock and is refused when the pool cannot hold it; the capacity
+is used when the database becomes ready and released once, only when
+it is deleted. The sizes of the databases are measured and reported
+next to the reservations; no disk quota is enforced. See ADR-228 and
+ADR-229.
+
+| Requirement | Tests |
+|---|---|
+| Competing requests of all projects never reserve more than the capacity | ManagedStorageApiIntegrationTest |
+| A refused request leaves nothing behind | ManagedStorageApiIntegrationTest |
+| Storage is released only for a deleted database, and only once | ManagedStorageApiIntegrationTest, ProvisioningWorkerIntegrationTest |
+| Allocations follow provisioning, deletion and failure | ProvisioningWorkerIntegrationTest |
+| Only the project and the operator see storage | ManagedStorageApiIntegrationTest |
+| Sizes are measured only for marked databases and reported, not enforced | PostgresManagedServerStorageIntegrationTest, ManagedStorageApiIntegrationTest |
+| The schema refuses paths, negative sizes and inconsistent states, and V7 keeps existing databases | StorageAllocationSchemaTest |
+
+Each safeguard was broken on purpose, one at a time in a throwaway
+copy; the tests caught 19 of 19. The real-server tests ran against a
+disposable managed PostgreSQL.
+
+| Safeguard removed | Caught by |
+|---|---|
+| The capacity is not checked | shouldNotReserveMoreThanTheCapacity |
+| The capacity is checked without the request | shouldNotReserveMoreThanTheCapacity |
+| Released capacity is still counted | shouldReleaseOnlyADeletedDatabaseAndOnlyOnce |
+| Storage of a database in use is released | shouldReleaseOnlyADeletedDatabaseAndOnlyOnce |
+| A repeated release is counted | shouldReleaseOnlyADeletedDatabaseAndOnlyOnce |
+| Storage of a database that is not ready is attached | shouldReleaseOnlyADeletedDatabaseAndOnlyOnce |
+| A deletion does not release | shouldDeleteAReadyDatabaseAndFreeItsName, shouldDeleteARequestThatWasNeverProvisioned |
+| A ready database is not attached | shouldDeleteAReadyDatabaseAndFreeItsName, shouldGiveUpADeletionWhoseAttemptsAreUsedUp |
+| A request reserves nothing | shouldNotReserveMoreThanTheCapacity, shouldReportMeasuredSizesWithoutEnforcingThem |
+| Released allocations are measured | shouldReleaseOnlyADeletedDatabaseAndOnlyOnce |
+| The pool report counts released allocations | shouldReleaseOnlyADeletedDatabaseAndOnlyOnce |
+| Every database is reported over its reservation | shouldReportMeasuredSizesWithoutEnforcingThem |
+| Storage of other projects is shown | shouldShowStorageOnlyToTheProjectAndTheOperator |
+| The storage path needs no project token | shouldShowStorageOnlyToTheProjectAndTheOperator |
+| Sizes of unmarked databases are measured | shouldMeasureOnlyDatabasesThatCarryTheirOwnMarker |
+| Sizes of closed databases are measured | shouldMeasureOnlyDatabasesThatCarryTheirOwnMarker |
+| The backend reference is not restricted | shouldRefuseAnInvalidAllocation |
+| Existing ready databases are only reserved | shouldUpgradeVersionSixAndKeepTheCapacityOfItsDatabases |
+| Existing databases receive no allocation | shouldUpgradeVersionSixAndKeepTheCapacityOfItsDatabases |
+
+| Verification | Result |
+|---|---:|
+| New tests | 28 |
+| Maven clean verify tests | 10994 |
+| Passed during clean verify | 10909 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 354 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 203, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6770, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance | 80/80 |
+| Packaged broker runtime checks | 115/115 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 6 min 14 s |

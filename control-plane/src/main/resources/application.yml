@@ -118,6 +118,11 @@ cloudforge:
     max-attempts: ${CLOUDFORGE_PROVISIONING_MAX_ATTEMPTS:8}
     operation-timeout-seconds: ${CLOUDFORGE_PROVISIONING_OPERATION_TIMEOUT_SECONDS:120}
 
+    # Capacity is reserved per database; no disk quota is enforced.
+    storage:
+      capacity-bytes: ${CLOUDFORGE_PROVISIONING_STORAGE_CAPACITY_BYTES:107374182400}
+      measure-interval-ms: ${CLOUDFORGE_PROVISIONING_STORAGE_MEASURE_INTERVAL_MS:60000}
+
     worker:
       enabled: ${CLOUDFORGE_PROVISIONING_WORKER_ENABLED:true}
       interval-ms: ${CLOUDFORGE_PROVISIONING_WORKER_INTERVAL_MS:2000}

@@ -1,5 +1,7 @@
 package com.cloudforge.controlplane.provisioning.server;
 
+import java.util.Map;
+
 /**
  * The PostgreSQL instance that holds the databases of projects.
  *
@@ -55,4 +57,15 @@ public interface ManagedServer {
      * @throws ManagedServerException if the server cannot be used
      */
     ManagedInventory inventory();
+
+    /**
+     * Measures the size in bytes of every database that carries the
+     * marker of its own name and accepts connections, without
+     * changing anything. A database that is being deleted no longer
+     * accepts connections and is left out.
+     *
+     * @return sizes by database name
+     * @throws ManagedServerException if the server cannot be used
+     */
+    Map<String, Long> databaseSizes();
 }

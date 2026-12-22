@@ -21,7 +21,7 @@ platform services.
 | Day 05 - Persistent Event Broker | Completed |
 | Day 06 - Managed Infrastructure and Monitoring | In progress |
 
-Current milestone: D6.04 - Managed Database Lifecycle.
+Current milestone: D6.05 - Storage Allocation Metadata.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -498,6 +498,16 @@ objects that carry the marker of that database. The operator
 compares the platform with the managed instance through
 GET /api/v1/provisioning/reconciliation, which changes nothing.
 
+Each request reserves its storageBytes in the storage pool of the
+managed instance, whose capacity is
+CLOUDFORGE_PROVISIONING_STORAGE_CAPACITY_BYTES; a request the pool
+cannot hold is refused with 409 STORAGE_CAPACITY_EXHAUSTED, and only a
+deletion gives the capacity back. The worker measures the size of
+every database. A project reads its storage from
+GET /api/v1/projects/{project}/storage, the operator the pool from
+GET /api/v1/provisioning/storage. The measured size is reported, not
+limited: no disk quota is enforced.
+
 ## Build and Test
 
 From Windows PowerShell in the project root, load the
@@ -931,7 +941,8 @@ The tests start disposable managed PostgreSQL instances with the
 shipped init script and every statement logged, provision databases
 on them, interrupt provisioning and deletion at every statement,
 issue and replace credentials, check that no password reaches the
-log of the server, delete databases and remove the containers. The script fails if any other
+log of the server, delete databases, measure their sizes and remove
+the containers. The script fails if any other
 container or volume changes.
 
 Broker benchmark, run on request and not in CI, after a full
@@ -1055,7 +1066,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 227 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
+The project documents 229 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
 
 ## Security and Development Notes
 

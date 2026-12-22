@@ -364,10 +364,14 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
 
         String project = project();
         UUID id = requestIn(project);
+        assertThat(storage(id)).isEqualTo("RESERVED");
         assertThat(worker.runOnce()).isEqualTo(1);
+        assertThat(storage(id)).isEqualTo("ATTACHED");
 
         JsonNode deleting = read(deleteDatabase(project, id, "orders")
                 .andExpect(status().isAccepted()));
+        // Still in use until the objects are gone.
+        assertThat(storage(id)).isEqualTo("ATTACHED");
         assertThat(deleting.get("status").asText()).isEqualTo("DELETING");
 
         Map<String, Object> row = row(id);
@@ -384,15 +388,31 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
         assertThat(row.get("operation_id")).isNull();
         assertThat(server.deleted)
                 .containsExactly(row.get("database_name").toString());
+        assertThat(storage(id)).isEqualTo("RELEASED");
+        Object released = jdbc.queryForObject(
+                "SELECT released_at FROM storage_allocations"
+                        + " WHERE managed_database_id = ?",
+                Object.class,
+                id
+        );
+        assertThat(released).isNotNull();
 
         // Repeated, it changes nothing.
         assertThat(read(deleteDatabase(project, id, "orders")
                 .andExpect(status().isOk())).get("status").asText())
                 .isEqualTo("DELETED");
         assertThat(worker.runOnce()).isZero();
+        assertThat(jdbc.queryForObject(
+                "SELECT released_at FROM storage_allocations"
+                        + " WHERE managed_database_id = ?",
+                Object.class,
+                id
+        )).isEqualTo(released);
 
         // The name can be used again.
-        assertThat(requestIn(project)).isNotEqualTo(id);
+        UUID again = requestIn(project);
+        assertThat(again).isNotEqualTo(id);
+        assertThat(storage(again)).isEqualTo("RESERVED");
     }
 
     @Test
@@ -408,6 +428,7 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
         assertThat(row(id).get("status")).isEqualTo("DELETED");
         assertThat(server.provisioned).isEmpty();
         assertThat(server.deleted).hasSize(1);
+        assertThat(storage(id)).isEqualTo("RELEASED");
     }
 
     @Test
@@ -466,6 +487,9 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
         assertThat(row.get("error_code")).isEqualTo("SERVER_ERROR");
         assertThat(row.get("attempt_count")).isEqualTo(MAX_ATTEMPTS);
         assertThat(server.deleted).hasSize(MAX_ATTEMPTS);
+
+        // The objects may still exist, so the capacity stays reserved.
+        assertThat(storage(id)).isEqualTo("ATTACHED");
     }
 
     @Test
@@ -547,6 +571,15 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
         String project = newProject();
         issueToken(project, 1);
         return project;
+    }
+
+    private String storage(UUID id) {
+        return jdbc.queryForObject(
+                "SELECT status FROM storage_allocations"
+                        + " WHERE managed_database_id = ?",
+                String.class,
+                id
+        );
     }
 
     private Map<String, Object> row(UUID id) {
@@ -638,6 +671,13 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
         public ManagedInventory inventory() {
             throw new UnsupportedOperationException(
                     "The worker does not reconcile"
+            );
+        }
+
+        @Override
+        public Map<String, Long> databaseSizes() {
+            throw new UnsupportedOperationException(
+                    "The worker does not measure"
             );
         }
     }
