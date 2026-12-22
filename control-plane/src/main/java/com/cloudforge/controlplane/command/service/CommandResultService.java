@@ -2,12 +2,20 @@ package com.cloudforge.controlplane.command.service;
 
 import com.cloudforge.controlplane.command.dto.CommandResultRequest;
 import com.cloudforge.controlplane.command.dto.CommandResultResponse;
+import com.cloudforge.controlplane.command.entity.Command;
+import com.cloudforge.controlplane.command.repository.CommandRepository;
+import com.cloudforge.controlplane.monitoring.service.OperationalMetrics;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -33,20 +41,42 @@ public class CommandResultService {
     // A. Dependencies
     // ========================================================
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(
+            CommandResultService.class
+    );
+
     private final CommandResultTransaction resultTransaction;
+
+    private final CommandRepository commandRepository;
+
+    private final OperationalMetrics metrics;
 
     // ========================================================
     // B. Constructor
     // ========================================================
 
     public CommandResultService(
-            CommandResultTransaction resultTransaction
+            CommandResultTransaction resultTransaction,
+            CommandRepository commandRepository,
+            OperationalMetrics metrics
     ) {
 
         this.resultTransaction =
                 Objects.requireNonNull(
                         resultTransaction,
                         "Command result transaction is required"
+                );
+
+        this.commandRepository =
+                Objects.requireNonNull(
+                        commandRepository,
+                        "Command repository is required"
+                );
+
+        this.metrics =
+                Objects.requireNonNull(
+                        metrics,
+                        "Operational metrics are required"
                 );
     }
 
@@ -95,11 +125,50 @@ public class CommandResultService {
                 "Command result request is required"
         );
 
-        return resultTransaction.reportResult(
-                nodeId,
-                commandId,
-                rawCredential,
-                request
-        );
+        CommandResultResponse response =
+                resultTransaction.reportResult(
+                        nodeId,
+                        commandId,
+                        rawCredential,
+                        request
+                );
+
+        if (!response.idempotentReplay()) {
+            record(response);
+        }
+
+        return response;
+    }
+
+    // ========================================================
+    // D. Metrics
+    // ========================================================
+
+    /**
+     * Counts a committed first-time result. The result is already
+     * saved, so a failure to read the command loses only the sample.
+     */
+    private void record(CommandResultResponse response) {
+
+        Optional<Command> command;
+
+        try {
+            command = commandRepository.findById(response.commandId());
+        } catch (DataAccessException exception) {
+            LOGGER.warn(
+                    "Command result not counted: exception={}",
+                    exception.getClass().getSimpleName()
+            );
+            return;
+        }
+
+        command.ifPresent(found -> metrics.commandCompleted(
+                found.getCommandType(),
+                response.attemptStatus(),
+                Duration.between(
+                        found.getCreatedAt(),
+                        response.finishedAt()
+                )
+        ));
     }
 }

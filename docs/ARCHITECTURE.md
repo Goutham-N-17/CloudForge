@@ -130,6 +130,12 @@ Its responsibilities include:
 - RAID 1 redundancy prototype on those files: mirror, fail a member,
   read degraded, rebuild onto a replacement and compare checksums;
   managed databases do not use the array (D6.08, ADR-230).
+- Operational metrics: the Control Plane counts command results and
+  provisioning attempts and samples node, command, workload, managed
+  database and storage state from PostgreSQL; the gateway and the
+  broker count their answers. All three publish the Prometheus text
+  format for a monitoring token, with fixed label values only
+  (D6.09, ADR-231).
 - Graceful application shutdown.
 
 The persistence infrastructure uses Spring Data JPA,

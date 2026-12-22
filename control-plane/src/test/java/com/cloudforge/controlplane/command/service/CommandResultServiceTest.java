@@ -2,6 +2,7 @@ package com.cloudforge.controlplane.command.service;
 
 import com.cloudforge.common.enums.CommandAttemptStatus;
 import com.cloudforge.common.enums.CommandStatus;
+import com.cloudforge.common.enums.CommandType;
 
 import com.cloudforge.controlplane.auth.exception.AuthenticationException;
 
@@ -10,8 +11,14 @@ import com.cloudforge.controlplane.command.domain.CommandResultRejectionReason;
 
 import com.cloudforge.controlplane.command.dto.CommandResultRequest;
 import com.cloudforge.controlplane.command.dto.CommandResultResponse;
+import com.cloudforge.controlplane.command.entity.Command;
+import com.cloudforge.controlplane.command.repository.CommandRepository;
+import com.cloudforge.controlplane.monitoring.service.OperationalMetrics;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 import jakarta.persistence.PersistenceException;
 
@@ -23,13 +30,16 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.lang.reflect.Method;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -74,6 +84,10 @@ class CommandResultServiceTest {
 
     private CommandResultService service;
 
+    private CommandRepository commandRepository;
+
+    private SimpleMeterRegistry registry;
+
     // ========================================================
     // B. Setup
     // ========================================================
@@ -84,9 +98,16 @@ class CommandResultServiceTest {
         resultTransaction =
                 mock(CommandResultTransaction.class);
 
+        commandRepository =
+                mock(CommandRepository.class);
+
+        registry = new SimpleMeterRegistry();
+
         service =
                 new CommandResultService(
-                        resultTransaction
+                        resultTransaction,
+                        commandRepository,
+                        new OperationalMetrics(registry)
                 );
     }
 
@@ -251,13 +272,45 @@ class CommandResultServiceTest {
                 assertThrows(
                         NullPointerException.class,
                         () -> new CommandResultService(
-                                null
+                                null,
+                                commandRepository,
+                                new OperationalMetrics(registry)
                         )
                 );
 
         assertEquals(
                 "Command result transaction is required",
                 exception.getMessage()
+        );
+    }
+
+    @Test
+    void shouldRejectNullRepositoryAndMetricsDependencies() {
+
+        assertAll(
+                () -> assertEquals(
+                        "Command repository is required",
+                        assertThrows(
+                                NullPointerException.class,
+                                () -> new CommandResultService(
+                                        resultTransaction,
+                                        null,
+                                        new OperationalMetrics(registry)
+                                )
+                        ).getMessage()
+                ),
+
+                () -> assertEquals(
+                        "Operational metrics are required",
+                        assertThrows(
+                                NullPointerException.class,
+                                () -> new CommandResultService(
+                                        resultTransaction,
+                                        commandRepository,
+                                        null
+                                )
+                        ).getMessage()
+                )
         );
     }
 
@@ -666,6 +719,178 @@ class CommandResultServiceTest {
 
                 () -> assertFalse(
                         annotation.readOnly()
+                )
+        );
+    }
+
+    // ========================================================
+    // H. Metrics
+    // ========================================================
+
+    private Command command(CommandType type, Instant createdAt) {
+
+        Command command = mock(Command.class);
+
+        when(command.getCommandType()).thenReturn(type);
+        when(command.getCreatedAt()).thenReturn(createdAt);
+
+        return command;
+    }
+
+    private double results(String type, String outcome) {
+
+        return registry.get("cloudforge.command.results")
+                .tag("type", type)
+                .tag("outcome", outcome)
+                .counter()
+                .count();
+    }
+
+    private Timer duration(String type, String outcome) {
+
+        return registry.get("cloudforge.command.duration")
+                .tag("type", type)
+                .tag("outcome", outcome)
+                .timer();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = CommandAttemptStatus.class,
+            names = {"SUCCEEDED", "FAILED"}
+    )
+    void shouldCountFirstResultWithTimeSinceCreation(
+            CommandAttemptStatus status
+    ) {
+
+        CommandResultRequest request = request(status);
+        String outcome = status.name().toLowerCase();
+
+        when(resultTransaction.reportResult(
+                NODE_ID,
+                COMMAND_ID,
+                CREDENTIAL,
+                request
+        )).thenReturn(response(status, false));
+
+        Command command = command(
+                CommandType.WORKLOAD_START,
+                FINISHED_AT.minusSeconds(12)
+        );
+
+        when(commandRepository.findById(COMMAND_ID))
+                .thenReturn(Optional.of(command));
+
+        report(request);
+
+        assertAll(
+                () -> assertEquals(
+                        1.0,
+                        results("workload_start", outcome)
+                ),
+
+                () -> assertEquals(
+                        1,
+                        duration("workload_start", outcome).count()
+                ),
+
+                () -> assertEquals(
+                        12.0,
+                        duration("workload_start", outcome)
+                                .totalTime(TimeUnit.SECONDS),
+                        0.001
+                ),
+
+                () -> assertEquals(
+                        0.0,
+                        results("workload_start",
+                                status == CommandAttemptStatus.FAILED
+                                        ? "succeeded"
+                                        : "failed")
+                ),
+
+                () -> assertEquals(
+                        0.0,
+                        results("workload_stop", outcome)
+                )
+        );
+    }
+
+    @Test
+    void shouldNotCountReplayedResult() {
+
+        CommandResultRequest request = successRequest();
+
+        when(resultTransaction.reportResult(
+                NODE_ID,
+                COMMAND_ID,
+                CREDENTIAL,
+                request
+        )).thenReturn(response(CommandAttemptStatus.SUCCEEDED, true));
+
+        report(request);
+
+        verifyNoInteractions(commandRepository);
+
+        assertEquals(0.0, results("workload_start", "succeeded"));
+    }
+
+    @Test
+    void shouldReturnResultWhenCommandCannotBeReadForMetrics() {
+
+        CommandResultRequest request = successRequest();
+        CommandResultResponse expected =
+                response(CommandAttemptStatus.SUCCEEDED, false);
+
+        when(resultTransaction.reportResult(
+                NODE_ID,
+                COMMAND_ID,
+                CREDENTIAL,
+                request
+        )).thenReturn(expected);
+
+        when(commandRepository.findById(COMMAND_ID))
+                .thenThrow(new DataAccessResourceFailureException(
+                        "database unavailable"
+                ));
+
+        assertSame(expected, report(request));
+
+        assertEquals(0.0, results("no_op", "succeeded"));
+    }
+
+    @Test
+    void shouldCountClockStepBackAsZeroDuration() {
+
+        CommandResultRequest request = successRequest();
+
+        when(resultTransaction.reportResult(
+                NODE_ID,
+                COMMAND_ID,
+                CREDENTIAL,
+                request
+        )).thenReturn(response(CommandAttemptStatus.SUCCEEDED, false));
+
+        Command command = command(
+                CommandType.NO_OP,
+                FINISHED_AT.plusSeconds(3)
+        );
+
+        when(commandRepository.findById(COMMAND_ID))
+                .thenReturn(Optional.of(command));
+
+        report(request);
+
+        assertAll(
+                () -> assertEquals(
+                        1,
+                        duration("no_op", "succeeded").count()
+                ),
+
+                () -> assertEquals(
+                        0.0,
+                        duration("no_op", "succeeded")
+                                .totalTime(TimeUnit.SECONDS)
                 )
         );
     }

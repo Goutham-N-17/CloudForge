@@ -3336,3 +3336,110 @@ The operator token only. Response 200 with Cache-Control: no-store:
 | usedBytes | Sum of the last measured sizes |
 | unmeasured | Allocations without a measurement yet |
 | overReservation | Databases whose measured size is larger than their reservation |
+
+## D6.09 - Operational Metrics
+
+See ADR-231. Each endpoint answers only a monitoring token whose
+SHA-256 hash is CLOUDFORGE_MONITORING_TOKEN_HASH; the operator,
+gateway, node, project and broker tokens are refused, and the
+monitoring token is refused everywhere else. The answer is 200 in
+the Prometheus text format, Content-Type
+text/plain; version=0.0.4; charset=utf-8, with Cache-Control:
+no-store. Counters start at zero when a process starts.
+
+### GET /api/v1/monitoring/metrics
+
+The Control Plane. 401 AUTHENTICATION_FAILED, "Monitoring
+authentication failed", with WWW-Authenticate: Bearer, without the
+monitoring token. /actuator/prometheus and /actuator/metrics are not
+exposed.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| cloudforge_command_results_total | counter | type, outcome | First result of a command; a repeated result is not counted |
+| cloudforge_command_duration_seconds | histogram | type, outcome | From the creation of the command to its result; buckets 1, 5, 15, 30, 60, 120 and 300 s |
+| cloudforge_provisioning_attempts_total | counter | operation, outcome, reason | Provisioning and deletion attempts of the worker |
+| cloudforge_provisioning_attempt_duration_seconds | histogram | operation, outcome | Duration of an attempt; buckets 0.1, 0.5, 1, 5, 15 and 60 s |
+| cloudforge_nodes | gauge | status | Nodes per status |
+| cloudforge_commands | gauge | status | Commands per status |
+| cloudforge_workloads | gauge | desired, observed | Deployments per desired and observed state; none before the first observation |
+| cloudforge_managed_databases | gauge | status | Managed databases per status |
+| cloudforge_storage_capacity_bytes | gauge | | Capacity of the storage pool |
+| cloudforge_storage_reserved_bytes | gauge | | Bytes reserved by allocations that are not released |
+| cloudforge_state_sampled_at_seconds | gauge | | Time of the last successful sample |
+| cloudforge_state_samples_total | counter | outcome | Samples of the state, succeeded or failed |
+
+The deployment duration is cloudforge_command_duration_seconds with
+type workload_start. A command result counts once, under its type and
+its outcome succeeded or failed. A provisioning attempt counts only
+if the worker still owned the database; reason is none for a success
+and the failure reason otherwise. The state gauges come from one
+read-only snapshot of PostgreSQL every
+CLOUDFORGE_MONITORING_STATE_REFRESH_MS; they are NaN until the first
+sample, and a failed sample keeps the last values.
+
+| Label | Values |
+|---|---|
+| type | no_op, workload_start, workload_stop, workload_restart |
+| outcome | succeeded, failed |
+| operation | provision, delete |
+| reason | none, server_unavailable, server_error, operation_busy, platform_server, role_not_restricted, unexpected_object, object_missing |
+| status of cloudforge_nodes | registering, ready, suspect, unreachable, draining, disabled, removed |
+| status of cloudforge_commands | pending, claimed, succeeded, failed, reconciling, cancelled, expired |
+| desired | running, stopped |
+| observed | none, absent, created, running, exited |
+| status of cloudforge_managed_databases | requested, provisioning, ready, failed, deleting, deleted |
+
+| Variable | Default | Meaning |
+|---|---|---|
+| CLOUDFORGE_MONITORING_TOKEN_HASH | empty | 64 lowercase hexadecimal characters; empty refuses every metrics request |
+| CLOUDFORGE_MONITORING_STATE_ENABLED | true | Sample the state gauges |
+| CLOUDFORGE_MONITORING_STATE_REFRESH_MS | 15000 | Pause between two samples, 1000 to 3600000 |
+
+### Liveness and readiness
+
+GET /actuator/health/liveness and GET /actuator/health/readiness
+answer without a token, 200 with {"status":"UP"} or 503 with
+{"status":"DOWN"}, without details. Liveness contains only the state
+of the process, so an outage of PostgreSQL does not make a
+supervisor restart a healthy process; readiness adds the platform
+database. The database check borrows a connection within the pool's
+timeouts and validates it within 2 seconds, so readiness answers 503
+instead of hanging when PostgreSQL accepts connections but does not
+answer. /actuator/health keeps all indicators. Node, workload and
+managed database health are not probes; they are in the APIs and in
+the state gauges.
+
+### GET /gateway/metrics
+
+The gateway. 401 AUTHENTICATION_FAILED without the monitoring token,
+405 METHOD_NOT_ALLOWED for other methods than GET and HEAD.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| cloudforge_gateway_errors_total | counter | error | Error answers of the gateway, by error code |
+| cloudforge_gateway_forwarded_total | counter | outcome | Requests forwarded to a backend |
+| cloudforge_gateway_forward_duration_seconds | summary | | Count and sum of the forwarding times |
+| cloudforge_gateway_routes | gauge | | Routes of the last route table |
+| cloudforge_gateway_backends | gauge | state | Backends per health state |
+| cloudforge_gateway_requests_in_flight | gauge | | Requests being answered |
+
+### GET /broker/metrics
+
+The broker. 401 UNAUTHORIZED without the monitoring token, 405
+METHOD_NOT_ALLOWED for other methods than GET and HEAD.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| cloudforge_broker_errors_total | counter | error | Error answers of the broker, by error code |
+| cloudforge_broker_requests_total | counter | outcome | API requests, succeeded or failed |
+| cloudforge_broker_request_duration_seconds | summary | | Count and sum of the API request times |
+| cloudforge_broker_topics | gauge | | Topics |
+| cloudforge_broker_partitions | gauge | | Partitions of all topics |
+| cloudforge_broker_partitions_unavailable | gauge | | Partitions that cannot be read or written |
+| cloudforge_broker_requests_in_flight | gauge | | Requests being answered |
+
+The gateway and the broker read CLOUDFORGE_MONITORING_TOKEN_HASH at
+start; a value that is not 64 hexadecimal characters stops them with
+exit code 2 and the message "CLOUDFORGE_MONITORING_TOKEN_HASH must
+have 64 hexadecimal characters", without the value.

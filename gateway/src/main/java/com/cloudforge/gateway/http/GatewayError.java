@@ -7,6 +7,7 @@ package com.cloudforge.gateway.http;
 public enum GatewayError {
 
     INVALID_REQUEST(400, "The request target is not accepted"),
+    AUTHENTICATION_FAILED(401, "Monitoring authentication failed"),
     ROUTE_NOT_FOUND(404, "No route matches the request"),
     METHOD_NOT_ALLOWED(405, "The request method is not supported"),
     PAYLOAD_TOO_LARGE(413, "The request body is too large"),

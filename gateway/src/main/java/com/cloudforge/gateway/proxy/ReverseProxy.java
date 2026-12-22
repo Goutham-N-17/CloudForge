@@ -29,6 +29,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -68,6 +69,7 @@ public final class ReverseProxy implements AutoCloseable {
     private final int maxRequestBodyBytes;
     private final ErrorResponses errors;
     private final Consumer<String> log;
+    private final BiConsumer<ForwardOutcome, Duration> forwarded;
 
     public ReverseProxy(
             Duration connectTimeout,
@@ -76,6 +78,22 @@ public final class ReverseProxy implements AutoCloseable {
             ErrorResponses errors,
             Consumer<String> log
     ) {
+        this(connectTimeout, requestTimeout, maxRequestBodyBytes, errors, log, (outcome, time) -> { });
+    }
+
+    /**
+     * @param forwarded told of the outcome and the time of every
+     *                  forwarded request
+     */
+    public ReverseProxy(
+            Duration connectTimeout,
+            Duration requestTimeout,
+            int maxRequestBodyBytes,
+            ErrorResponses errors,
+            Consumer<String> log,
+            BiConsumer<ForwardOutcome, Duration> forwarded
+    ) {
+        this.forwarded = Objects.requireNonNull(forwarded, "Forward listener is required");
         Objects.requireNonNull(connectTimeout, "Connect timeout is required");
         this.requestTimeout = Objects.requireNonNull(requestTimeout, "Request timeout is required");
         this.errors = Objects.requireNonNull(errors, "Error responses are required");
@@ -110,9 +128,12 @@ public final class ReverseProxy implements AutoCloseable {
             Backend backend
     ) throws IOException {
 
-        long deadline = System.nanoTime() + requestTimeout.toNanos();
+        long started = System.nanoTime();
+        long deadline = started + requestTimeout.toNanos();
 
         ForwardOutcome outcome = exchange(exchange, request, backend, deadline);
+
+        forwarded.accept(outcome, Duration.ofNanos(System.nanoTime() - started));
 
         if (outcome != ForwardOutcome.COMPLETED && outcome != ForwardOutcome.REQUEST_REJECTED) {
             log.accept("Backend request failed for " + request.route() + ": " + outcome);

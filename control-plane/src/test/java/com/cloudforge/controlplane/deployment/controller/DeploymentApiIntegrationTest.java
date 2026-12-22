@@ -1,6 +1,7 @@
 package com.cloudforge.controlplane.deployment.controller;
 
 import com.cloudforge.controlplane.auth.web.GatewayAuthenticationInterceptor;
+import com.cloudforge.controlplane.auth.web.MonitoringAuthenticationInterceptor;
 import com.cloudforge.controlplane.auth.web.OperatorAuthenticationInterceptor;
 import com.cloudforge.controlplane.auth.web.ProjectAuthenticationInterceptor;
 
@@ -41,7 +42,8 @@ class DeploymentApiIntegrationTest extends DeploymentApiTestSupport {
     private static final Set<Class<?>> AUTHENTICATION = Set.of(
             OperatorAuthenticationInterceptor.class,
             ProjectAuthenticationInterceptor.class,
-            GatewayAuthenticationInterceptor.class
+            GatewayAuthenticationInterceptor.class,
+            MonitoringAuthenticationInterceptor.class
     );
 
     @Autowired
@@ -145,9 +147,11 @@ class DeploymentApiIntegrationTest extends DeploymentApiTestSupport {
                 // Exactly one kind of token protects each path. A
                 // project token opens only the databases and the
                 // storage of its project, the gateway token only its
-                // read API.
+                // read API, the monitoring token only the metrics.
                 Class<?> expected = pattern.startsWith("/api/v1/gateway/")
                         ? GatewayAuthenticationInterceptor.class
+                        : pattern.startsWith("/api/v1/monitoring/")
+                        ? MonitoringAuthenticationInterceptor.class
                         : pattern.startsWith(
                                 "/api/v1/projects/{project}/databases"
                         ) || pattern.equals(
@@ -169,7 +173,8 @@ class DeploymentApiIntegrationTest extends DeploymentApiTestSupport {
         assertThat(paths).isEqualTo(Map.of(
                 OperatorAuthenticationInterceptor.class, 9,
                 ProjectAuthenticationInterceptor.class, 6,
-                GatewayAuthenticationInterceptor.class, 1
+                GatewayAuthenticationInterceptor.class, 1,
+                MonitoringAuthenticationInterceptor.class, 1
         ));
     }
 

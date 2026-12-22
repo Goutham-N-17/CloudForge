@@ -5791,3 +5791,42 @@ command to another device.
 drive, so they are no independent failure domains: the demonstration
 shows mirroring, degraded operation and rebuild, not protection
 against a failing drive. Managed databases do not use the array.
+
+## ADR-231 - Metrics Exposure and Cardinality
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** An operator needs to see command outcomes, deployment
+times, provisioning failures, node and database state and the
+answers of the gateway and the broker. Metrics name what they count;
+a label with a project, application, topic or node would reveal
+tenants to whoever reads the metrics and would grow the number of
+series with every new tenant.
+
+**Decision:** The Control Plane uses Micrometer with a Prometheus
+registry; the gateway and the broker, which have no framework, write
+the same text format themselves. Each process publishes one metrics
+endpoint that answers only a monitoring token, a separate token whose
+SHA-256 hash is CLOUDFORGE_MONITORING_TOKEN_HASH and which grants
+nothing else; the actuator still exposes only health, whose liveness
+probe holds only the process state and whose readiness probe adds the
+platform database. Labels take
+only fixed values, an enum or an error code, and every series is
+registered at start, so the number of series does not depend on the
+data. Events are counted where they finish, once: the first result of
+a command, a provisioning attempt of the worker that owned the
+database, an answer of the gateway or the broker. State is sampled
+from one read-only snapshot of PostgreSQL on its own scheduler and is
+NaN until the first sample; a failed sample keeps the last values and
+counts as failed.
+
+**Rationale:** Fixed labels keep the metrics free of tenant data and
+bounded in size; a separate token lets a monitoring system read them
+without operator rights, and sampling state from the database shows
+the same truth as the APIs.
+
+**Consequence:** Counters start at zero when a process restarts, and
+state is as old as the last sample. Per-project or per-node figures
+are not available as metrics; the APIs remain the source for them.

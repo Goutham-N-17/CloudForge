@@ -1,5 +1,6 @@
 package com.cloudforge.controlplane.provisioning.service;
 
+import com.cloudforge.controlplane.monitoring.service.OperationalMetrics;
 import com.cloudforge.controlplane.provisioning.dto.ProvisioningOperation;
 import com.cloudforge.controlplane.provisioning.server.ManagedServer;
 import com.cloudforge.controlplane.provisioning.server.ManagedServerException;
@@ -9,6 +10,7 @@ import org.slf4j.LoggerFactory;
 
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.Optional;
 
 /**
@@ -30,15 +32,19 @@ public class ProvisioningWorker {
 
     private final ManagedServer server;
 
+    private final OperationalMetrics metrics;
+
     /** Reason of the last failed check, logged when it changes. */
     private volatile String serverProblem;
 
     public ProvisioningWorker(
             ProvisioningTransaction transaction,
-            ManagedServer server
+            ManagedServer server,
+            OperationalMetrics metrics
     ) {
         this.transaction = transaction;
         this.server = server;
+        this.metrics = metrics;
     }
 
     /**
@@ -74,6 +80,8 @@ public class ProvisioningWorker {
 
         boolean owned;
         String outcome;
+        ManagedServerException.Reason failed = null;
+        long started = System.nanoTime();
 
         try {
             if (operation.deletion()) {
@@ -85,8 +93,17 @@ public class ProvisioningWorker {
             }
             owned = transaction.succeed(operation);
         } catch (ManagedServerException failure) {
-            owned = transaction.fail(operation, failure.getReason());
+            failed = failure.getReason();
+            owned = transaction.fail(operation, failed);
             outcome = failure.getMessage();
+        }
+
+        if (owned) {
+            metrics.provisioningAttempt(
+                    operation.deletion(),
+                    failed,
+                    Duration.ofNanos(System.nanoTime() - started)
+            );
         }
 
         LOGGER.info(

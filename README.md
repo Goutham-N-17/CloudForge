@@ -21,7 +21,7 @@ platform services.
 | Day 05 - Persistent Event Broker | Completed |
 | Day 06 - Managed Infrastructure and Monitoring | In progress |
 
-Current milestone: D6.08 - RAID Redundancy Prototype.
+Current milestone: D6.09 - Operational Metrics.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -781,6 +781,40 @@ curl -s -H "Authorization: Bearer $BROKER_CLIENT_TOKEN" \
 | GET /actuator/health | Application and dependency health |
 | GET /gateway/health | Gateway health response |
 | GET /broker/health | Broker health response |
+| GET /actuator/health/liveness | The Control Plane process runs; restart it if this fails |
+| GET /actuator/health/readiness | The Control Plane can serve: the process and its platform database |
+
+Node and workload health are not part of these probes; they are in
+the node and deployment APIs and in the metrics.
+
+## Metrics Endpoints
+
+The Control Plane, the gateway and the broker publish metrics in the
+Prometheus text format, only for a monitoring token. Create it like
+the operator token and start each process with its hash:
+
+```bash
+read -r CLOUDFORGE_MONITORING_TOKEN < <(
+    openssl rand 32 | basenc --base64url | tr -d '='
+)
+export CLOUDFORGE_MONITORING_TOKEN_HASH=$(
+    printf '%s' "$CLOUDFORGE_MONITORING_TOKEN" | sha256sum | cut -d' ' -f1
+)
+```
+
+```bash
+curl -s -H "Authorization: Bearer $CLOUDFORGE_MONITORING_TOKEN" \
+    http://127.0.0.1:8080/api/v1/monitoring/metrics
+curl -s -H "Authorization: Bearer $CLOUDFORGE_MONITORING_TOKEN" \
+    http://127.0.0.1:8090/gateway/metrics
+curl -s -H "Authorization: Bearer $CLOUDFORGE_MONITORING_TOKEN" \
+    http://127.0.0.1:8091/broker/metrics
+```
+
+Without a configured hash every metrics request is refused. Labels
+hold only fixed values such as a status or an error code, never a
+project, node, application, topic or token. See
+[API Contracts](docs/API_CONTRACTS.md) for the metric names.
 
 
 ## Automated Tests
