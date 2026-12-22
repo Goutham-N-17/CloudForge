@@ -1,9 +1,11 @@
 package com.cloudforge.controlplane.provisioning.controller;
 
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseCreateRequest;
+import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseCredentialsResponse;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabasePageResponse;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseResponse;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseResult;
+import com.cloudforge.controlplane.provisioning.service.ManagedDatabaseCredentialService;
 import com.cloudforge.controlplane.provisioning.service.ManagedDatabaseService;
 
 import org.springframework.http.CacheControl;
@@ -27,6 +29,9 @@ import java.util.UUID;
  * ProjectAccessConfiguration requires the operator token or a
  * token of the project in the path. A request is accepted when it
  * is stored. The database is created later.
+ *
+ * Every answer is marked no-store. Only the answer of the
+ * credentials contains a password, and only in its body.
  */
 @RestController
 @RequestMapping(
@@ -37,10 +42,14 @@ public class ManagedDatabaseController {
 
     private final ManagedDatabaseService databases;
 
+    private final ManagedDatabaseCredentialService credentials;
+
     public ManagedDatabaseController(
-            ManagedDatabaseService databases
+            ManagedDatabaseService databases,
+            ManagedDatabaseCredentialService credentials
     ) {
         this.databases = databases;
+        this.credentials = credentials;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -79,6 +88,21 @@ public class ManagedDatabaseController {
         return respond(
                 HttpStatus.OK,
                 databases.get(project, databaseId)
+        );
+    }
+
+    /**
+     * Sets a new password of a ready database and returns it once.
+     * Asking again replaces it.
+     */
+    @PostMapping("/{databaseId}/credentials")
+    public ResponseEntity<ManagedDatabaseCredentialsResponse> issueCredentials(
+            @PathVariable("project") String project,
+            @PathVariable("databaseId") UUID databaseId
+    ) {
+        return respond(
+                HttpStatus.OK,
+                credentials.issue(project, databaseId)
         );
     }
 

@@ -3,6 +3,8 @@ package com.cloudforge.controlplane.provisioning.server;
 import com.cloudforge.controlplane.config.ProvisioningProperties;
 import com.cloudforge.controlplane.provisioning.server.ManagedServerException.Reason;
 
+import org.postgresql.util.PasswordUtil;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -13,6 +15,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Properties;
+import java.util.regex.Pattern;
 
 /**
  * Creates roles and databases on the managed PostgreSQL instance.
@@ -20,6 +23,9 @@ import java.util.Properties;
  * CREATE DATABASE cannot run in a transaction, so each step looks
  * at what exists first. The provisioning role owns every database;
  * the role of the project only receives privileges on it.
+ *
+ * Passwords of roles are hashed here. Only their SCRAM-SHA-256
+ * verifier reaches the server.
  */
 @Component
 public class PostgresManagedServer implements ManagedServer {
@@ -33,6 +39,15 @@ public class PostgresManagedServer implements ManagedServer {
             "-c statement_timeout=30000 -c lock_timeout=10000";
 
     private static final int MAX_CONNECTIONS = 20;
+
+    /** How long ending one session may take. */
+    private static final int SESSION_END_MILLIS = 5000;
+
+    /** SCRAM-SHA-256$iterations:salt$storedKey:serverKey */
+    private static final Pattern SCRAM_VERIFIER = Pattern.compile(
+            "SCRAM-SHA-256\\$[0-9]+:[A-Za-z0-9+/]+={0,2}"
+                    + "\\$[A-Za-z0-9+/]+={0,2}:[A-Za-z0-9+/]+={0,2}"
+    );
 
     private final ProvisioningProperties.Server settings;
 
@@ -84,6 +99,57 @@ public class PostgresManagedServer implements ManagedServer {
         }
     }
 
+    @Override
+    public void issueCredentials(
+            ManagedObjects objects,
+            char[] password
+    ) {
+        String verifier = verifier(password);
+
+        try (Connection administration = connect(settings.database())) {
+
+            requireRestrictedForeignServer(administration);
+            lock(administration, objects);
+            requireProvisioned(administration, objects);
+
+            execute(administration, "ALTER ROLE " + objects.quotedRole()
+                    + " WITH LOGIN PASSWORD '" + verifier + "'");
+
+            endSessions(administration, objects);
+
+        } catch (SQLException exception) {
+            throw translate(exception);
+        }
+    }
+
+    /**
+     * Hashes a password with a random salt, as PostgreSQL itself
+     * does, so that the server and its logs never see it.
+     */
+    static String verifier(char[] password) {
+
+        if (password.length == 0) {
+            throw new IllegalArgumentException(
+                    "A password cannot be empty"
+            );
+        }
+
+        // The library may clear the array it is given.
+        String verifier = PasswordUtil.encodeScramSha256(
+                password.clone()
+        );
+
+        // Placed inside a quoted literal, so it must not contain
+        // anything but the characters of its format.
+        if (!SCRAM_VERIFIER.matcher(verifier).matches()) {
+            throw new IllegalStateException(
+                    "The password verifier has an unexpected form"
+            );
+        }
+
+        return verifier;
+    }
+
     // ========================================================
     // Steps
     // ========================================================
@@ -93,28 +159,8 @@ public class PostgresManagedServer implements ManagedServer {
             ManagedObjects objects
     ) throws SQLException {
 
-        try (PreparedStatement query = connection.prepareStatement("""
-                SELECT rolsuper OR rolcreaterole OR rolcreatedb
-                           OR rolreplication OR rolbypassrls,
-                       shobj_description(oid, 'pg_authid')
-                FROM pg_roles
-                WHERE rolname = ?
-                """)) {
-
-            query.setString(1, objects.roleName());
-
-            try (ResultSet role = query.executeQuery()) {
-                if (role.next()) {
-                    if (role.getBoolean(1)
-                            || !objects.marker()
-                                    .equals(role.getString(2))) {
-                        throw new ManagedServerException(
-                                Reason.UNEXPECTED_OBJECT
-                        );
-                    }
-                    return;
-                }
-            }
+        if (roleExists(connection, objects)) {
+            return;
         }
 
         // One transaction, so no role exists without its marker.
@@ -134,6 +180,101 @@ public class PostgresManagedServer implements ManagedServer {
             throw exception;
         } finally {
             connection.setAutoCommit(true);
+        }
+    }
+
+    /**
+     * Whether the role exists. A role without the marker, with an
+     * attribute beyond LOGIN or with the membership of another role
+     * was not created for this database and is never changed.
+     */
+    private static boolean roleExists(
+            Connection connection,
+            ManagedObjects objects
+    ) throws SQLException {
+
+        try (PreparedStatement query = connection.prepareStatement("""
+                SELECT rolsuper OR rolcreaterole OR rolcreatedb
+                           OR rolreplication OR rolbypassrls
+                           OR EXISTS (
+                               SELECT 1
+                               FROM pg_auth_members
+                               WHERE member = pg_roles.oid
+                           ),
+                       shobj_description(oid, 'pg_authid')
+                FROM pg_roles
+                WHERE rolname = ?
+                """)) {
+
+            query.setString(1, objects.roleName());
+
+            try (ResultSet role = query.executeQuery()) {
+
+                if (!role.next()) {
+                    return false;
+                }
+
+                if (role.getBoolean(1)
+                        || !objects.marker().equals(role.getString(2))) {
+                    throw new ManagedServerException(
+                            Reason.UNEXPECTED_OBJECT
+                    );
+                }
+
+                return true;
+            }
+        }
+    }
+
+    /**
+     * Requires the role and the database of a ready managed
+     * database, still isolated as provisioning left them.
+     */
+    private static void requireProvisioned(
+            Connection connection,
+            ManagedObjects objects
+    ) throws SQLException {
+
+        if (!roleExists(connection, objects)
+                || !databaseExists(connection, objects)) {
+            throw new ManagedServerException(Reason.OBJECT_MISSING);
+        }
+
+        requireIsolation(connection, objects);
+    }
+
+    /**
+     * Ends the sessions of the role. They logged in with an earlier
+     * password; the new one has not been returned yet, so no session
+     * may remain.
+     */
+    private static void endSessions(
+            Connection connection,
+            ManagedObjects objects
+    ) throws SQLException {
+
+        try (PreparedStatement end = connection.prepareStatement("""
+                SELECT count(pg_terminate_backend(pid, ?))
+                FROM pg_stat_activity
+                WHERE usename = ?
+                """)) {
+            end.setLong(1, SESSION_END_MILLIS);
+            end.setString(2, objects.roleName());
+            end.executeQuery().close();
+        }
+
+        try (PreparedStatement left = connection.prepareStatement("""
+                SELECT NOT EXISTS (
+                    SELECT 1
+                    FROM pg_stat_activity
+                    WHERE usename = ?
+                )
+                """)) {
+            left.setString(1, objects.roleName());
+
+            if (!isTrue(left)) {
+                throw new ManagedServerException(Reason.SERVER_ERROR);
+            }
         }
     }
 
@@ -211,7 +352,8 @@ public class PostgresManagedServer implements ManagedServer {
     ) throws SQLException {
 
         try (PreparedStatement query = connection.prepareStatement("""
-                SELECT has_database_privilege(?, oid, 'CONNECT')
+                SELECT datallowconn
+                       AND has_database_privilege(?, oid, 'CONNECT')
                        AND NOT has_database_privilege(?, oid, 'CREATE')
                        AND datacl IS NOT NULL
                        AND NOT EXISTS (

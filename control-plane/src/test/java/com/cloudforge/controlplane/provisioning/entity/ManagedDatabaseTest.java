@@ -153,6 +153,35 @@ class ManagedDatabaseTest {
         )).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void shouldRecordCredentialsOfAReadyDatabaseOnly() {
+
+        ManagedDatabase requested = requested();
+
+        assertThatThrownBy(() -> requested.recordCredentials(NOW))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(requested.getCredentialsIssuedAt()).isNull();
+
+        ManagedDatabase ready = requested();
+        ready.beginAttempt(UUID.randomUUID(), NOW, TIMEOUT);
+        ready.completeProvisioning(NOW.plusSeconds(1));
+
+        assertThat(ready.getCredentialsIssuedAt()).isNull();
+
+        ready.recordCredentials(NOW.plusSeconds(2));
+        ready.recordCredentials(NOW.plusSeconds(3));
+
+        assertThat(ready.getCredentialsIssuedAt())
+                .isEqualTo(NOW.plusSeconds(3));
+        assertThat(ready.getUpdatedAt()).isEqualTo(NOW.plusSeconds(3));
+
+        assertThatThrownBy(() -> ready.recordCredentials(
+                NOW.plusSeconds(2)
+        )).isInstanceOf(IllegalArgumentException.class);
+        assertThat(ready.getCredentialsIssuedAt())
+                .isEqualTo(NOW.plusSeconds(3));
+    }
+
     private static ManagedDatabase requested() {
         return new ManagedDatabase(
                 new Project("shop", NOW),

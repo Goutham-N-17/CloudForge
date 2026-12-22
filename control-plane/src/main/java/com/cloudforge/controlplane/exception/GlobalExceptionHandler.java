@@ -261,6 +261,30 @@ public class GlobalExceptionHandler {
                                         "DATABASE_LIMIT_REACHED",
                                         "The project cannot have more databases",
                                         request);
+
+                        case DATABASE_NOT_READY -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "DATABASE_NOT_READY",
+                                        "The managed database is not ready",
+                                        request);
+
+                        case DATABASE_BUSY -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "DATABASE_BUSY",
+                                        "Another operation is working on the managed database",
+                                        request);
+
+                        case MANAGED_SERVER_UNAVAILABLE -> buildResponse(
+                                        HttpStatus.SERVICE_UNAVAILABLE,
+                                        "MANAGED_SERVER_UNAVAILABLE",
+                                        "The managed database server cannot be used",
+                                        request);
+
+                        case MANAGED_SERVER_ERROR -> buildResponse(
+                                        HttpStatus.BAD_GATEWAY,
+                                        "MANAGED_SERVER_ERROR",
+                                        "The managed database server did not complete the operation",
+                                        request);
                 };
         }
 

@@ -20,6 +20,9 @@ import java.util.concurrent.TimeUnit;
 /**
  * A disposable managed PostgreSQL instance, set up by the shipped
  * init script. Its data lives in memory and it is removed on close.
+ *
+ * Every statement is logged, also during the init script, so tests
+ * can show that no password reaches the log of the server.
  */
 final class ManagedPostgresContainer implements AutoCloseable {
 
@@ -69,7 +72,8 @@ final class ManagedPostgresContainer implements AutoCloseable {
                 "--env", "PROVISIONER_USER=" + PROVISIONER,
                 "--env", "PROVISIONER_PASSWORD",
                 "--publish", "127.0.0.1::5432",
-                "postgres:17");
+                "postgres:17",
+                "postgres", "-c", "log_statement=all");
 
         // Copied rather than mounted, so that a Docker engine in
         // another virtual machine receives the file as well.
@@ -109,6 +113,15 @@ final class ManagedPostgresContainer implements AutoCloseable {
 
     int port() {
         return port;
+    }
+
+    /** Everything the server logged so far. */
+    String logs() throws Exception {
+        return docker("logs", name);
+    }
+
+    String provisionerPassword() {
+        return provisionerPassword;
     }
 
     /** Settings of the provisioning role. */

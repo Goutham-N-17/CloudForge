@@ -15,20 +15,29 @@ if [[ ! "$PROVISIONER_USER" =~ ^[a-z_][a-z0-9_]{0,62}$ ]]; then
     exit 1
 fi
 
-# The password is read from the environment by psql, so it appears
-# neither in a command line nor in a statement log.
+# psql reads the password from the environment, so it is not on a
+# command line. psql puts it into the statement it sends, so the
+# transaction that sends it turns off every log of statement text:
+# also of a statement that fails.
 psql -v ON_ERROR_STOP=1 \
     --username "$POSTGRES_USER" \
     --dbname postgres \
     -v provisioner="$PROVISIONER_USER" <<'SQL'
 \getenv provisioner_password PROVISIONER_PASSWORD
-SET password_encryption = 'scram-sha-256';
+BEGIN;
+SET LOCAL log_statement = 'none';
+SET LOCAL log_min_error_statement = 'panic';
+SET LOCAL log_min_duration_statement = -1;
+SET LOCAL password_encryption = 'scram-sha-256';
 CREATE ROLE :"provisioner" LOGIN CREATEDB CREATEROLE
     NOSUPERUSER NOREPLICATION NOBYPASSRLS
     PASSWORD :'provisioner_password';
+COMMIT;
+\unset provisioner_password
 REVOKE ALL ON DATABASE postgres FROM PUBLIC;
 REVOKE ALL ON DATABASE template1 FROM PUBLIC;
 GRANT CONNECT ON DATABASE postgres TO :"provisioner";
--- Ends the sessions of a database that is deleted.
+-- Ends the sessions of a role whose password is replaced, and of a
+-- database that is deleted.
 GRANT pg_signal_backend TO :"provisioner";
 SQL

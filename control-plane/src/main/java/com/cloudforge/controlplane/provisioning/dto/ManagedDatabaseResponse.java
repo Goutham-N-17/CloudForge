@@ -13,6 +13,8 @@ import java.util.UUID;
  * administrator of the managed server.
  *
  * @param errorCode reason of the last failed attempt, or null
+ * @param credentialsIssuedAt time of the last password, or null if
+ *        none was issued
  */
 public record ManagedDatabaseResponse(
         UUID databaseId,
@@ -24,7 +26,8 @@ public record ManagedDatabaseResponse(
         Instant createdAt,
         Instant updatedAt,
         Instant readyAt,
-        Instant deletedAt
+        Instant deletedAt,
+        Instant credentialsIssuedAt
 ) {
 
     public static ManagedDatabaseResponse of(
@@ -40,7 +43,8 @@ public record ManagedDatabaseResponse(
                 database.getCreatedAt(),
                 database.getUpdatedAt(),
                 database.getReadyAt(),
-                database.getDeletedAt()
+                database.getDeletedAt(),
+                database.getCredentialsIssuedAt()
         );
     }
 }

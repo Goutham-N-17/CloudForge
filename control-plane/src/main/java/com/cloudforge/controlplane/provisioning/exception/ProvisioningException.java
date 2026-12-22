@@ -21,7 +21,19 @@ public final class ProvisioningException
         DATABASE_NAME_IN_USE,
 
         /** The project has as many databases as it may have. */
-        DATABASE_LIMIT_REACHED
+        DATABASE_LIMIT_REACHED,
+
+        /** Only a ready database has credentials. */
+        DATABASE_NOT_READY,
+
+        /** Another operation works on the same database. */
+        DATABASE_BUSY,
+
+        /** The managed server cannot be reached or used. */
+        MANAGED_SERVER_UNAVAILABLE,
+
+        /** The managed server did not complete the operation. */
+        MANAGED_SERVER_ERROR
     }
 
     private final Reason reason;

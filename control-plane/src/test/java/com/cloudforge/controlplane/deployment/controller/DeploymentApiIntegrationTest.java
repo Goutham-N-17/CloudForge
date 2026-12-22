@@ -165,7 +165,7 @@ class DeploymentApiIntegrationTest extends DeploymentApiTestSupport {
 
         assertThat(paths).isEqualTo(Map.of(
                 OperatorAuthenticationInterceptor.class, 7,
-                ProjectAuthenticationInterceptor.class, 3,
+                ProjectAuthenticationInterceptor.class, 4,
                 GatewayAuthenticationInterceptor.class, 1
         ));
     }
