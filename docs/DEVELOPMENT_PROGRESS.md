@@ -5651,8 +5651,8 @@ D5.12 was merged through pull request #58.
 | D6.02 PostgreSQL provisioning | Completed |
 | D6.03 Credential security | Completed |
 | D6.04 Managed database lifecycle | Completed |
-| D6.05 Storage allocation metadata | Implemented |
-| D6.06 RAID feasibility and safety gate | Pending |
+| D6.05 Storage allocation metadata | Completed |
+| D6.06 RAID feasibility and safety gate | Implemented |
 | D6.07 Disposable storage preparation | Pending |
 | D6.08 RAID redundancy prototype | Pending |
 | D6.09 Operational metrics | Pending |
@@ -6015,3 +6015,68 @@ disposable managed PostgreSQL.
 | Packaged broker runtime checks | 115/115 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 6 min 14 s |
+
+D6.05 was merged through pull request #63.
+
+## D6.06 - RAID Feasibility and Safety Gate
+
+Added scripts/inspect-raid-feasibility.sh, which reads the RAID
+prerequisites of a Linux machine and changes nothing, and the
+isolation rules of the RAID demonstration. See ADR-230. No disk,
+loop device or module was touched in this task.
+
+Inspection of the development machine, run as the normal user:
+
+```text
+Kernel:                              6.6.87.2-microsoft-standard-WSL2
+Environment:                         WSL 2 virtual machine
+Multiple-device driver (md):         module, not loaded
+RAID 1 personality:                  module, not loaded
+Loop devices:                        supported, 8 device nodes
+Existing md arrays:                  0
+Attached loop devices:               0
+mdadm:                               not installed
+Root rights:                         not in this shell
+Path /var/tmp/cloudforge-raid-test:  absent
+Path /mnt/cloudforge-raid-test:      absent
+Free space in /var/tmp:              sufficient, 1024 MiB needed
+Filesystem of /var/tmp:              /dev/sdd ext4
+
+Note: every member is a file on the same virtual disk of WSL
+Note: mdadm must be installed for the demonstration
+Note: creating the array needs root rights
+Note: members on one filesystem are no independent failure domains
+Decision: feasible, after explicit approval of each step
+```
+
+A listing of /var/tmp and /mnt, the loaded modules and the attached
+loop devices were the same before and after the inspection.
+
+| Safety requirement | Result |
+|---|---|
+| Owner approval of every step before any disk operation | Given in advance for the exact steps of ADR-230 |
+| Members | Three new 256 MiB files in /var/tmp/cloudforge-raid-test |
+| Mount point | /mnt/cloudforge-raid-test |
+| Physical disks, WSL block devices, existing arrays | Never used |
+| Backing file checked before every step | Required; the demonstration stops otherwise |
+| Independent failure domains | No: one virtual disk on one drive |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 10994 |
+| Passed during clean verify | 10909 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 354 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 203, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6770, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance | 80/80 |
+| Packaged broker runtime checks | 115/115 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 24 s |

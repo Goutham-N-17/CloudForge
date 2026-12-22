@@ -121,6 +121,9 @@ Its responsibilities include:
   of the managed instance under the pool lock, a deletion releases it
   once, and measured sizes are reported without a quota (D6.05,
   ADR-228 and ADR-229).
+- A read-only RAID feasibility inspection and the isolation rules of
+  the RAID demonstration: loop-backed test files only, each step
+  approved, no host disk (D6.06, ADR-230).
 - Graceful application shutdown.
 
 The persistence infrastructure uses Spring Data JPA,
