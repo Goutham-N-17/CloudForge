@@ -6,7 +6,9 @@ import com.cloudforge.common.enums.NodeStatus;
 import com.cloudforge.controlplane.auth.exception.AuthenticationException;
 import com.cloudforge.controlplane.auth.exception.EnrollmentTokenException;
 import com.cloudforge.controlplane.auth.exception.NodeAccessDeniedException;
+import com.cloudforge.controlplane.auth.service.ProjectAccessTokenService;
 import com.cloudforge.controlplane.auth.web.BearerCredentialExtractor;
+import com.cloudforge.controlplane.auth.web.OperatorTokenVerifier;
 
 import com.cloudforge.controlplane.config.JsonConfiguration;
 import com.cloudforge.controlplane.exception.GlobalExceptionHandler;
@@ -66,6 +68,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({
         GlobalExceptionHandler.class,
         BearerCredentialExtractor.class,
+        OperatorTokenVerifier.class,
         SecretHasher.class,
         JsonConfiguration.class,
         AgentControllerTest.TestClockConfiguration.class
@@ -101,6 +104,10 @@ class AgentControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    /** Required by the project interceptor, which no agent path uses. */
+    @MockitoBean
+    private ProjectAccessTokenService projectAccessTokenService;
 
     @MockitoBean
     private NodeRegistrationService registrationService;

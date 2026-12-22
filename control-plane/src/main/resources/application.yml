@@ -112,6 +112,10 @@ cloudforge:
       batch-size: 100
       max-batches-per-cycle: 10
 
+  provisioning:
+    enabled: ${CLOUDFORGE_PROVISIONING_ENABLED:false}
+    max-databases-per-project: ${CLOUDFORGE_PROVISIONING_MAX_DATABASES_PER_PROJECT:5}
+
   workload:
     headroom-cpu-millicores: ${CLOUDFORGE_WORKLOAD_HEADROOM_CPU_MILLICORES:500}
     headroom-memory-mib: ${CLOUDFORGE_WORKLOAD_HEADROOM_MEMORY_MIB:512}

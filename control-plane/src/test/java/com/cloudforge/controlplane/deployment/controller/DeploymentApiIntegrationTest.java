@@ -2,6 +2,7 @@ package com.cloudforge.controlplane.deployment.controller;
 
 import com.cloudforge.controlplane.auth.web.GatewayAuthenticationInterceptor;
 import com.cloudforge.controlplane.auth.web.OperatorAuthenticationInterceptor;
+import com.cloudforge.controlplane.auth.web.ProjectAuthenticationInterceptor;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -20,7 +21,9 @@ import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.springframework.web.util.ServletRequestPathUtils;
 
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -34,6 +37,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Access, validation and idempotency of the deployment API.
  */
 class DeploymentApiIntegrationTest extends DeploymentApiTestSupport {
+
+    private static final Set<Class<?>> AUTHENTICATION = Set.of(
+            OperatorAuthenticationInterceptor.class,
+            ProjectAuthenticationInterceptor.class,
+            GatewayAuthenticationInterceptor.class
+    );
 
     @Autowired
     @Qualifier("requestMappingHandlerMapping")
@@ -96,8 +105,7 @@ class DeploymentApiIntegrationTest extends DeploymentApiTestSupport {
     void shouldProtectEveryPathThatIsNotForAgentsOrHealth()
             throws Exception {
 
-        int operatorPaths = 0;
-        int gatewayPaths = 0;
+        Map<Class<?>, Integer> paths = new HashMap<>();
 
         for (Map.Entry<RequestMappingInfo, HandlerMethod> entry
                 : mappings.getHandlerMethods().entrySet()) {
@@ -134,34 +142,32 @@ class DeploymentApiIntegrationTest extends DeploymentApiTestSupport {
                 HandlerExecutionChain chain =
                         mappings.getHandler(request);
 
-                // The gateway token protects the read API of the
-                // gateway and nothing else.
+                // Exactly one kind of token protects each path. A
+                // project token opens only the databases of its
+                // project, the gateway token only its read API.
                 Class<?> expected = pattern.startsWith("/api/v1/gateway/")
                         ? GatewayAuthenticationInterceptor.class
+                        : pattern.startsWith(
+                                "/api/v1/projects/{project}/databases"
+                        )
+                        ? ProjectAuthenticationInterceptor.class
                         : OperatorAuthenticationInterceptor.class;
 
-                assertThat(chain.getInterceptorList())
+                assertThat(chain.getInterceptorList().stream()
+                        .<Class<?>>map(Object::getClass)
+                        .filter(AUTHENTICATION::contains))
                         .as(method + " " + pattern)
-                        .hasAtLeastOneElementOfType(expected);
+                        .containsExactly(expected);
 
-                if (expected == GatewayAuthenticationInterceptor.class) {
-                    assertThat(chain.getInterceptorList())
-                            .as(method + " " + pattern)
-                            .noneMatch(OperatorAuthenticationInterceptor
-                                    .class::isInstance);
-                    gatewayPaths++;
-                } else {
-                    assertThat(chain.getInterceptorList())
-                            .as(method + " " + pattern)
-                            .noneMatch(GatewayAuthenticationInterceptor
-                                    .class::isInstance);
-                    operatorPaths++;
-                }
+                paths.merge(expected, 1, Integer::sum);
             }
         }
 
-        assertThat(operatorPaths).isEqualTo(4);
-        assertThat(gatewayPaths).isEqualTo(1);
+        assertThat(paths).isEqualTo(Map.of(
+                OperatorAuthenticationInterceptor.class, 7,
+                ProjectAuthenticationInterceptor.class, 3,
+                GatewayAuthenticationInterceptor.class, 1
+        ));
     }
 
     // ========================================================

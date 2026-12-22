@@ -7,11 +7,14 @@ import com.cloudforge.controlplane.auth.exception.EnrollmentTokenException;
 import com.cloudforge.controlplane.auth.exception.GatewayAuthenticationException;
 import com.cloudforge.controlplane.auth.exception.NodeAccessDeniedException;
 import com.cloudforge.controlplane.auth.exception.OperatorAuthenticationException;
+import com.cloudforge.controlplane.auth.exception.ProjectAccessException;
 import com.cloudforge.controlplane.deployment.exception.DeploymentOperationException;
 import com.cloudforge.controlplane.deployment.exception.IdempotencyConflictException;
 import com.cloudforge.controlplane.deployment.exception.InvalidDeploymentException;
 import com.cloudforge.controlplane.node.exception.NodeRegistrationException;
 import com.cloudforge.controlplane.node.exception.NodeHeartbeatException;
+import com.cloudforge.controlplane.provisioning.exception.InvalidProvisioningRequestException;
+import com.cloudforge.controlplane.provisioning.exception.ProvisioningException;
 import com.cloudforge.controlplane.workload.exception.PlacementException;
 import com.cloudforge.controlplane.workload.exception.UnschedulableWorkloadException;
 import com.cloudforge.controlplane.workload.exception.WorkloadReportException;
@@ -142,6 +145,123 @@ public class GlobalExceptionHandler {
                                 "Gateway authentication failed",
                                 request,
                                 headers);
+        }
+
+        // ==========================================
+        // Project access
+        // ==========================================
+
+        @ExceptionHandler(ProjectAccessException.class)
+        public ResponseEntity<ApiErrorResponse> handleProjectAccess(
+                        ProjectAccessException exception,
+                        HttpServletRequest request) {
+
+                return switch (exception.getReason()) {
+
+                        case AUTHENTICATION_FAILED -> {
+
+                                HttpHeaders headers = new HttpHeaders();
+
+                                headers.set(
+                                                HttpHeaders.WWW_AUTHENTICATE,
+                                                "Bearer");
+
+                                yield buildResponse(
+                                                HttpStatus.UNAUTHORIZED,
+                                                "AUTHENTICATION_FAILED",
+                                                "Project authentication failed",
+                                                request,
+                                                headers);
+                        }
+
+                        // The same answer whether the project exists.
+                        case ACCESS_DENIED -> buildResponse(
+                                        HttpStatus.FORBIDDEN,
+                                        "ACCESS_DENIED",
+                                        "Project access denied",
+                                        request);
+
+                        case INVALID_PROJECT_NAME -> buildResponse(
+                                        HttpStatus.BAD_REQUEST,
+                                        "VALIDATION_FAILED",
+                                        "The project name is not valid",
+                                        request);
+
+                        case INVALID_TOKEN_LIFETIME -> buildResponse(
+                                        HttpStatus.BAD_REQUEST,
+                                        "VALIDATION_FAILED",
+                                        "lifetimeDays must be from 1 to 365",
+                                        request);
+
+                        case RESOURCE_NOT_FOUND -> buildResponse(
+                                        HttpStatus.NOT_FOUND,
+                                        "RESOURCE_NOT_FOUND",
+                                        "Project or token was not found",
+                                        request);
+
+                        case TOKEN_LIMIT_REACHED -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "TOKEN_LIMIT_REACHED",
+                                        "The project has too many active tokens",
+                                        request);
+                };
+        }
+
+        // ==========================================
+        // Managed databases
+        // ==========================================
+
+        @ExceptionHandler(InvalidProvisioningRequestException.class)
+        public ResponseEntity<ApiErrorResponse> handleInvalidProvisioning(
+                        InvalidProvisioningRequestException exception,
+                        HttpServletRequest request) {
+
+                // The message names the rule, not the value.
+
+                return buildResponse(
+                                HttpStatus.BAD_REQUEST,
+                                "VALIDATION_FAILED",
+                                exception.getMessage(),
+                                request);
+        }
+
+        @ExceptionHandler(ProvisioningException.class)
+        public ResponseEntity<ApiErrorResponse> handleProvisioning(
+                        ProvisioningException exception,
+                        HttpServletRequest request) {
+
+                return switch (exception.getReason()) {
+
+                        case PROVISIONING_DISABLED -> buildResponse(
+                                        HttpStatus.SERVICE_UNAVAILABLE,
+                                        "PROVISIONING_DISABLED",
+                                        "Managed databases are not enabled",
+                                        request);
+
+                        case PROJECT_NOT_FOUND -> buildResponse(
+                                        HttpStatus.NOT_FOUND,
+                                        "RESOURCE_NOT_FOUND",
+                                        "Project was not found",
+                                        request);
+
+                        case DATABASE_NOT_FOUND -> buildResponse(
+                                        HttpStatus.NOT_FOUND,
+                                        "RESOURCE_NOT_FOUND",
+                                        "Managed database was not found",
+                                        request);
+
+                        case DATABASE_NAME_IN_USE -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "DATABASE_NAME_IN_USE",
+                                        "The project already has a database with this name",
+                                        request);
+
+                        case DATABASE_LIMIT_REACHED -> buildResponse(
+                                        HttpStatus.CONFLICT,
+                                        "DATABASE_LIMIT_REACHED",
+                                        "The project cannot have more databases",
+                                        request);
+                };
         }
 
         // ==========================================

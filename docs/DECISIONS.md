@@ -5324,3 +5324,115 @@ keeps a fast but wrong result from being reported.
 **Consequence:** The benchmark runs only on request and is a
 skipped test in the regression. A slower broker is noticed only when
 the benchmark is run and compared.
+
+## ADR-216 - Managed Database Service Boundary
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** Projects request PostgreSQL databases of their own. The
+platform database holds the state of CloudForge itself and must not
+become the target of a request.
+
+**Decision:** Managed databases live on a second PostgreSQL instance
+with its own container, volume and port. The Control Plane keeps the
+metadata in the platform database and is the only component that
+connects to the managed instance, in a package named provisioning.
+A request is stored as an intent before anything is created. A worker
+fulfils it later, outside of the transaction. New databases are
+refused with 503 PROVISIONING_DISABLED until
+CLOUDFORGE_PROVISIONING_ENABLED is set to true.
+
+**Rationale:** Two instances separate administrators, connections and
+disk use, which two databases of one instance do not. A new module
+would need its own access to the platform database, against the rule
+that only the Control Plane has it.
+
+**Consequence:** The metadata and the managed instance can disagree
+after a failure and have to be reconciled. Without the switch, nothing
+changes for an existing installation except the new tables.
+
+## ADR-217 - Managed Database Lifecycle and Operation Ownership
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** CREATE DATABASE cannot run in a transaction block, so
+creating a database, its role and its metadata is never one atomic
+step.
+
+**Decision:** A managed database is REQUESTED, PROVISIONING, READY,
+FAILED, DELETING or DELETED. REQUESTED may become PROVISIONING or
+DELETING, PROVISIONING becomes READY or FAILED, READY and FAILED may
+become DELETING, and DELETING becomes DELETED. A repeated attempt
+keeps its state. An attempt owns the row through an operation
+identifier with an expiry time, the number of attempts is stored and
+the time of the next attempt is explicit. The names on the managed
+instance are cfdb_ and cfrole_ with the identifier of the row, and a
+check constraint of PostgreSQL enforces that. Rows are kept after a
+deletion.
+
+**Rationale:** The states describe what may exist on the managed
+instance, so a worker that finds an unfinished row knows whether to
+look for objects first. Names from the identifier cannot be chosen,
+collide or contain anything that has to be escaped, and they show
+which row owns an object.
+
+**Consequence:** A database cannot be deleted while it is being
+provisioned. A failed database is deleted and requested again; it is
+not retried in place.
+
+## ADR-218 - Managed Database Request Contract
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** A client that receives no answer repeats its request.
+Several clients of one project can send requests at the same time.
+
+**Decision:** A request carries an Idempotency-Key that belongs to the
+project, and the SHA-256 fingerprint of its content is stored. The
+same key with the same content returns the stored database, with other
+content 409 IDEMPOTENCY_CONFLICT. The project row is locked with FOR
+NO KEY UPDATE while a request is checked and stored. A name is unique
+among the databases of a project that are not deleted, and a project
+has at most CLOUDFORGE_PROVISIONING_MAX_DATABASES_PER_PROJECT of them.
+The capacity is requested in bytes, as a multiple of 1 MiB from
+32 MiB to 10 GiB.
+
+**Rationale:** The lock orders the requests of one project only and
+does not block rows that refer to the project, such as new
+applications. A key per project cannot collide with, or reveal, the
+key of another project.
+
+**Consequence:** Requests of one project are stored one after the
+other. The unique constraints remain as a second safeguard.
+
+## ADR-219 - Project Access Tokens
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Context:** The operator token reaches everything. Ownership of
+managed databases needs a caller that reaches one project only.
+
+**Decision:** The operator issues tokens for a project with a lifetime
+of 1 to 365 days and can revoke them at once. A token is a 32 byte
+random secret, returned once and stored as a SHA-256 hash. It opens
+the managed databases of its project and nothing else: no
+deployments, no tokens, no other project. For a different project the
+answer is 403 ACCESS_DENIED whether that project exists or not. The
+operator token is accepted on the same paths. A project has at most
+10 active tokens.
+
+**Rationale:** The format and the hash are those of the existing
+credentials. A required expiry limits the damage of a token that is
+lost without notice.
+
+**Consequence:** A lost answer leaves an unknown token active; the
+operator lists the tokens and revokes it. There are no users or roles
+within a project.

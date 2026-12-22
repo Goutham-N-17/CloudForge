@@ -100,29 +100,46 @@ class ConsumerGroupSemanticsTest {
         return process;
     }
 
+    /** Starts the broker on a new port, on another one if a different process took it in between. */
     private void startBroker(List<String> options, Map<String, String> settings) throws Exception {
 
-        port = FreePorts.next();
+        for (int attempt = 1; ; attempt++) {
 
-        Map<String, String> environment = new HashMap<>(Map.of(
-                BrokerConfig.DATA_DIR, temporary.resolve("data").toString(),
-                BrokerConfig.PORT, String.valueOf(port),
-                BrokerConfig.ADMIN_TOKEN_HASH, TokenHash.of(ADMIN_TOKEN).hex(),
-                BrokerConfig.CLIENTS, "shop=" + TokenHash.of(CLIENT_TOKEN).hex()));
-        environment.putAll(settings);
+            port = FreePorts.next();
 
-        brokerOutput = Files.createTempFile(temporary, "broker-", ".log");
-        broker = launch(options, BrokerApplication.class, List.of(), environment, brokerOutput);
-        awaitBrokerOutput("Broker listening on 127.0.0.1:" + port);
+            Map<String, String> environment = new HashMap<>(Map.of(
+                    BrokerConfig.DATA_DIR, temporary.resolve("data").toString(),
+                    BrokerConfig.PORT, String.valueOf(port),
+                    BrokerConfig.ADMIN_TOKEN_HASH, TokenHash.of(ADMIN_TOKEN).hex(),
+                    BrokerConfig.CLIENTS, "shop=" + TokenHash.of(CLIENT_TOKEN).hex()));
+            environment.putAll(settings);
+
+            brokerOutput = Files.createTempFile(temporary, "broker-", ".log");
+            broker = launch(options, BrokerApplication.class, List.of(), environment, brokerOutput);
+            String expected = "Broker listening on 127.0.0.1:" + port;
+
+            if (!waitForBrokerOutput(expected) && attempt < FreePorts.BIND_ATTEMPTS
+                    && FreePorts.wasTaken(Files.readString(brokerOutput), port)) {
+                continue;
+            }
+
+            awaitBrokerOutput(expected);
+            return;
+        }
     }
 
-    private void awaitBrokerOutput(String expected) throws Exception {
+    /** Waits until the output contains the text, the broker ends or the time runs out. */
+    private boolean waitForBrokerOutput(String expected) throws Exception {
         long deadline = System.nanoTime() + PROCESS_TIMEOUT.toNanos();
         while (!Files.readString(brokerOutput).contains(expected) && broker.isAlive()
                 && System.nanoTime() < deadline) {
             Thread.sleep(20);
         }
-        assertTrue(Files.readString(brokerOutput).contains(expected),
+        return Files.readString(brokerOutput).contains(expected);
+    }
+
+    private void awaitBrokerOutput(String expected) throws Exception {
+        assertTrue(waitForBrokerOutput(expected),
                 "Missing \"" + expected + "\" in: " + Files.readString(brokerOutput));
     }
 

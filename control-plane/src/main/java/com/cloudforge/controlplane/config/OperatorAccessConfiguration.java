@@ -24,6 +24,9 @@ public class OperatorAccessConfiguration
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(interceptor)
-                .addPathPatterns("/api/v1/deployments/**");
+                .addPathPatterns(
+                        "/api/v1/deployments/**",
+                        "/api/v1/projects/*/tokens/**"
+                );
     }
 }

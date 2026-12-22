@@ -36,9 +36,11 @@ Current application schema version: V4.
 | workloads | Placement, desired and observed state | 14 | 13 | 4 |
 | resource_reservations | Reserved node capacity and ports | 10 | 7 | 4 |
 | workload_events | History of observed state changes | 10 | 5 | 2 |
-| Total | | 141 | 119 | 47 |
+| project_access_tokens | Hashes of tokens that act for a project | 6 | 5 | 3 |
+| managed_databases | Requested databases and their lifecycle | 19 | 14 | 7 |
+| Total | | 166 | 138 | 57 |
 
-Application tables: 13.
+Application tables: 15.
 
 The inventory was obtained directly from the PostgreSQL
 system catalogs using a read-only transaction.
@@ -63,7 +65,9 @@ application schema inventory counts.
 | workloads | 1 | 2 | 2 | 8 | 13 |
 | resource_reservations | 1 | 1 | 0 | 5 | 7 |
 | workload_events | 1 | 1 | 0 | 3 | 5 |
-| Total | 13 | 13 | 14 | 79 | 119 |
+| project_access_tokens | 1 | 1 | 1 | 2 | 5 |
+| managed_databases | 1 | 1 | 3 | 9 | 14 |
+| Total | 15 | 15 | 18 | 90 | 138 |
 
 The constraint inventory represents entries in
 PostgreSQL pg_constraint.
@@ -75,18 +79,18 @@ inventory.
 The index inventory includes constraint-backed indexes,
 partial indexes and independently defined indexes.
 
-The 47 indexes must not be interpreted as 47 additional
+The 57 indexes must not be interpreted as 57 additional
 performance optimization indexes.
 
 ### 1.3 Database Evolution
 
-| Database object | Day 01 V1 baseline | Day 02 V3 baseline | Day 03 V4 |
-|---|---:|---:|---:|
-| Application tables | 4 | 6 | 13 |
-| Application columns | 53 | 84 | 141 |
-| Named constraints | 37 | 73 | 119 |
-| Database indexes | 15 | 26 | 47 |
-| Successful Flyway migrations | 1 | 3 | 4 |
+| Database object | Day 01 V1 baseline | Day 02 V3 baseline | Day 03 V4 | D6.01 V5 |
+|---|---:|---:|---:|---:|
+| Application tables | 4 | 6 | 13 | 15 |
+| Application columns | 53 | 84 | 141 | 166 |
+| Named constraints | 37 | 73 | 119 | 138 |
+| Database indexes | 15 | 26 | 47 | 57 |
+| Successful Flyway migrations | 1 | 3 | 4 | 5 |
 
 Day 02 introduced durable command and execution-attempt
 persistence.
@@ -96,6 +100,9 @@ At V3, the two command-related tables contained 31 columns,
 
 Day 03 adds seven application and workload tables. The full
 V4 design is documented in the D3.04 section below.
+
+D6.01 adds two tables for project tokens and managed databases,
+documented in the D6.01 section below.
 
 ### 1.4 Entity Relationships
 
@@ -107,6 +114,8 @@ erDiagram
     NODES ||--o{ COMMANDS : receives
     COMMANDS ||--o{ COMMAND_ATTEMPTS : contains
     PROJECTS ||--o{ APPLICATIONS : groups
+    PROJECTS ||--o{ PROJECT_ACCESS_TOKENS : "accessed with"
+    PROJECTS ||--o{ MANAGED_DATABASES : owns
     APPLICATIONS ||--o{ RELEASES : versions
     RELEASES ||--o{ DEPLOYMENTS : "deployed by"
     DEPLOYMENTS ||--o| WORKLOADS : creates
@@ -208,7 +217,6 @@ external side effects.
 The implemented schema does not yet provide dedicated
 persistence for:
 
-- User-managed database provisioning.
 - Storage redundancy and RAID orchestration.
 - Distributed scheduler coordination.
 
@@ -298,6 +306,7 @@ Migration directory:
 | V2 | V2__create_command_schema.sql | Durable command and execution-attempt schema |
 | V3 | V3__preserve_initial_command_availability.sql | Preservation of initial command availability |
 | V4 | V4__create_workload_schema.sql | Applications, workloads, reservations and workload commands |
+| V5 | V5__create_managed_database_schema.sql | Project access tokens and managed databases |
 
 ### Migration Configuration
 
@@ -1515,3 +1524,47 @@ Commits are serialized by one lock that covers the check against
 the committed offsets and the append; no partition log lock is
 held during a commit. Reads see the offsets of a group and topic
 before or after a commit, never part of one.
+
+## D6.01 - Managed Database Schema V5
+
+Migration V5 is additive. Existing tables are unchanged.
+
+| Table | Purpose | Changes after insertion |
+|---|---|---|
+| project_access_tokens | Hash, creation, expiry and revocation of a token | Revoked once |
+| managed_databases | Accepted request, generated names and lifecycle | Lifecycle columns only |
+
+The rows of managed_databases describe databases on a different
+PostgreSQL instance. None of them is a database of the platform
+instance.
+
+### Rules enforced by PostgreSQL
+
+| Rule | Object |
+|---|---|
+| A key is used once per project | uq_managed_databases_idempotency_key |
+| A name is used once per project among databases that are not deleted | uq_managed_databases_active_name, a partial index |
+| Server names consist of a fixed prefix and the identifier of the row | ck_managed_databases_generated_names |
+| FAILED has a reason; REQUESTED, READY and DELETED have none | ck_managed_databases_error |
+| A reason is an upper case code and never a message | ck_managed_databases_error |
+| An operation has an identifier and an expiry time or neither, and only while PROVISIONING or DELETING | ck_managed_databases_operation |
+| Exactly the unfinished states have a time of the next attempt | ck_managed_databases_operation |
+| READY has a time, and exactly DELETED has a deletion time | ck_managed_databases_lifecycle_time |
+| A token has a SHA-256 hash and expires after its creation | ck_project_access_tokens_hash, ck_project_access_tokens_time |
+
+The order of the states is checked by the Control Plane, not by the
+database. See ADR-217.
+
+### Transactions
+
+A request locks its project row with FOR NO KEY UPDATE, then checks
+the key, the name and the limit and inserts the row. No other row is
+locked. The lock of a new token is the same. The transaction contains
+no call to the managed instance.
+
+### Verification
+
+V5 is applied to an isolated schema from an empty database and on top
+of V4 with an existing project. One test per rule shows that
+PostgreSQL refuses a row that breaks it. The development database was
+not used.

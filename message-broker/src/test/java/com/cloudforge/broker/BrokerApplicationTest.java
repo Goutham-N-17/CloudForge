@@ -12,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.net.BindException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -126,14 +127,29 @@ class BrokerApplicationTest {
 
         List<String> logs = new CopyOnWriteArrayList<>();
 
-        int port = FreePorts.next();
+        int port = 0;
+        BrokerServer started = null;
 
-        BrokerConfig config = config(
-                BrokerConfig.PORT, String.valueOf(port),
-                BrokerConfig.ADMIN_TOKEN_HASH, TokenHash.of(ADMIN_TOKEN).hex(),
-                BrokerConfig.MAX_CONCURRENT_REQUESTS, "3");
+        for (int attempt = 1; started == null; attempt++) {
 
-        try (BrokerServer server = BrokerApplication.start(config, ApiDispatcher.NONE, logs::add)) {
+            port = FreePorts.next();
+
+            BrokerConfig config = config(
+                    BrokerConfig.PORT, String.valueOf(port),
+                    BrokerConfig.ADMIN_TOKEN_HASH, TokenHash.of(ADMIN_TOKEN).hex(),
+                    BrokerConfig.MAX_CONCURRENT_REQUESTS, "3");
+
+            try {
+                started = BrokerApplication.start(config, ApiDispatcher.NONE, logs::add);
+            } catch (BindException taken) {
+                // Taken by a different process after it was chosen.
+                if (attempt == FreePorts.BIND_ATTEMPTS) {
+                    throw taken;
+                }
+            }
+        }
+
+        try (BrokerServer server = started) {
 
             HttpClient client = HttpClient.newHttpClient();
             String base = "http://127.0.0.1:" + server.address().getPort();

@@ -104,6 +104,9 @@ Its responsibilities include:
 - Bounded retry scheduling.
 - Centralized HTTP exception handling.
 - Application health monitoring.
+- Project tokens and requests for managed databases (D6.01,
+  ADR-216 to ADR-219). The requests are stored as intents in the
+  platform database; nothing is created on a managed instance yet.
 - Graceful application shutdown.
 
 The persistence infrastructure uses Spring Data JPA,
