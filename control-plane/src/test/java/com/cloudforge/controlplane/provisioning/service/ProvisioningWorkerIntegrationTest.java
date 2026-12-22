@@ -2,6 +2,7 @@ package com.cloudforge.controlplane.provisioning.service;
 
 import com.cloudforge.controlplane.provisioning.controller.ProvisioningApiTestSupport;
 import com.cloudforge.controlplane.provisioning.dto.ProvisioningOperation;
+import com.cloudforge.controlplane.provisioning.server.ManagedInventory;
 import com.cloudforge.controlplane.provisioning.server.ManagedObjects;
 import com.cloudforge.controlplane.provisioning.server.ManagedServer;
 import com.cloudforge.controlplane.provisioning.server.ManagedServerException;
@@ -17,8 +18,11 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -42,6 +46,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * The worker against the platform database, with a managed server
@@ -350,6 +355,185 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
                 .isEqualTo(Duration.ofMinutes(1));
     }
 
+    // ========================================================
+    // Deletion
+    // ========================================================
+
+    @Test
+    void shouldDeleteAReadyDatabaseAndFreeItsName() throws Exception {
+
+        String project = project();
+        UUID id = requestIn(project);
+        assertThat(worker.runOnce()).isEqualTo(1);
+
+        JsonNode deleting = read(deleteDatabase(project, id, "orders")
+                .andExpect(status().isAccepted()));
+        assertThat(deleting.get("status").asText()).isEqualTo("DELETING");
+
+        Map<String, Object> row = row(id);
+        assertThat(row.get("attempt_count")).isEqualTo(0);
+        assertThat(row.get("ready_at")).isNotNull();
+
+        assertThat(worker.runOnce()).isEqualTo(1);
+
+        row = row(id);
+        assertThat(row.get("status")).isEqualTo("DELETED");
+        assertThat(row.get("deleted_at")).isNotNull();
+        assertThat(row.get("attempt_count")).isEqualTo(1);
+        assertThat(row.get("next_attempt_at")).isNull();
+        assertThat(row.get("operation_id")).isNull();
+        assertThat(server.deleted)
+                .containsExactly(row.get("database_name").toString());
+
+        // Repeated, it changes nothing.
+        assertThat(read(deleteDatabase(project, id, "orders")
+                .andExpect(status().isOk())).get("status").asText())
+                .isEqualTo("DELETED");
+        assertThat(worker.runOnce()).isZero();
+
+        // The name can be used again.
+        assertThat(requestIn(project)).isNotEqualTo(id);
+    }
+
+    @Test
+    void shouldDeleteARequestThatWasNeverProvisioned() throws Exception {
+
+        String project = project();
+        UUID id = requestIn(project);
+
+        deleteDatabase(project, id, "orders")
+                .andExpect(status().isAccepted());
+        assertThat(worker.runOnce()).isEqualTo(1);
+
+        assertThat(row(id).get("status")).isEqualTo("DELETED");
+        assertThat(server.provisioned).isEmpty();
+        assertThat(server.deleted).hasSize(1);
+    }
+
+    @Test
+    void shouldRetryADeletionAndStopAtAnObjectItDidNotCreate()
+            throws Exception {
+
+        String project = project();
+        UUID id = requestIn(project);
+        worker.runOnce();
+        deleteDatabase(project, id, "orders");
+
+        server.failures.add(Reason.SERVER_ERROR);
+        assertThat(worker.runOnce()).isEqualTo(1);
+
+        Map<String, Object> row = row(id);
+        assertThat(row.get("status")).isEqualTo("DELETING");
+        assertThat(row.get("error_code")).isEqualTo("SERVER_ERROR");
+        assertThat(instant(row, "next_attempt_at"))
+                .isEqualTo(testClock.instant().plusSeconds(2));
+
+        testClock.advance(Duration.ofSeconds(2));
+        server.failures.add(Reason.UNEXPECTED_OBJECT);
+        assertThat(worker.runOnce()).isEqualTo(1);
+
+        row = row(id);
+        assertThat(row.get("status")).isEqualTo("FAILED");
+        assertThat(row.get("error_code")).isEqualTo("UNEXPECTED_OBJECT");
+        assertThat(row.get("next_attempt_at")).isNull();
+        testClock.advance(Duration.ofHours(1));
+        assertThat(worker.runOnce()).isZero();
+
+        // Once the object is sorted out, the deletion is asked again.
+        deleteDatabase(project, id, "orders")
+                .andExpect(status().isAccepted());
+        assertThat(row(id).get("error_code")).isNull();
+        assertThat(worker.runOnce()).isEqualTo(1);
+        assertThat(row(id).get("status")).isEqualTo("DELETED");
+    }
+
+    @Test
+    void shouldGiveUpADeletionWhoseAttemptsAreUsedUp() throws Exception {
+
+        String project = project();
+        UUID id = requestIn(project);
+        worker.runOnce();
+        deleteDatabase(project, id, "orders");
+
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            server.failures.add(Reason.SERVER_ERROR);
+            assertThat(worker.runOnce()).isEqualTo(1);
+            testClock.advance(Duration.ofMinutes(1));
+        }
+
+        Map<String, Object> row = row(id);
+        assertThat(row.get("status")).isEqualTo("FAILED");
+        assertThat(row.get("error_code")).isEqualTo("SERVER_ERROR");
+        assertThat(row.get("attempt_count")).isEqualTo(MAX_ATTEMPTS);
+        assertThat(server.deleted).hasSize(MAX_ATTEMPTS);
+    }
+
+    @Test
+    void shouldResumeAnInterruptedDeletionAndWaitForTheServer()
+            throws Exception {
+
+        String project = project();
+        UUID id = requestIn(project);
+        worker.runOnce();
+        deleteDatabase(project, id, "orders");
+
+        // An attempt that never reports, as after a crash.
+        ProvisioningOperation lost = transaction.begin().orElseThrow();
+        assertThat(lost.deletion()).isTrue();
+
+        // While the server cannot be used, no attempt is spent.
+        server.verifyFailure.set(Reason.SERVER_UNAVAILABLE);
+        testClock.advance(Duration.ofSeconds(TIMEOUT_SECONDS));
+        assertThat(worker.runOnce()).isZero();
+        assertThat(row(id).get("attempt_count")).isEqualTo(1);
+
+        server.verifyFailure.set(null);
+        assertThat(worker.runOnce()).isEqualTo(1);
+
+        Map<String, Object> row = row(id);
+        assertThat(row.get("status")).isEqualTo("DELETED");
+        assertThat(row.get("attempt_count")).isEqualTo(2);
+        assertThat(transaction.succeed(lost)).isFalse();
+    }
+
+    @Test
+    void shouldRefuseADeletionDuringAnAttempt() throws Exception {
+
+        String project = project();
+        UUID id = requestIn(project);
+        ProvisioningOperation running = transaction.begin().orElseThrow();
+
+        assertThat(read(deleteDatabase(project, id, "orders")
+                .andExpect(status().isConflict())).get("code").asText())
+                .isEqualTo("DATABASE_BUSY");
+        assertThat(row(id).get("status")).isEqualTo("PROVISIONING");
+
+        assertThat(transaction.succeed(running)).isTrue();
+        deleteDatabase(project, id, "orders")
+                .andExpect(status().isAccepted());
+    }
+
+    private UUID requestIn(String project) throws Exception {
+        return UUID.fromString(requested(
+                project,
+                OPERATOR_TOKEN,
+                "orders"
+        ).get("databaseId").asText());
+    }
+
+    private ResultActions deleteDatabase(
+            String project,
+            UUID id,
+            String name
+    ) throws Exception {
+        return send(
+                MockMvcRequestBuilders.delete(databases(project) + "/" + id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + name + "\"}"),
+                OPERATOR_TOKEN
+        );
+    }
+
     private UUID request() throws Exception {
         return UUID.fromString(requested(
                 project(),
@@ -404,10 +588,14 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
         final List<String> provisioned =
                 Collections.synchronizedList(new ArrayList<>());
 
+        final List<String> deleted =
+                Collections.synchronizedList(new ArrayList<>());
+
         void reset() {
             failures.clear();
             verifyFailure.set(null);
             provisioned.clear();
+            deleted.clear();
         }
 
         @Override
@@ -434,6 +622,22 @@ class ProvisioningWorkerIntegrationTest extends ProvisioningApiTestSupport {
         ) {
             throw new UnsupportedOperationException(
                     "The worker issues no credentials"
+            );
+        }
+
+        @Override
+        public void delete(ManagedObjects objects) {
+            deleted.add(objects.databaseName());
+            Reason reason = failures.poll();
+            if (reason != null) {
+                throw new ManagedServerException(reason);
+            }
+        }
+
+        @Override
+        public ManagedInventory inventory() {
+            throw new UnsupportedOperationException(
+                    "The worker does not reconcile"
             );
         }
     }

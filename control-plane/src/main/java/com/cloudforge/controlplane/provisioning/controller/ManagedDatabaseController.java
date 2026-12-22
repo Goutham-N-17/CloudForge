@@ -2,6 +2,7 @@ package com.cloudforge.controlplane.provisioning.controller;
 
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseCreateRequest;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseCredentialsResponse;
+import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseDeleteRequest;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabasePageResponse;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseResponse;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseResult;
@@ -12,6 +13,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -88,6 +90,31 @@ public class ManagedDatabaseController {
         return respond(
                 HttpStatus.OK,
                 databases.get(project, databaseId)
+        );
+    }
+
+    /**
+     * Confirms the deletion of a database, whose name the body
+     * repeats. The worker removes the objects later.
+     */
+    @DeleteMapping(
+            value = "/{databaseId}",
+            consumes = MediaType.APPLICATION_JSON_VALUE
+    )
+    public ResponseEntity<ManagedDatabaseResponse> delete(
+            @PathVariable("project") String project,
+            @PathVariable("databaseId") UUID databaseId,
+            @RequestBody ManagedDatabaseDeleteRequest request
+    ) {
+        ManagedDatabaseResult result = databases.delete(
+                project,
+                databaseId,
+                request.confirmName()
+        );
+
+        return respond(
+                result.created() ? HttpStatus.ACCEPTED : HttpStatus.OK,
+                result.database()
         );
     }
 

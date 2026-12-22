@@ -20,7 +20,10 @@ public enum ManagedDatabaseStatus {
     /** The database and its role exist and were verified. */
     READY,
 
-    /** Given up after the last attempt. Objects may exist. */
+    /**
+     * Given up after the last attempt of a provisioning or of a
+     * deletion. Objects may exist; a deletion can be asked again.
+     */
     FAILED,
 
     /** Deletion was confirmed. Objects may still exist. */
@@ -38,7 +41,7 @@ public enum ManagedDatabaseStatus {
             case REQUESTED -> Set.of(PROVISIONING, DELETING);
             case PROVISIONING -> Set.of(READY, FAILED);
             case READY, FAILED -> Set.of(DELETING);
-            case DELETING -> Set.of(DELETED);
+            case DELETING -> Set.of(DELETED, FAILED);
             case DELETED -> Set.of();
         };
     }

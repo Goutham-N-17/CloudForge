@@ -114,6 +114,9 @@ Its responsibilities include:
   once and never stored, reaches the managed instance only as a
   SCRAM-SHA-256 verifier; asking again rotates it and ends the old
   sessions (D6.03, ADR-224 and ADR-225).
+- Confirmed deletion by the worker, which drops only objects that
+  carry the marker of their database, and a reconciliation report
+  that changes nothing (D6.04, ADR-226 and ADR-227).
 - Graceful application shutdown.
 
 The persistence infrastructure uses Spring Data JPA,

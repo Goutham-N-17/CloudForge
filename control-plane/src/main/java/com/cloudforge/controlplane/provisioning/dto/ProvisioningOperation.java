@@ -9,11 +9,14 @@ import java.util.UUID;
  *
  * @param operationId fences a result that arrives too late
  * @param attempt     number of this attempt, from 1
+ * @param deletion    whether the attempt deletes the objects
+ *                    instead of creating them
  */
 public record ProvisioningOperation(
         UUID databaseId,
         UUID operationId,
         int attempt,
-        ManagedObjects objects
+        ManagedObjects objects,
+        boolean deletion
 ) {
 }

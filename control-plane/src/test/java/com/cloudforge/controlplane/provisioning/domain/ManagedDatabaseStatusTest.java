@@ -21,7 +21,8 @@ class ManagedDatabaseStatusTest {
                     PROVISIONING, Set.of(READY, FAILED),
                     READY, Set.of(DELETING),
                     FAILED, Set.of(DELETING),
-                    DELETING, Set.of(DELETED),
+                    // A deletion that cannot finish safely gives up.
+                    DELETING, Set.of(DELETED, FAILED),
                     DELETED, Set.of()
             );
 

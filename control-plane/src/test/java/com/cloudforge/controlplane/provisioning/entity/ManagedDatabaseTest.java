@@ -182,6 +182,81 @@ class ManagedDatabaseTest {
                 .isEqualTo(NOW.plusSeconds(3));
     }
 
+    @Test
+    void shouldDeleteThroughItsOwnAttempts() {
+
+        ManagedDatabase database = requested();
+        database.beginAttempt(UUID.randomUUID(), NOW, TIMEOUT);
+        database.failAttempt("SERVER_ERROR", NOW.plusSeconds(1), NOW.plusSeconds(3));
+        database.beginAttempt(UUID.randomUUID(), NOW.plusSeconds(3), TIMEOUT);
+        database.completeProvisioning(NOW.plusSeconds(4));
+
+        // A ready database is not worked on until it is deleted.
+        assertThatThrownBy(() -> database.beginAttempt(
+                UUID.randomUUID(),
+                NOW.plusSeconds(5),
+                TIMEOUT
+        )).isInstanceOf(IllegalStateException.class);
+
+        database.requestDeletion(NOW.plusSeconds(5));
+
+        assertThat(database.getStatus())
+                .isEqualTo(ManagedDatabaseStatus.DELETING);
+        assertThat(database.getAttemptCount()).isZero();
+        assertThat(database.getNextAttemptAt()).isEqualTo(NOW.plusSeconds(5));
+        assertThat(database.getReadyAt()).isEqualTo(NOW.plusSeconds(4));
+
+        database.beginAttempt(UUID.randomUUID(), NOW.plusSeconds(6), TIMEOUT);
+        assertThat(database.getStatus())
+                .isEqualTo(ManagedDatabaseStatus.DELETING);
+        database.failAttempt(
+                "SERVER_UNAVAILABLE",
+                NOW.plusSeconds(7),
+                NOW.plusSeconds(9)
+        );
+        assertThat(database.getStatus())
+                .isEqualTo(ManagedDatabaseStatus.DELETING);
+        assertThat(database.getErrorCode()).isEqualTo("SERVER_UNAVAILABLE");
+
+        database.beginAttempt(UUID.randomUUID(), NOW.plusSeconds(9), TIMEOUT);
+        database.completeDeletion(NOW.plusSeconds(10));
+
+        assertThat(database.getStatus())
+                .isEqualTo(ManagedDatabaseStatus.DELETED);
+        assertThat(database.getDeletedAt()).isEqualTo(NOW.plusSeconds(10));
+        assertThat(database.getErrorCode()).isNull();
+        assertThat(database.getOperationId()).isNull();
+        assertThat(database.getNextAttemptAt()).isNull();
+        assertThatThrownBy(() -> database.requestDeletion(NOW.plusSeconds(11)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void shouldGiveUpADeletionAndAllowItAgain() {
+
+        ManagedDatabase database = requested();
+        database.requestDeletion(NOW.plusSeconds(1));
+        database.beginAttempt(UUID.randomUUID(), NOW.plusSeconds(1), TIMEOUT);
+        database.failAttempt("UNEXPECTED_OBJECT", NOW.plusSeconds(2), null);
+
+        assertThat(database.getStatus())
+                .isEqualTo(ManagedDatabaseStatus.FAILED);
+        assertThat(database.getErrorCode()).isEqualTo("UNEXPECTED_OBJECT");
+        assertThat(database.getDeletedAt()).isNull();
+
+        database.requestDeletion(NOW.plusSeconds(3));
+
+        assertThat(database.getStatus())
+                .isEqualTo(ManagedDatabaseStatus.DELETING);
+        assertThat(database.getErrorCode()).isNull();
+        assertThat(database.getAttemptCount()).isZero();
+
+        ManagedDatabase provisioning = requested();
+        provisioning.beginAttempt(UUID.randomUUID(), NOW, TIMEOUT);
+        assertThatThrownBy(() -> provisioning.requestDeletion(NOW))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     private static ManagedDatabase requested() {
         return new ManagedDatabase(
                 new Project("shop", NOW),

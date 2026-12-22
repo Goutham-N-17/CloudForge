@@ -76,9 +76,14 @@ public class ProvisioningWorker {
         String outcome;
 
         try {
-            server.provision(operation.objects());
+            if (operation.deletion()) {
+                server.delete(operation.objects());
+                outcome = "DELETED";
+            } else {
+                server.provision(operation.objects());
+                outcome = "READY";
+            }
             owned = transaction.succeed(operation);
-            outcome = "READY";
         } catch (ManagedServerException failure) {
             owned = transaction.fail(operation, failure.getReason());
             outcome = failure.getMessage();

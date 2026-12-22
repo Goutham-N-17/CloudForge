@@ -51,13 +51,14 @@ public interface ManagedDatabaseRepository
     );
 
     /**
-     * Due work: requested, retried or interrupted. The operation of
-     * an attempt in progress is due when its time ran out.
+     * Due work: requested, retried or interrupted provisionings and
+     * deletions. The operation of an attempt in progress is due when
+     * its time ran out.
      */
     @Query(value = """
             SELECT *
             FROM managed_databases
-            WHERE status IN ('REQUESTED', 'PROVISIONING')
+            WHERE status IN ('REQUESTED', 'PROVISIONING', 'DELETING')
               AND next_attempt_at <= :now
             ORDER BY next_attempt_at, id
             LIMIT 1
@@ -69,11 +70,15 @@ public interface ManagedDatabaseRepository
             SELECT EXISTS (
                 SELECT 1
                 FROM managed_databases
-                WHERE status IN ('REQUESTED', 'PROVISIONING')
+                WHERE status IN ('REQUESTED', 'PROVISIONING', 'DELETING')
                   AND next_attempt_at <= :now
             )
             """, nativeQuery = true)
     boolean existsWork(@Param("now") Instant now);
+
+    /** Every managed database with its project, for reconciliation. */
+    @Query("SELECT d FROM ManagedDatabase d JOIN FETCH d.project")
+    List<ManagedDatabase> findAllWithProject();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM ManagedDatabase d WHERE d.id = :id")

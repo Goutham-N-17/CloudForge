@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
@@ -127,6 +128,73 @@ public class ManagedDatabaseService {
                         clock.instant().truncatedTo(ChronoUnit.MICROS)
                 )
         );
+
+        return new ManagedDatabaseResult(
+                ManagedDatabaseResponse.of(database),
+                true
+        );
+    }
+
+    /**
+     * Records a confirmed deletion as an intent; the worker removes
+     * the objects later. Repeating it returns the database as it is.
+     *
+     * @param confirmName the name of the database, repeated by the
+     *                    caller
+     * @throws ProvisioningException if the name differs or the
+     *         database is being provisioned
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ManagedDatabaseResult delete(
+            String projectName,
+            UUID databaseId,
+            String confirmName
+    ) {
+        if (!properties.enabled()) {
+            throw rejected(
+                    ProvisioningException.Reason.PROVISIONING_DISABLED
+            );
+        }
+
+        Project project = project(projectName);
+
+        // Locked, so a worker cannot start an attempt meanwhile.
+        ManagedDatabase database = databases
+                .findByIdForUpdate(databaseId)
+                .filter(found -> found.getProject().getId()
+                        .equals(project.getId()))
+                .orElseThrow(() -> rejected(
+                        ProvisioningException.Reason.DATABASE_NOT_FOUND
+                ));
+
+        if (!database.getName().equals(confirmName)) {
+            throw rejected(
+                    ProvisioningException.Reason.CONFIRMATION_MISMATCH
+            );
+        }
+
+        switch (database.getStatus()) {
+            case DELETING, DELETED -> {
+                return new ManagedDatabaseResult(
+                        ManagedDatabaseResponse.of(database),
+                        false
+                );
+            }
+            case PROVISIONING -> throw rejected(
+                    ProvisioningException.Reason.DATABASE_BUSY
+            );
+            default -> {
+                // REQUESTED, READY and FAILED can be deleted.
+            }
+        }
+
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        database.requestDeletion(
+                now.isBefore(database.getUpdatedAt())
+                        ? database.getUpdatedAt()
+                        : now
+        );
+        databases.flush();
 
         return new ManagedDatabaseResult(
                 ManagedDatabaseResponse.of(database),

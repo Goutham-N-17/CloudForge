@@ -37,4 +37,22 @@ public interface ManagedServer {
      *         the earlier password may then have stopped working
      */
     void issueCredentials(ManagedObjects objects, char[] password);
+
+    /**
+     * Ends the login and the sessions of the role, then drops the
+     * database and the role, or completes what an earlier attempt
+     * left behind. Objects that do not carry the marker of this
+     * managed database are never changed.
+     *
+     * @throws ManagedServerException if it did not finish
+     */
+    void delete(ManagedObjects objects);
+
+    /**
+     * Lists the roles and databases with generated names, without
+     * changing anything.
+     *
+     * @throws ManagedServerException if the server cannot be used
+     */
+    ManagedInventory inventory();
 }

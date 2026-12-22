@@ -26,7 +26,8 @@ public class OperatorAccessConfiguration
         registry.addInterceptor(interceptor)
                 .addPathPatterns(
                         "/api/v1/deployments/**",
-                        "/api/v1/projects/*/tokens/**"
+                        "/api/v1/projects/*/tokens/**",
+                        "/api/v1/provisioning/**"
                 );
     }
 }
