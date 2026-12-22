@@ -17,6 +17,22 @@ public interface ProjectRepository
     Optional<Project> findByName(String name);
 
     /**
+     * Locks a project against other changes of what it owns.
+     *
+     * The lock does not block new rows that refer to the project,
+     * such as applications.
+     */
+    @Query(value = """
+            SELECT *
+            FROM projects
+            WHERE name = :name
+            FOR NO KEY UPDATE
+            """, nativeQuery = true)
+    Optional<Project> findByNameForNoKeyUpdate(
+            @Param("name") String name
+    );
+
+    /**
      * Inserts a project unless the name already exists.
      */
     @Modifying

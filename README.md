@@ -19,11 +19,9 @@ platform services.
 | Day 03 - Container and Workload Orchestration | Completed and delivered |
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
 | Day 05 - Persistent Event Broker | Completed |
+| Day 06 - Managed Infrastructure and Monitoring | In progress |
 
-Current milestone: D5.12 - Broker Benchmark, Final Acceptance and Handoff.
-
-Day 06 - Managed Infrastructure and Monitoring follows with
-its approved design.
+Current milestone: D6.01 - Managed Database Contracts.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -1007,7 +1005,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 215 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions and the Day 05 broker architecture decisions.
+The project documents 219 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
 
 ## Security and Development Notes
 

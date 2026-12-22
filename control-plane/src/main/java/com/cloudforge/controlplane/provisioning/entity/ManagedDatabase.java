@@ -1,0 +1,200 @@
+package com.cloudforge.controlplane.provisioning.entity;
+
+import com.cloudforge.controlplane.deployment.entity.Project;
+import com.cloudforge.controlplane.provisioning.domain.ManagedDatabaseStatus;
+import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseRequest;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * One database that a project requested on the managed server.
+ *
+ * This row belongs to the platform database. The managed server
+ * is a different PostgreSQL instance.
+ *
+ * The database and role names are generated from the identifier.
+ * The name chosen by the project never reaches the server.
+ */
+@Entity
+@Table(name = "managed_databases")
+public class ManagedDatabase {
+
+    @Id
+    @Column(name = "id", nullable = false, updatable = false)
+    private UUID id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "project_id", nullable = false, updatable = false)
+    private Project project;
+
+    @Column(name = "name", nullable = false, updatable = false, length = 63)
+    private String name;
+
+    @Column(name = "storage_bytes", nullable = false, updatable = false)
+    private long storageBytes;
+
+    @Column(name = "idempotency_key", nullable = false, updatable = false)
+    private UUID idempotencyKey;
+
+    @Column(name = "request_fingerprint", nullable = false, updatable = false, length = 64)
+    private String requestFingerprint;
+
+    @Column(name = "database_name", nullable = false, updatable = false, length = 63)
+    private String databaseName;
+
+    @Column(name = "role_name", nullable = false, updatable = false, length = 63)
+    private String roleName;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 20)
+    private ManagedDatabaseStatus status;
+
+    @Column(name = "error_code", length = 50)
+    private String errorCode;
+
+    @Column(name = "attempt_count", nullable = false)
+    private int attemptCount;
+
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
+    @Column(name = "operation_id")
+    private UUID operationId;
+
+    @Column(name = "operation_expires_at")
+    private Instant operationExpiresAt;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    @Column(name = "ready_at")
+    private Instant readyAt;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+
+    protected ManagedDatabase() {
+        // Required by JPA.
+    }
+
+    public ManagedDatabase(
+            Project project,
+            ManagedDatabaseRequest request,
+            Instant createdAt
+    ) {
+        this.id = UUID.randomUUID();
+        this.project = Objects.requireNonNull(project, "project");
+
+        if (!project.getName().equals(request.projectName())) {
+            throw new IllegalArgumentException(
+                    "The request names a different project"
+            );
+        }
+
+        this.name = request.name();
+        this.storageBytes = request.storageBytes();
+        this.idempotencyKey = request.idempotencyKey();
+        this.requestFingerprint = request.fingerprint();
+
+        String suffix = id.toString().replace("-", "");
+        this.databaseName = "cfdb_" + suffix;
+        this.roleName = "cfrole_" + suffix;
+
+        this.status = ManagedDatabaseStatus.REQUESTED;
+        this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
+        this.updatedAt = createdAt;
+        this.nextAttemptAt = createdAt;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public Project getProject() {
+        return project;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public long getStorageBytes() {
+        return storageBytes;
+    }
+
+    public UUID getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public String getRequestFingerprint() {
+        return requestFingerprint;
+    }
+
+    public String getDatabaseName() {
+        return databaseName;
+    }
+
+    public String getRoleName() {
+        return roleName;
+    }
+
+    public ManagedDatabaseStatus getStatus() {
+        return status;
+    }
+
+    public String getErrorCode() {
+        return errorCode;
+    }
+
+    public int getAttemptCount() {
+        return attemptCount;
+    }
+
+    public Instant getNextAttemptAt() {
+        return nextAttemptAt;
+    }
+
+    public UUID getOperationId() {
+        return operationId;
+    }
+
+    public Instant getOperationExpiresAt() {
+        return operationExpiresAt;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public Instant getReadyAt() {
+        return readyAt;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+}

@@ -51,7 +51,23 @@ final class BrokerProcess implements AutoCloseable {
     static BrokerProcess start(Path directory, List<String> options, Map<String, String> settings, int fileKib)
             throws Exception {
 
-        int port = FreePorts.next();
+        for (int attempt = 1; ; attempt++) {
+
+            BrokerProcess broker = launch(directory, options, settings, fileKib, FreePorts.next());
+            String expected = "Broker listening on 127.0.0.1:" + broker.port;
+
+            if (!broker.waitForOutput(expected) && attempt < FreePorts.BIND_ATTEMPTS
+                    && FreePorts.wasTaken(broker.output(), broker.port)) {
+                continue;
+            }
+
+            broker.awaitOutput(expected);
+            return broker;
+        }
+    }
+
+    private static BrokerProcess launch(Path directory, List<String> options, Map<String, String> settings,
+                                        int fileKib, int port) throws IOException {
 
         List<String> command = new ArrayList<>();
         if (fileKib > 0) {
@@ -71,9 +87,7 @@ final class BrokerProcess implements AutoCloseable {
         environment.put(BrokerConfig.CLIENTS, "shop=" + TokenHash.of(CLIENT_TOKEN).hex());
         environment.putAll(settings);
 
-        BrokerProcess broker = new BrokerProcess(builder.start(), output, port);
-        broker.awaitOutput("Broker listening on 127.0.0.1:" + port);
-        return broker;
+        return new BrokerProcess(builder.start(), output, port);
     }
 
     /** The packaged broker when cloudforge.broker.jar names it, as in the benchmark, else the classes under test. */
@@ -92,11 +106,16 @@ final class BrokerProcess implements AutoCloseable {
     }
 
     void awaitOutput(String expected) throws Exception {
+        assertTrue(waitForOutput(expected), "Missing \"" + expected + "\" in: " + output());
+    }
+
+    /** Waits until the output contains the text, the process ends or the time runs out. */
+    private boolean waitForOutput(String expected) throws Exception {
         long deadline = System.nanoTime() + TIMEOUT.toNanos();
         while (!output().contains(expected) && process.isAlive() && System.nanoTime() < deadline) {
             Thread.sleep(20);
         }
-        assertTrue(output().contains(expected), "Missing \"" + expected + "\" in: " + output());
+        return output().contains(expected);
     }
 
     /** Ends the process with SIGKILL. */

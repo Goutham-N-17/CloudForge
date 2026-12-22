@@ -1,0 +1,38 @@
+package com.cloudforge.controlplane.provisioning.exception;
+
+import java.util.Objects;
+
+/**
+ * A provisioning request that the current state does not allow.
+ */
+public final class ProvisioningException
+        extends RuntimeException {
+
+    public enum Reason {
+
+        /** Provisioning is not configured on this Control Plane. */
+        PROVISIONING_DISABLED,
+
+        PROJECT_NOT_FOUND,
+
+        DATABASE_NOT_FOUND,
+
+        /** The project already has a database with this name. */
+        DATABASE_NAME_IN_USE,
+
+        /** The project has as many databases as it may have. */
+        DATABASE_LIMIT_REACHED
+    }
+
+    private final Reason reason;
+
+    public ProvisioningException(Reason reason) {
+        super("Provisioning request rejected: "
+                + Objects.requireNonNull(reason, "reason"));
+        this.reason = reason;
+    }
+
+    public Reason getReason() {
+        return reason;
+    }
+}

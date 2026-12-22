@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Access to the deployment API.
+ * Access to the API of the operator.
  *
  * @param tokenHash SHA-256 of the operator token in lowercase
  *                  hexadecimal, or empty to refuse all requests

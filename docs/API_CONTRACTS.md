@@ -3010,3 +3010,141 @@ ADR-214).
   failover.
 - Committed offsets are never reset; reading again from the start
   takes a new group or an explicit offset without commits.
+
+## D6.01 - Project Tokens
+
+The operator token is required for these paths. A project token
+receives 401.
+
+### POST /api/v1/projects/{project}/tokens
+
+```json
+{"lifetimeDays": 30}
+```
+
+lifetimeDays is required, from 1 to 365. The project is created if it
+does not exist. Response 201, with Cache-Control: no-store:
+
+```json
+{
+  "tokenId": "6f0c2a54-8d1e-4c8a-9a51-3f4b2d7e9c10",
+  "project": "shop",
+  "token": "<43 characters, shown only here>",
+  "createdAt": "2026-12-22T06:00:00Z",
+  "expiresAt": "2027-01-21T06:00:00Z"
+}
+```
+
+If the answer is lost, issue another token and revoke the unknown one.
+
+### GET /api/v1/projects/{project}/tokens
+
+Response 200 with the active tokens, at most 10, without their values:
+
+```json
+{
+  "project": "shop",
+  "tokens": [
+    {
+      "tokenId": "6f0c2a54-8d1e-4c8a-9a51-3f4b2d7e9c10",
+      "createdAt": "2026-12-22T06:00:00Z",
+      "expiresAt": "2027-01-21T06:00:00Z"
+    }
+  ]
+}
+```
+
+### DELETE /api/v1/projects/{project}/tokens/{tokenId}
+
+Response 204. The token is refused from the next request on. Repeating
+the request changes nothing.
+
+| Status | Code | Condition |
+|---:|---|---|
+| 400 | VALIDATION_FAILED | Project name or lifetime not valid |
+| 401 | AUTHENTICATION_FAILED | No valid operator token |
+| 404 | RESOURCE_NOT_FOUND | Unknown project, or no such token in it |
+| 409 | TOKEN_LIMIT_REACHED | The project has 10 active tokens |
+
+## D6.01 - Managed Databases
+
+The operator token, or an active token of the project in the path, is
+required. See ADR-216 to ADR-219.
+
+### POST /api/v1/projects/{project}/databases
+
+    Idempotency-Key: {UUID}
+
+```json
+{"name": "orders", "storageBytes": 67108864}
+```
+
+| Field | Rule |
+|---|---|
+| name | 1 to 63 lowercase letters, digits or inner hyphens; unique among the databases of the project that are not deleted |
+| storageBytes | Multiple of 1048576 from 33554432 to 10737418240; reserved capacity, not a disk quota |
+
+Other fields are refused. Response 202 for a new request and 200 for a
+repeated one, with Cache-Control: no-store:
+
+```json
+{
+  "databaseId": "9b2d4f61-0c3e-4a7b-8f15-2e6a9c0d1b34",
+  "project": "shop",
+  "name": "orders",
+  "status": "REQUESTED",
+  "storageBytes": 67108864,
+  "errorCode": null,
+  "createdAt": "2026-12-22T06:00:00Z",
+  "updatedAt": "2026-12-22T06:00:00Z",
+  "readyAt": null,
+  "deletedAt": null
+}
+```
+
+The request is stored; the database does not exist yet.
+
+| Status | Meaning |
+|---|---|
+| REQUESTED | Stored, nothing created |
+| PROVISIONING | An attempt was started; errorCode names the last failure |
+| READY | The database and its role exist |
+| FAILED | Given up; errorCode names the reason |
+| DELETING | Deletion was confirmed |
+| DELETED | The database and its role no longer exist |
+
+### GET /api/v1/projects/{project}/databases/{databaseId}
+
+Response 200 with the same object.
+
+### GET /api/v1/projects/{project}/databases
+
+| Parameter | Rule |
+|---|---|
+| limit | 1 to 100, default 50 |
+| after | databaseId of the last database of the previous page |
+
+Response 200. Databases are ordered by the time of their request and
+then by their identifier. Deleted ones stay listed as history.
+nextAfter is null on the last page:
+
+```json
+{"databases": [], "nextAfter": null}
+```
+
+| Status | Code | Condition |
+|---:|---|---|
+| 400 | INVALID_REQUEST | Malformed body, unknown field, missing key, malformed identifier |
+| 400 | VALIDATION_FAILED | Value outside the rules above |
+| 401 | AUTHENTICATION_FAILED | No operator token and no active project token |
+| 403 | ACCESS_DENIED | Token of a different project, whether the named one exists or not |
+| 404 | RESOURCE_NOT_FOUND | Unknown project, or no such database in it |
+| 409 | IDEMPOTENCY_CONFLICT | Key used for different content |
+| 409 | DATABASE_NAME_IN_USE | Name used by another database of the project |
+| 409 | DATABASE_LIMIT_REACHED | The project cannot have more databases |
+| 503 | PROVISIONING_DISABLED | CLOUDFORGE_PROVISIONING_ENABLED is not true |
+
+| Variable | Default | Meaning |
+|---|---|---|
+| CLOUDFORGE_PROVISIONING_ENABLED | false | Accept new databases |
+| CLOUDFORGE_PROVISIONING_MAX_DATABASES_PER_PROJECT | 5 | Databases of a project that are not deleted, 1 to 1000 |

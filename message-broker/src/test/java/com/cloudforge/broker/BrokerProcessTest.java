@@ -88,7 +88,7 @@ class BrokerProcessTest {
         return environment;
     }
 
-    private record Started(Process process, Path output) {
+    private record Started(Process process, Path output, int port) {
 
         /**
          * The output without the note the java launcher prints when
@@ -102,6 +102,10 @@ class BrokerProcessTest {
     }
 
     private Started launch(Map<String, String> settings) throws IOException {
+        return launch(settings, -1);
+    }
+
+    private Started launch(Map<String, String> settings, int port) throws IOException {
 
         ProcessBuilder builder = new ProcessBuilder(
                 Path.of(System.getProperty("java.home"), "bin", "java").toString(),
@@ -119,23 +123,40 @@ class BrokerProcessTest {
         Process process = builder.start();
         processes.add(process);
 
-        return new Started(process, output);
+        return new Started(process, output, port);
     }
 
-    private Started startListening(int port) throws Exception {
+    /** Starts a broker on a new port, on another one if a different process took it in between. */
+    private Started startListening() throws Exception {
 
-        Started broker = launch(validEnvironment(port));
-        awaitOutput(broker, "Broker listening on 127.0.0.1:" + port);
-        return broker;
+        for (int attempt = 1; ; attempt++) {
+
+            int port = FreePorts.next();
+            Started broker = launch(validEnvironment(port), port);
+            String expected = "Broker listening on 127.0.0.1:" + port;
+
+            if (!waitForOutput(broker, expected) && attempt < FreePorts.BIND_ATTEMPTS
+                    && FreePorts.wasTaken(broker.text(), port)) {
+                continue;
+            }
+
+            awaitOutput(broker, expected);
+            return broker;
+        }
     }
 
     private static void awaitOutput(Started broker, String expected) throws Exception {
+        assertTrue(waitForOutput(broker, expected), "Missing \"" + expected + "\" in: " + broker.text());
+    }
+
+    /** Waits until the output contains the text, the process ends or the time runs out. */
+    private static boolean waitForOutput(Started broker, String expected) throws Exception {
 
         long deadline = System.nanoTime() + START_TIMEOUT.toNanos();
 
         while (System.nanoTime() < deadline) {
             if (broker.text().contains(expected)) {
-                return;
+                return true;
             }
             if (!broker.process().isAlive()) {
                 break;
@@ -143,7 +164,7 @@ class BrokerProcessTest {
             Thread.sleep(20);
         }
 
-        assertTrue(broker.text().contains(expected), "Missing \"" + expected + "\" in: " + broker.text());
+        return broker.text().contains(expected);
     }
 
     private static int exitCode(Started broker) throws InterruptedException {
@@ -176,8 +197,8 @@ class BrokerProcessTest {
     @Test
     void shouldServeAndStopGracefullyOnSigterm() throws Exception {
 
-        int port = FreePorts.next();
-        Started broker = startListening(port);
+        Started broker = startListening();
+        int port = broker.port();
 
         assertEquals(200, get(port, "/broker/health", null).statusCode());
         assertEquals(401, get(port, "/api/v1/topics", null).statusCode());
@@ -198,8 +219,7 @@ class BrokerProcessTest {
     @Test
     void shouldRefuseASecondBrokerOnTheSameDataDirectory() throws Exception {
 
-        int port = FreePorts.next();
-        startListening(port);
+        int port = startListening().port();
 
         Started second = launch(validEnvironment(FreePorts.next()));
 
@@ -232,15 +252,30 @@ class BrokerProcessTest {
     }
 
     @Test
+    void shouldRecognizeAPortThatAnotherProcessTook() throws Exception {
+
+        try (ServerSocket other = new ServerSocket()) {
+
+            other.bind(new InetSocketAddress("127.0.0.1", FreePorts.next()));
+            int port = other.getLocalPort();
+
+            Started broker = launch(validEnvironment(port), port);
+
+            assertEquals(3, exitCode(broker));
+            assertTrue(FreePorts.wasTaken(broker.text(), port), broker.text());
+            assertFalse(FreePorts.wasTaken(broker.text(), port + 1), broker.text());
+        }
+    }
+
+    @Test
     void shouldReleaseTheStorageWhenKilled() throws Exception {
 
-        Started first = startListening(FreePorts.next());
+        Started first = startListening();
 
         first.process().destroyForcibly();
         exitCode(first);
 
-        int port = FreePorts.next();
-        startListening(port);
+        int port = startListening().port();
 
         assertEquals(200, get(port, "/broker/health", null).statusCode());
     }
@@ -308,8 +343,8 @@ class BrokerProcessTest {
     @Test
     void shouldKeepTopicsAfterSigkillAndRestart() throws Exception {
 
-        int port = FreePorts.next();
-        Started first = startListening(port);
+        Started first = startListening();
+        int port = first.port();
 
         HttpResponse<String> created = post(port, "/api/v1/topics", ADMIN_TOKEN,
                 "{\"name\":\"invoices\",\"partitions\":4,\"owner\":\"billing\"}");
@@ -320,8 +355,8 @@ class BrokerProcessTest {
         first.process().destroyForcibly();
         exitCode(first);
 
-        int restartPort = FreePorts.next();
-        Started second = startListening(restartPort);
+        Started second = startListening();
+        int restartPort = second.port();
 
         assertTrue(second.text().contains("Topics loaded: 1 topics with 4 partitions"), second.text());
         assertTrue(second.text().contains("Partition logs opened: 4"), second.text());
@@ -377,8 +412,8 @@ class BrokerProcessTest {
     void shouldKeepEveryAcknowledgedRecordAfterSigkillAndContinue() throws Exception {
 
         ObjectMapper json = new ObjectMapper();
-        int port = FreePorts.next();
-        Started first = startListening(port);
+        Started first = startListening();
+        int port = first.port();
 
         assertEquals(201, post(port, "/api/v1/topics", ADMIN_TOKEN,
                 "{\"name\":\"invoices\",\"partitions\":2,\"owner\":\"billing\"}").statusCode());
@@ -421,8 +456,8 @@ class BrokerProcessTest {
 
         assertEquals(40, stored);
 
-        int restartPort = FreePorts.next();
-        Started second = startListening(restartPort);
+        Started second = startListening();
+        int restartPort = second.port();
         HttpResponse<String> next = post(restartPort, "/api/v1/topics/invoices/records", CLIENT_TOKEN,
                 "{\"partition\":0,\"records\":[{\"value\":\"YQ==\"}]}");
 
@@ -456,8 +491,8 @@ class BrokerProcessTest {
     void shouldResumeEveryGroupFromItsCommittedOffsetAfterSigkill() throws Exception {
 
         ObjectMapper json = new ObjectMapper();
-        int port = FreePorts.next();
-        Started first = startListening(port);
+        Started first = startListening();
+        int port = first.port();
 
         assertEquals(201, post(port, "/api/v1/topics", ADMIN_TOKEN,
                 "{\"name\":\"invoices\",\"partitions\":2,\"owner\":\"billing\"}").statusCode());
@@ -482,8 +517,8 @@ class BrokerProcessTest {
         assertEquals("rw-------", PosixFilePermissions.toString(
                 Files.getPosixFilePermissions(data().resolve("offsets.log"))));
 
-        int restartPort = FreePorts.next();
-        Started second = startListening(restartPort);
+        Started second = startListening();
+        int restartPort = second.port();
 
         assertTrue(second.text().contains("Consumer-group offsets loaded: 2 groups and topics"), second.text());
         assertEquals("{\"group\":\"readers\",\"topic\":\"invoices\",\"offsets\":[{\"partition\":0,\"offset\":7}]}",
@@ -508,8 +543,8 @@ class BrokerProcessTest {
 
     private void createInvoicesAndStop(int partitions) throws Exception {
 
-        int port = FreePorts.next();
-        Started first = startListening(port);
+        Started first = startListening();
+        int port = first.port();
 
         HttpResponse<String> created = post(port, "/api/v1/topics", ADMIN_TOKEN,
                 "{\"name\":\"invoices\",\"partitions\":" + partitions + ",\"owner\":\"billing\"}");
@@ -529,8 +564,8 @@ class BrokerProcessTest {
         byte[] damaged = {0x7f, 0x7f, 0x7f, 0x7f, 1, 2, 3};
         Files.write(log, damaged);
 
-        int port = FreePorts.next();
-        Started second = startListening(port);
+        Started second = startListening();
+        int port = second.port();
 
         assertTrue(second.text().contains("Partition invoices/2 is quarantined: The frame length is impossible "
                 + "at byte 0; the log is left unchanged"), second.text());

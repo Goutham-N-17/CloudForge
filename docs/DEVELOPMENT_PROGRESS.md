@@ -4813,7 +4813,7 @@ D4.12 was merged through pull request #46.
 | D5.09 Persistent consumer-group offsets | Completed |
 | D5.10 Consumer-group semantics | Completed |
 | D5.11 Restart, concurrency and fault testing | Completed |
-| D5.12 Benchmark, documentation and delivery | Implemented |
+| D5.12 Benchmark, documentation and delivery | Completed |
 
 ## D5.00 - Baseline Inspection
 
@@ -5635,3 +5635,109 @@ D5.12 pull request.
 - D5.12 merged and its main branch CI passed.
 - Local main synchronized with the remote main and clean.
 - The approved Day 06 design, summarized in the Day 05 handoff.
+
+D5.12 was merged through pull request #58.
+
+# Day 06 - Managed Infrastructure and Monitoring
+
+**Started:** 2026-12-22
+
+**Baseline commit:** 45793584e20df729cc7a56d33afa8b6f32b7c939
+
+| Task | Status |
+|---|---|
+| D6.00 Baseline inspection and architecture review | Complete |
+| D6.01 Provisioning design and contracts | Implemented |
+| D6.02 PostgreSQL provisioning | Pending |
+| D6.03 Credential security | Pending |
+| D6.04 Managed database lifecycle | Pending |
+| D6.05 Storage allocation metadata | Pending |
+| D6.06 RAID feasibility and safety gate | Pending |
+| D6.07 Disposable storage preparation | Pending |
+| D6.08 RAID redundancy prototype | Pending |
+| D6.09 Operational metrics | Pending |
+| D6.10 Structured logging and audit | Pending |
+| D6.11 Monitoring visualization and validation | Pending |
+| D6.12 Testing, documentation and delivery | Pending |
+
+## D6.00 - Baseline Inspection
+
+| Check | Result |
+|---|---|
+| Local main, remote main and HEAD | 4579358, clean |
+| D5.12 pull request | #58 merged |
+| Branch, pull request and main CI of D5.12 | #173, #174 and #175 passed |
+| Complete regression of D5.12 | 10784 run, 10782 passed, 2 skipped by design |
+| Development and test database | V3 and V4 |
+| Actuator endpoints | Health only; no metrics registry |
+| Logs | Plain text, no request identifiers |
+| Callers of the Control Plane | Node credentials, one operator token, one gateway token |
+| RAID in the WSL kernel | RAID 1 as a loadable module, loop devices built in, mdadm not installed |
+
+The design of Day 06 was approved on 2026-12-22, with the RAID test as
+a separate approval: a provisioning package in the Control Plane, a
+second PostgreSQL instance, project tokens, reserved capacity without a
+disk quota, metrics in the Prometheus format, structured logs, an audit
+history and optional local monitoring containers.
+
+## D6.01 - Provisioning Design and Contracts
+
+Added migration V5, project access tokens, the lifecycle of a managed
+database and the API to request, list and inspect one. Requests are
+stored as intents; the worker that fulfils them follows in D6.02. New
+databases are refused unless provisioning is enabled. See ADR-216 to
+ADR-219.
+
+| Requirement | Tests |
+|---|---|
+| Only the documented transitions are valid | ManagedDatabaseStatusTest, all 36 pairs |
+| Repeated and competing requests store one intent | ManagedDatabaseApiIntegrationTest, 8 and 6 at the same time |
+| Names and limits hold for competing requests | ManagedDatabaseApiIntegrationTest, ProjectTokenApiIntegrationTest |
+| A project reaches only its own databases | ManagedDatabaseApiIntegrationTest |
+| Missing, malformed, expired, revoked and node tokens are refused before the body is read | ProjectTokenApiIntegrationTest |
+| Exactly one kind of token protects each path | DeploymentApiIntegrationTest |
+| Upgrade from V4 and the rules of the schema | ManagedDatabaseSchemaTest |
+
+The broker tests that start a broker process now start it again on
+another port when a different process took the chosen port between the
+check and the start. Seven broker suites running at the same time
+showed this once in BrokerProcessTest. BrokerProcessTest proves that
+such a lost port is recognized from the output of a real broker.
+
+Each safeguard was broken on purpose, one at a time in a throwaway
+copy; the tests caught 12 of 12.
+
+| Safeguard removed | Caught by |
+|---|---|
+| A token of another project is accepted | shouldKeepProjectsApart |
+| An expired token is accepted | shouldRefuseEveryTokenThatIsNotActive |
+| A revoked token is accepted | shouldRefuseEveryTokenThatIsNotActive |
+| The project row is not locked | The tests of competing requests and tokens |
+| A database of another project is readable | shouldKeepProjectsApart, shouldRejectAnInvalidPage |
+| A reused key is not compared | The idempotency tests |
+| The path of a single database is unprotected | The test of protected paths |
+| The token API is open to project tokens | The test of protected paths, shouldLetOnlyTheOperatorManageTokens |
+| A page repeats its last row | The paging test |
+| The limit allows one database too many | The limit tests |
+| A token appears in the text form of its answer | shouldKeepTheTokenOutOfItsTextForm |
+| Requests are accepted while provisioning is disabled | ManagedDatabaseServiceTest |
+
+| Verification | Result |
+|---|---:|
+| New tests | 77 |
+| Maven clean verify tests | 10861 |
+| Passed during clean verify | 10803 |
+| Skipped by design during clean verify | 58 |
+| Failures and errors | 0 |
+| Test suites | 339 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Provisioning tests, 10 runs on one CPU | 10 x 97, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6770, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane provisioning checks | 17/17 |
+| Packaged broker runtime checks | 115/115 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 4 min 59 s |
