@@ -21,7 +21,7 @@ platform services.
 | Day 05 - Persistent Event Broker | Completed |
 | Day 06 - Managed Infrastructure and Monitoring | In progress |
 
-Current milestone: D6.07 - Disposable Storage Preparation.
+Current milestone: D6.08 - RAID Redundancy Prototype.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -523,6 +523,15 @@ each as a loop device, checks that the device is backed by its file,
 then detaches the devices and deletes the files. It refuses to start
 when a test path exists or a loop device is already backed by the
 test directory, and stops when a device is backed by anything else.
+
+scripts/demo-raid-redundancy.sh mirror, run as root with mdadm
+installed, builds a RAID 1 array from two of the files, mounts it at
+/mnt/cloudforge-raid-test and writes 64 MiB of random data. It fails
+and removes one member, reads the data from the degraded array, adds
+the third file as replacement, waits for the rebuild and compares
+the checksums, then unmounts, stops the array, detaches the devices
+and deletes the files. RAID 1 keeps data readable when a member
+fails; it is no backup, because a deletion is mirrored at once.
 
 ## Build and Test
 
