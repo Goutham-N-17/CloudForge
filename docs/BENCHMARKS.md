@@ -2789,3 +2789,85 @@ stayed up.
   not included.
 - One Node Agent runs commands one after another, so concurrent
   deployments queue.
+
+## D6.12 - Final Day 06 Engineering Acceptance
+
+Measured on 2026-12-23 (IST) on a Linux copy of the D6.11 source, the
+content of main at 3649831, the merge of pull request #69.
+
+| Component | Configuration |
+|---|---|
+| Operating system | Ubuntu 24.04.1 LTS on WSL2, kernel 6.6.87.2 |
+| Java runtime | OpenJDK 21.0.13.1 |
+| Maven | 3.9.16 |
+| Spring Boot | 3.5.16 |
+| PostgreSQL | 17.12, platform and disposable managed instances |
+| Docker Engine | 29.10.0 |
+| Processor | 13th Gen Intel Core i7-1355U, 12 logical processors in WSL |
+| Isolated test database | cloudforge_test |
+
+### Packaging and regression
+
+| Measurement | Result |
+|---|---:|
+| Clean packaging of the five modules | 16 seconds |
+| Complete regression with E2E, Docker and managed database tests | 13 minutes 6 seconds |
+| Tests run | 11078 |
+| Tests passed | 11076 |
+| Skipped | 2, the gateway and broker benchmarks |
+| Test suites | 367 |
+
+| Module | Tests | Suites |
+|---|---:|---:|
+| Common | 260 | 7 |
+| Control Plane | 4288 | 209 |
+| Node Agent | 5342 | 86 |
+| Gateway | 273 | 26 |
+| Message broker | 915 | 39 |
+
+The Control Plane count holds 28 distributed E2E tests and 62
+managed database tests in 7 suites, the Node Agent count 28 real
+Docker runtime tests. The four executables had the same SHA-256
+after the regression as before.
+
+| Executable | Bytes |
+|---|---:|
+| control-plane-0.1.0-SNAPSHOT.jar | 60526716 |
+| node-agent-0.1.0-SNAPSHOT.jar | 2767096 |
+| gateway-0.1.0-SNAPSHOT.jar | 2610698 |
+| message-broker-0.1.0-SNAPSHOT.jar | 2661973 |
+
+### Migration of a copy of the development database
+
+The development database was copied with pg_dump into a temporary
+PostgreSQL 17 container; the development database itself was only
+read and stayed at V3 with 2 nodes.
+
+| Measurement | Result |
+|---|---|
+| Versions before and after | V1 to V3, then V1 to V8, all successful |
+| Application tables | 6 before, 18 after |
+| Rows of the six earlier tables | Preserved: 2 nodes, 2 enrollment tokens, 2 node credentials, 12 node metrics |
+| Control Plane health UP after the start, migrations included | 8933 ms |
+| Liveness and readiness | 200 and 200 |
+
+### Demonstrations
+
+| Demonstration | Runs | Duration per run |
+|---|---:|---|
+| Workload lifecycle | 3/3 | 46 s, 47 s, 47 s |
+| Broker consumer | 3/3 | 1984 ms, 2230 ms, 2047 ms |
+| Monitoring | 1/1 | 121 s |
+
+The monitoring demonstration matched every known operation again.
+Its three deployments took 2.917 s, 5.159 s and 7.278 s, below the
+slowest of the D6.11 baseline, 8.643 s, so the 15 s threshold of
+CloudForgeDeploymentSlow stays.
+
+### Limitations
+
+- One laptop and one run of each step; the durations include the
+  start of the JVMs and containers.
+- The RAID 1 prototype was not repeated; its evidence is the run of
+  D6.08.
+- No production capacity or high availability is measured.

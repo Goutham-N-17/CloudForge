@@ -5657,8 +5657,8 @@ D5.12 was merged through pull request #58.
 | D6.08 RAID redundancy prototype | Completed |
 | D6.09 Operational metrics | Completed |
 | D6.10 Structured logging and audit | Completed |
-| D6.11 Monitoring visualization and validation | Implemented |
-| D6.12 Testing, documentation and delivery | Pending |
+| D6.11 Monitoring visualization and validation | Completed |
+| D6.12 Testing, documentation and delivery | Implemented |
 
 ## D6.00 - Baseline Inspection
 
@@ -6409,3 +6409,87 @@ MONITORING DEMONSTRATION PASSED
 | Packaged gateway metrics checks | 10/10 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 14 s |
+
+D6.11 was merged through pull request #69.
+
+## D6.12 - Testing, Documentation and Delivery
+
+The Day 06 source was packaged, passed the complete regression with
+every E2E, Docker and managed database test enabled, started on a
+copy of the development database and ran the workload, broker and
+monitoring demonstrations. No source file changed. See ADR-234 and
+D6.12 in BENCHMARKS.md.
+
+| Acceptance check | Result |
+|---|---|
+| Complete regression with E2E, Docker and managed database tests | 11078 run, 11076 passed, 2 skipped by design |
+| Test suites | 367 |
+| Distributed E2E tests | 28/28 |
+| Real Docker runtime tests | 28/28 |
+| Managed database tests on disposable instances | 62 in 7 suites |
+| Executable artifact integrity | 4/4, unchanged after the regression |
+| Copy of the development database | Migrated from V3 to V8, row counts of the six earlier tables preserved, liveness and readiness 200 |
+| Workload lifecycle demonstration | 3/3 runs |
+| Broker consumer demonstration | 3/3 runs |
+| Monitoring demonstration | 1/1 run, after 3 runs in D6.11 |
+| Containers and volumes of the host | Unchanged |
+| Scoped security review | Passed |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11078 |
+| Passed during clean verify | 10993 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 367 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6790, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics and audit | 115/115 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 34 s |
+
+### Day 06 Completion Gate
+
+| Gate | Evidence |
+|---|---|
+| Database isolation demonstrated | D6.02 to D6.04 tests on disposable managed instances: one database and role per request, foreign and unknown projects refused alike, deletion only of marked objects, the platform database never a target |
+| Credentials protected | D6.03: generated per answer, never stored or logged, only the verifier reaches the managed instance |
+| Storage accounted | D6.05: reservations refused beyond the capacity, measured sizes reported |
+| RAID claimed only if safely tested | D6.06 inspection, D6.07 preparation and the D6.08 RAID 1 prototype on three loop-backed files, 14/14 checks with the host state unchanged; no automatic RAID provisioning is claimed |
+| Metrics demonstrated | D6.09 packaged checks and the D6.11 monitoring demonstration, Prometheus values equal to known operations |
+| Logs and audit without secrets | D6.10 packaged checks: request IDs, audit rows, no secret in logs or audit rows |
+| All required tests and CI pass | This acceptance, the gates above and the three CI checkpoints of each Day 06 pull request |
+| Limitations recorded and Day 07 handoff complete | DAILY_HANDOFF.md, Day 06 technical handoff |
+
+### Day 06 Totals
+
+| Metric | End of Day 05 | End of Day 06 |
+|---|---:|---:|
+| Maven modules | 5 | 5 |
+| Automated tests | 10784 | 11078 |
+| Test suites | 333 | 367 |
+| Production Java files | 359 | 438 |
+| Test-source Java files | 350 | 386 |
+| Database migrations | 4 | 8 |
+| Application database tables | 13 | 18 |
+| Distributed E2E tests | 28 | 28 |
+| Executable artifacts | 4 | 4 |
+| Architecture decision records | 215 | 234 |
+
+Day 06 was delivered through pull requests #59 to #69 and the
+D6.12 pull request.
+
+### Day 07 Prerequisites
+
+- D6.12 merged and its main branch CI passed.
+- Local main synchronized with the remote main and clean.
+- An approved Day 07 design, following the direction in the Day 06
+  handoff.

@@ -5908,3 +5908,31 @@ machine can read the metrics it stored, which hold no tenant data.
 Alertmanager is not part of the stack: alerts are visible in
 Prometheus and Grafana, not sent anywhere. Thresholds measured on one
 laptop are starting points.
+
+## ADR-234 - Day 06 Final Acceptance
+
+**Status:** Accepted
+
+**Date:** 2026-12-23
+
+**Context:** The Day 06 completion gate requires database isolation
+and metrics demonstrated, RAID claimed only if it was tested safely,
+all tests passing, limitations recorded and the Day 07 handoff
+complete. Figures of earlier days must not stand in for current
+results.
+
+**Decision:** The final acceptance packages all four executables,
+runs the complete regression with every E2E, Docker and managed
+database test enabled, starts the Control Plane on a copy of the
+development database, runs the workload, broker and monitoring
+demonstrations and checks that the containers and volumes of the
+host are unchanged. RAID is reported from the run of D6.08 and not
+repeated, because each RAID run needs root rights and its own
+approval.
+
+**Rationale:** One run of everything on the final source shows
+that the parts work together; repeating the RAID test would touch
+loop devices again without adding evidence about the code.
+
+**Consequence:** The RAID evidence is from the source of D6.08; the
+script has not changed since. The acceptance describes one laptop.

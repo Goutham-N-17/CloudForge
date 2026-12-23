@@ -1,3 +1,402 @@
+# CloudForge - Day 06 Technical Handoff
+
+**Date:** 2026-12-23 (IST)
+
+**Next sprint:** Day 07 - Integration, Testing and Delivery
+
+**Status:** Local engineering acceptance passed.
+Final GitHub delivery of D6.12 is in progress.
+
+## 1. Delivery Baseline
+
+- Repository: https://github.com/Goutham-N-17/CloudForge
+- Day 06 baseline: 4579358, the merge of pull request #58.
+- Last merged implementation: 3649831, pull request #69.
+- D6.00 through D6.11: completed and merged.
+- D6.12: testing, documentation and final delivery, delivered
+  through its own pull request.
+
+| Task | Pull request | Merge commit |
+|---|---:|---|
+| D6.00 Baseline inspection and D6.01 Provisioning contracts | #59 | d22beac |
+| D6.02 Managed PostgreSQL provisioning | #60 | d425462 |
+| D6.03 Credentials | #61 | c3bfb7e |
+| D6.04 Deletion and reconciliation | #62 | a09de7a |
+| D6.05 Storage allocation metadata | #63 | af4be1a |
+| D6.06 RAID feasibility | #64 | 9cf03b6 |
+| D6.07 Disposable storage preparation | #65 | e1e1c8d |
+| D6.08 RAID 1 redundancy prototype | #66 | 79a6484 |
+| D6.09 Operational metrics | #67 | 3ad4ff3 |
+| D6.10 Structured logging and audit | #68 | 5a35071 |
+| D6.11 Monitoring visualization and validation | #69 | 3649831 |
+
+The D6.12 merge commit and its main branch CI result must
+be read from GitHub after delivery.
+
+## 2. Current Architecture
+
+CloudForge consists of five Maven modules:
+
+| Module | Responsibility |
+|---|---|
+| common | Shared contracts and utilities |
+| control-plane | Nodes, commands, deployments, scheduling, reconciliation, gateway routes, managed databases, storage accounting, metrics and audit |
+| node-agent | Resource collection, command execution and Docker containers |
+| gateway | HTTP reverse proxy, load balancing, health checks, rate limits and metrics |
+| message-broker | Topics, partitioned append-only logs, consumer-group offsets and metrics |
+
+The Control Plane remains a modular monolith and the only
+component that accesses PostgreSQL. Day 06 added two separate
+data paths:
+
+- Managed databases of projects live on a second PostgreSQL 17
+  instance on 127.0.0.1:5434 with its own volume. The Control
+  Plane reaches it only as cloudforge_provisioner, a role without
+  superuser rights, and refuses to start if the settings name the
+  platform database server.
+- Prometheus and Grafana run on request in the network of the
+  host on 127.0.0.1:9090 and 127.0.0.1:3000 and read the three
+  metrics endpoints with a monitoring token. Nothing in the
+  orchestration path depends on them.
+
+## 3. Verified Day 06 Implementation
+
+- Project access tokens, stored as SHA-256 hashes, that reach
+  only their own project; the operator token reaches every
+  project.
+- Managed database requests that are stored before anything is
+  created, with an idempotency key, and a worker that moves them
+  through REQUESTED, PROVISIONING and READY or FAILED with a
+  limited number of attempts and continues after a restart.
+- One database and one role per request on the managed instance,
+  with validated identifiers and a marker comment, and the
+  databases postgres and template1 closed to other roles.
+- Credentials generated for one answer and never stored; only the
+  SCRAM-SHA-256 verifier reaches the managed instance, and asking
+  again replaces the password and ends the old sessions.
+- Deletion that repeats the database name, ends sessions and drops
+  only objects that carry the marker, and a read-only
+  reconciliation report for the operator.
+- Storage reserved in bytes in one pool with a configured capacity,
+  refused when the pool cannot hold it, and measured sizes that are
+  reported, not limited.
+- A RAID feasibility inspection that only reads, and a RAID 1
+  prototype on three 256 MiB loop-backed files that showed
+  mirroring, degraded reads and a rebuild with unchanged checksums.
+- Metrics in the Prometheus format from the Control Plane, the
+  gateway and the broker, only for a monitoring token, with fixed
+  label values; liveness and readiness probes, readiness with a
+  2-second database check.
+- Request IDs in every answer and log line of the Control Plane,
+  passed through the gateway, JSON log lines on request, and audit
+  events for token, database and credential requests with a
+  retention.
+- Loopback Prometheus and Grafana with eight alert rules and a
+  provisioned dashboard, validated against known operations.
+
+## 4. Engineering Acceptance
+
+| Metric | Verified result |
+|---|---:|
+| Production Java files | 438 |
+| Test-source Java files | 386 |
+| Total Java source files | 824 |
+| Automated tests | 11078 |
+| Passing automated tests | 11076 |
+| Executed test suites | 367 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped tests | 2, the on-request benchmarks |
+| Distributed E2E tests | 28/28 |
+| Real Docker runtime tests, Docker 29.10.0 | 28/28 |
+| Real Docker runtime tests, Docker 29.4.1 | 28/28, in the gates |
+| Managed database tests on disposable instances | 62 in 7 suites |
+| Workload lifecycle demonstration | 3/3 runs |
+| Broker consumer demonstration | 3/3 runs |
+| Monitoring demonstration | 1/1 run, after 3 runs in D6.11 |
+| RAID 1 prototype of D6.08 | 14/14 checks, host state unchanged |
+| Executable artifact integrity | 4/4 |
+| Database migrations | 8 |
+| Architecture decision records | 234 |
+
+The E2E, Docker and managed database tests are included in the
+complete regression.
+
+Final Linux regression duration: 13 minutes 6 seconds.
+
+Clean packaging duration: 16 seconds.
+
+Test counts are not code coverage measurements.
+
+Deployment duration of the monitoring baseline of D6.11, from the
+creation of the start command to its result: nine deployments in
+three runs, slowest 8.643 s. See D6.11 and D6.12 in BENCHMARKS.md.
+
+## 5. Development Environment
+
+Windows repository:
+
+    C:\SEM-07\Cloud_Project
+
+Ubuntu WSL repository:
+
+    /mnt/c/SEM-07/Cloud_Project
+
+| Component | Verified environment |
+|---|---|
+| Operating system | Ubuntu 24.04.1 LTS on WSL2, kernel 6.6.87.2 |
+| Java runtime | OpenJDK 21.0.13.1 |
+| Maven | 3.9.16 |
+| Spring Boot | 3.5.16 |
+| PostgreSQL | 17.12 |
+| Docker Engine | 29.10.0, and 29.4.1 inside a temporary container |
+| mdadm | 4.3, installed for the approved RAID test |
+| Prometheus and Grafana images | prom/prometheus:v3.5.0 and grafana/grafana:12.1.1 |
+
+The clock of Ubuntu WSL must not be stepped while tests run. It
+follows the Windows clock; systemd-timesyncd stays disabled. A
+monitor recorded no step during the final gates.
+
+These are environment snapshots, not workload capacity.
+
+## 6. Docker Runtime Prerequisites
+
+The prerequisites of the Day 05 handoff are unchanged, and:
+
+- The managed database tests start disposable PostgreSQL 17
+  containers with the shipped init script and remove them again.
+- scripts/demo-monitoring.sh needs the ports 8080, 8090, 8091,
+  9090 and 3000 free and pins the Prometheus and Grafana images.
+- scripts/stop-monitoring.sh keeps the volumes
+  cloudforge_prometheus_data and cloudforge_grafana_data.
+- Remove only containers and volumes that the current test or
+  demonstration created.
+
+## 7. Storage Baseline
+
+| Database | Purpose | Migration version |
+|---|---|---|
+| cloudforge | Development runtime | V3; V4 to V8 apply at its next Control Plane start |
+| cloudforge_test | Automated tests | V8 |
+| Managed instance, 127.0.0.1:5434 | Databases of projects | Created by the init script, no Flyway |
+
+Day 06 added migrations V5 to V8: managed databases, credentials,
+storage pools and allocations, project access tokens and audit
+events. Migrations V1 to V8 are immutable. A copy of the
+development database was migrated from V3 to V8 with its earlier
+rows preserved; see section 4 of D6.12 in DEVELOPMENT_PROGRESS.md.
+
+The RAID test paths /var/tmp/cloudforge-raid-test and
+/mnt/cloudforge-raid-test do not exist outside a run of
+scripts/demo-raid-redundancy.sh, which removes them.
+
+## 8. API Contracts
+
+Control Plane endpoints added in Day 06:
+
+| Method | Path | Caller |
+|---|---|---|
+| POST, GET | /api/v1/projects/{project}/tokens | Operator |
+| DELETE | /api/v1/projects/{project}/tokens/{tokenId} | Operator |
+| POST, GET | /api/v1/projects/{project}/databases | Operator or project |
+| GET, DELETE | /api/v1/projects/{project}/databases/{databaseId} | Operator or project |
+| POST | /api/v1/projects/{project}/databases/{databaseId}/credentials | Operator or project |
+| GET | /api/v1/projects/{project}/storage | Operator or project |
+| GET | /api/v1/provisioning/reconciliation | Operator |
+| GET | /api/v1/provisioning/storage | Operator |
+| GET | /api/v1/audit/events | Operator |
+| GET | /api/v1/monitoring/metrics | Monitoring token |
+| GET | /actuator/health/liveness and /actuator/health/readiness | Anyone on the host |
+
+The gateway answers GET /gateway/metrics and the broker
+GET /broker/metrics, both only for the monitoring token. Every
+Control Plane answer carries X-Request-Id. The endpoints of Day 01
+to Day 05 are unchanged. See API_CONTRACTS.md, D6.01 to D6.10, for
+bodies, errors and settings.
+
+## 9. Provisioning, Isolation and Recovery Rules
+
+- A request is stored before anything is created; repeating it
+  with the same Idempotency-Key and body returns the same
+  database, and another body with that key is refused with 409
+  IDEMPOTENCY_CONFLICT.
+- The worker retries a failed attempt a limited number of times,
+  then marks the database FAILED; an outage of the managed instance
+  costs no attempt.
+- After a restart the worker continues stored requests and
+  deletions.
+- A project never sees another project's databases; an unknown
+  project gets the same 403 as a foreign one.
+- Deletion is final: there is no backup, retention or undo.
+- The platform database is never a provisioning target.
+- An audit event is written after the answer in its own
+  transaction; a failure is logged and counted, never changes the
+  answer.
+
+## 10. Operating Instructions
+
+Use Ubuntu WSL for builds, Docker and runtime verification,
+and Windows PowerShell for Git delivery.
+
+Build:
+
+    ./mvnw -B clean package -DskipTests
+
+Complete regression against cloudforge_test:
+
+    export AGENT_JAR="$(realpath node-agent/target/node-agent-0.1.0-SNAPSHOT.jar)"
+    export GATEWAY_JAR="$(realpath gateway/target/gateway-0.1.0-SNAPSHOT.jar)"
+    JDK_JAVA_OPTIONS="-XX:-EnableDynamicAgentLoading" \
+    ./mvnw -B test \
+        -Dcloudforge.e2e.enabled=true \
+        "-Dcloudforge.e2e.agent.jar=$AGENT_JAR" \
+        "-Dcloudforge.e2e.gateway.jar=$GATEWAY_JAR" \
+        -Dcloudforge.docker.enabled=true \
+        -Dcloudforge.managed-postgres.enabled=true
+
+Managed PostgreSQL, with MANAGED_POSTGRES_PASSWORD and
+CLOUDFORGE_PROVISIONER_PASSWORD set in .env:
+
+    docker compose --env-file .env \
+      -f infrastructure/managed-postgres/compose.yml up -d --wait
+
+Managed database verification and monitoring demonstration:
+
+    bash scripts/verify-managed-databases.sh
+    bash scripts/demo-monitoring.sh
+
+Prometheus and Grafana, with CLOUDFORGE_MONITORING_TOKEN and
+GRAFANA_ADMIN_PASSWORD set:
+
+    scripts/start-monitoring.sh
+    scripts/stop-monitoring.sh
+
+The RAID scripts are run by hand as root and only as README.md
+describes. Do not expose the Control Plane, the gateway, the broker,
+the managed instance, Prometheus or Grafana publicly.
+
+## 11. Preserved Executable Artifacts
+
+| Artifact | SHA-256 |
+|---|---|
+| control-plane-0.1.0-SNAPSHOT.jar | 57b66b962848d81c104e879b2a3a6774cf91d4350c1d30498300f025e4049d1e |
+| node-agent-0.1.0-SNAPSHOT.jar | be01b712b1af3ac8b01ced6532769b31391be5052a88a2f0a6bf9428bbd319cb |
+| gateway-0.1.0-SNAPSHOT.jar | 25b8aed128c095f7159f5ad0c111834aeed85d716ae2dc3eaf3a7d00afb93c56 |
+| message-broker-0.1.0-SNAPSHOT.jar | 536e8c676a539ba9ca84c43278e2bae754d7ab30babb26b7659f7f40f24d88f5 |
+
+The fingerprints identify the verified local build and do
+not establish reproducible builds.
+
+## 12. Security and Known Limitations
+
+Verified protections added in Day 06:
+
+- Project, operator and monitoring tokens are stored or configured
+  only as SHA-256 hashes; each opens only its own endpoints.
+- Managed database passwords are returned once and never stored or
+  logged; only their verifier reaches the managed instance.
+- The provisioning role is no superuser, and the Control Plane
+  refuses a superuser login and the platform database server.
+- Metrics labels, audit rows and log lines hold no tenant name,
+  path, token, password or request body.
+- Prometheus and Grafana listen on 127.0.0.1 only, and their
+  secrets reach the containers as files, not settings.
+- RAID operations touch only the three approved test files and
+  stop when a device is backed by anything else.
+
+Known limitations:
+
+- No disk quota: a database can store more than it reserved; one
+  storage pool with a configured capacity.
+- Passwords do not expire and nothing rotates on a schedule.
+- Deletion is final; reconciliation only reports.
+- There are no users or roles inside a project.
+- The RAID members lie on one virtual disk of WSL; the prototype
+  shows mirroring and rebuild, not protection against a failing
+  drive, and managed databases do not use the array.
+- Metrics counters restart at zero with a process; no per-project
+  metrics.
+- Prometheus has no login, and Alertmanager is not part of the
+  stack.
+- An audit event can be lost if PostgreSQL fails right after the
+  answer; reads are not audited; the Agent and the broker have no
+  request IDs.
+- The monitoring baseline describes one laptop.
+- The Day 05 limitations remain.
+
+## 13. Day 07 Development Direction
+
+The development playbook defines Day 07 as integration, testing
+and delivery:
+
+1. Freeze scope: no new features, only blocking defects.
+2. Integrate modules: verify API contracts and configuration
+   across the services.
+3. Developer CLI or documented API scripts for deploy, status,
+   stop and restart.
+4. Compose startup: a reproducible local stack with health checks
+   and persistent volumes.
+5. End-to-end tests: deploy an application and reach it through
+   its published port or the gateway.
+6. Failure tests: kill an Agent or a container, restart the
+   Control Plane, verify reconciliation and leases.
+7. Concurrency tests: reservations, duplicate prevention and the
+   rate limiter.
+8. Benchmark: throughput, latency, recovery time and test
+   conditions.
+9. Finalize CI: Maven verify, integration tests, coverage and
+   feasible security scans.
+10. Finalize CD: versioned images in GHCR; local deployment only
+    through a trusted workflow or a manual pull.
+11. Document and demonstrate: README, architecture, ERD, API
+    examples, limitations and a short video.
+12. Release: tag v1.0.0 after the gates pass, and the final
+    handoff.
+
+Completion gate of the playbook: a clean checkout builds and
+runs, the tests pass, a versioned release and a reproducible
+demonstration exist, and no feature is claimed without a test.
+
+The Day 06 completion gate is met: database isolation and metrics
+were demonstrated, and RAID is claimed only as the safely tested
+prototype. Day 07 starts only after its design is approved.
+
+## 14. Starting Day 07
+
+Begin only after the D6.12 delivery is verified on GitHub and
+Day 07 is approved.
+
+Synchronize local main with the verified remote main and
+confirm that the working tree is clean.
+
+Read:
+
+- README.md
+- docs/ARCHITECTURE.md
+- docs/API_CONTRACTS.md
+- docs/DATABASE_DESIGN.md
+- docs/DECISIONS.md
+- docs/BENCHMARKS.md
+- docs/DEVELOPMENT_PROGRESS.md
+- docs/DAILY_HANDOFF.md
+- The development playbook
+
+Source code and applied migrations remain authoritative
+for exact implementation details.
+
+---
+
+**Historical checkpoint notice**
+
+The Day 05 technical handoff follows below.
+
+Its environment snapshots, test counts, implementation status
+and pending tasks describe the earlier Day 05 checkpoint.
+
+The Day 06 handoff above defines the current baseline.
+
+---
+
 # CloudForge - Day 05 Technical Handoff
 
 **Date:** 2026-12-22 (IST)
