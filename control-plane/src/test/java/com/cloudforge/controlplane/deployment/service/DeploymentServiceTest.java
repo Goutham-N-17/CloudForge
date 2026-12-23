@@ -139,6 +139,41 @@ class DeploymentServiceTest {
         );
     }
 
+    @Test
+    void shouldReturnDeploymentCreatedMeanwhileWhenNoNodeIsLeft() {
+
+        // The equal request committed between the lookup and the
+        // selection and took the only free port.
+        when(transaction.findExisting(REQUEST))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(RESULT));
+        when(selector.select(REQUEST.limits(), 18080))
+                .thenReturn(new NodeSelection(
+                        List.of(),
+                        Map.of(Reason.PORT_UNAVAILABLE, 1L)
+                ));
+
+        assertSame(RESULT, service.deploy(REQUEST));
+        verify(transaction, never()).deploy(FIRST, REQUEST);
+        verify(transaction, never()).deploy(SECOND, REQUEST);
+    }
+
+    @Test
+    void shouldReturnDeploymentCreatedMeanwhileWhenEveryNodeRejects() {
+
+        when(transaction.findExisting(REQUEST))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(RESULT));
+        when(transaction.deploy(FIRST, REQUEST)).thenThrow(
+                new PlacementException(Reason.PORT_UNAVAILABLE)
+        );
+        when(transaction.deploy(SECOND, REQUEST)).thenThrow(
+                new PlacementException(Reason.INSUFFICIENT_CPU)
+        );
+
+        assertSame(RESULT, service.deploy(REQUEST));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "uq_deployments_idempotency_key",

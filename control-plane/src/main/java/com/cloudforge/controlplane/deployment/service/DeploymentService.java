@@ -98,7 +98,11 @@ public class DeploymentService {
             }
         }
 
-        throw new UnschedulableWorkloadException(rejections);
+        // An equal request may have created the deployment after the
+        // first lookup and taken the capacity or the port it needs.
+        return transaction.findExisting(request).orElseThrow(
+                () -> new UnschedulableWorkloadException(rejections)
+        );
     }
 
     /** See {@link DeploymentOperationTransaction#stop}. */

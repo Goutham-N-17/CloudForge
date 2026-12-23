@@ -2765,6 +2765,9 @@ that the locks below protect:
   requests on capacity for two.
 - Idempotency: the key is looked up under the application lock, so a
   repeated key returns the first deployment instead of creating one.
+  A request that finds no suitable node looks the key up once more
+  before refusing, because an equal request may have created the
+  deployment after the first lookup and taken the capacity or port.
 - Lifecycle: stop and restart lock the node and the workload and
   refuse while the latest command is still active, so one operation
   runs at a time.

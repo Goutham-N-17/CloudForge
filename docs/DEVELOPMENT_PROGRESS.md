@@ -6940,10 +6940,23 @@ them together.
 | Subtask | Evidence |
 |---|---|
 | D7.07.01 Reservations | Eight deployments with CPU for two: 201 x2, 409 x6 NO_SUITABLE_NODE, exactly two shares reserved and within the free capacity; six deployments of one host port: 201 x1, 409 x5, one active reservation of the port, the winner answered on it; every reservation released after the stops. Lock order application, then node (DeploymentTransaction); a reservation change without the node lock is refused (ResourceReservationIntegrationTest.shouldRequireTransactionAndNodeLock, shouldReleaseExactlyOnceUnderContention). Without the node lock the race over-allocated, see the mutations |
-| D7.07.02 Commands and workloads | One Idempotency-Key eight times: one deployment, one 201 and seven 200, every answer naming the same deployment ID; six restarts: 202 x1, 409 x5 OPERATION_IN_PROGRESS and one RESTART command; three stops and three restarts: one accepted, the others OPERATION_IN_PROGRESS; no command outstanding and none failed after the races. Claim, result and recovery under concurrency and attempt fencing: CommandClaimConcurrencyTest, CommandResultConflictingConcurrencyTest, CommandResultIdenticalConcurrencyTest, CommandCreationConcurrencyTest, CommandConcurrencyTest, CommandRecoveryDatabaseIntegrationTest.shouldRejectOldLeaseTokenForCurrentAttempt, DeploymentTransactionIntegrationTest.shouldCreateOneDeploymentForConcurrentRepeats, DeploymentLifecycleApiIntegrationTest.shouldCreateOneCommandForConcurrentOperations |
+| D7.07.02 Commands and workloads | One Idempotency-Key eight times: one deployment, one 201 and seven 200, every answer naming the same deployment ID, also after the fix below; six restarts: 202 x1, 409 x5 OPERATION_IN_PROGRESS and one RESTART command; three stops and three restarts: one accepted, the others OPERATION_IN_PROGRESS; no command outstanding and none failed after the races. Claim, result and recovery under concurrency and attempt fencing: CommandClaimConcurrencyTest, CommandResultConflictingConcurrencyTest, CommandResultIdenticalConcurrencyTest, CommandCreationConcurrencyTest, CommandConcurrencyTest, CommandRecoveryDatabaseIntegrationTest.shouldRejectOldLeaseTokenForCurrentAttempt, DeploymentTransactionIntegrationTest.shouldCreateOneDeploymentForConcurrentRepeats, DeploymentLifecycleApiIntegrationTest.shouldCreateOneCommandForConcurrentOperations |
 | D7.07.03 Optional concurrency | Gateway: 300 requests 20 at a time with a different X-Forwarded-For each were still limited (200 and 429 counts below), RateLimiterTest and RoundRobinStrategyTest with latches. Broker: 20 publishers of five records at once, 100 offsets without gaps or repeats, each batch together and in order; ten commits at once, only 200 or 409 OFFSET_REGRESSION, the committed offset the highest (PartitionLogConcurrencyTest). Provisioning: eight database requests for a limit of five, 202 x5 and 409 x3 DATABASE_LIMIT_REACHED, five stored; twelve token requests for a limit of ten, 201 x10 and 409 x2 TOKEN_LIMIT_REACHED; a project token on another project 403 |
 | D7.07.04 Security | Missing, wrong, gateway and monitoring tokens on the operator API, Basic credentials, the operator token on gateway routes and on the node heartbeat: 401; project token on another project 403, on its tokens and on deployments 401; revoked and expired project tokens 401. Headers: missing or non-UUID Idempotency-Key 400 INVALID_REQUEST, text/plain 415, WWW-Authenticate: Bearer on 401, Cache-Control: no-store. Input: privileged and env 400, image with a URL scheme or registry credentials and a project name with SQL 400 VALIDATION_FAILED, malformed JSON 400, a 2 MB body refused, the nodes table intact. Paths: plain and encoded dot segments 400, the gateway metrics not reachable through a route. SSRF: the gateway refuses an absolute-form target naming 169.254.169.254 with 400, and backends come only from Control Plane routes. Broker: a client cannot create topics (403) or read another client's topic (404). The Control Plane database refuses a wrong password. Secret redaction: no token or password in the logs of the five services and the Agent; error answers without stack traces |
 | D7.07.05 Stability | Barrier spreads below; three complete runs 3 x 105/105; steady traffic with every gateway request answered 200, no broker publish refused, no service restart, no OutOfMemoryError, the Agent and the node still up. Repeated suites in the gates: the common, Agent, gateway and broker suites 5 runs on 2 CPUs, the gateway and broker suites 30 runs each on 1 CPU, the provisioning tests 10 runs on 1 CPU. Flake investigated rather than masked: the D7.06 harness read a stored READY status while placement needs a heartbeat in the last 30 s; the harness now waits for that. Every skipped test explained below |
+
+The first branch CI run of this task (#230, two CPUs) found a race the
+twelve-CPU machine had not shown in six runs: of eight requests with
+one Idempotency-Key, one answered 409 NO_SUITABLE_NODE. DeploymentService
+looked the key up, found nothing yet, and then selected nodes after the
+equal request had committed and reserved the host port, so no node was
+left and the request was refused without looking again. It now looks
+the key up again before refusing. DeploymentServiceTest
+shouldReturnDeploymentCreatedMeanwhileWhenNoNodeIsLeft and
+shouldReturnDeploymentCreatedMeanwhileWhenEveryNodeRejects reproduce
+both orders with stubs; both fail without the change. Since then the
+harness is also run locally with itself, the Agent and every service
+of the stack pinned to two CPUs (with the old code one of two runs answered 409 x4; with the change verify-concurrency.sh 5 x 105/105 on two CPUs and 105/105 on twelve, and on two CPUs verify-release.sh 103/103, verify-faults.sh 74/74 and verify-cli.sh 55/55; the three timed runs below ran before the change, which touches only the refusal path).
 
 | Race, start spread of its requests | Run 1 | Run 2 | Run 3 |
 |---|---:|---:|---:|
@@ -7011,13 +7024,13 @@ any 400, which the nginx backend also answers for such paths once the
 gateway forwards them; they now require the gateway's code
 INVALID_REQUEST.
 
-The nested Docker engine of the local 29.4.1 gate did not start at its
-first attempt and started at the second. CI does not use this engine.
+The nested Docker engine of the local 29.4.1 gate started at its
+first attempt this time. CI does not use this engine.
 
 | Verification | Result |
 |---|---:|
-| Maven clean verify tests | 11087 |
-| Passed during clean verify | 11002 |
+| Maven clean verify tests | 11089 |
+| Passed during clean verify | 11004 |
 | Skipped by design during clean verify | 85 |
 | Failures and errors | 0 |
 | Test suites | 368 |
@@ -7037,4 +7050,4 @@ first attempt and started at the second. CI does not use this engine.
 | Packaged broker runtime checks | 125/125 |
 | Packaged gateway metrics checks | 10/10 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
-| Maven clean verify duration | 5 min 5 s |
+| Maven clean verify duration | 5 min 54 s |

@@ -3640,7 +3640,7 @@ every competing request released together.
 |---|---|
 | Eight deployments, free CPU for two | 201 for two, 409 NO_SUITABLE_NODE for six; the reserved CPU never exceeds the free capacity |
 | Six deployments of one host port | 201 for one, 409 for five; one active reservation of the port |
-| One Idempotency-Key sent eight times | 201 once and 200 for the repeats, all naming the same deployment |
+| One Idempotency-Key sent eight times | 201 once and 200 for the repeats, all naming the same deployment, also when the first request took the last free capacity or the port |
 | Six restarts of one deployment | 202 for one, 409 OPERATION_IN_PROGRESS for five; one RESTART command |
 | Stops and restarts of one deployment | 202 for one, 409 OPERATION_IN_PROGRESS for the others |
 | Twenty publishers of one partition | 200 for all; the offsets are contiguous and every batch stays together and in order |
