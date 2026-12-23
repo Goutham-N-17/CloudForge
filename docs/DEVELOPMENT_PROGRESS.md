@@ -6493,3 +6493,111 @@ D6.12 pull request.
 - Local main synchronized with the remote main and clean.
 - An approved Day 07 design, following the direction in the Day 06
   handoff.
+
+D6.12 was merged through pull request #70.
+
+# Day 07 - Integration, CI/CD and Release
+
+**Started:** 2026-12-23
+
+**Baseline commit:** 7122e4a0bfdd42fc2c9d82322de538da92c11487
+
+| Task | Status |
+|---|---|
+| D7.00 Baseline inspection and release readiness | Complete |
+| D7.01 Scope freeze and defect triage | Implemented |
+| D7.02 Module integration and configuration | Pending |
+| D7.03 Developer CLI | Pending |
+| D7.04 Reproducible Compose startup | Pending |
+| D7.05 Distributed end-to-end verification | Pending |
+| D7.06 Failure and recovery testing | Pending |
+| D7.07 Concurrency and security regression | Pending |
+| D7.08 Performance benchmarking | Pending |
+| D7.09 CI and quality gates | Pending |
+| D7.10 Continuous delivery and image publishing | Pending |
+| D7.11 Documentation, demo and portfolio evidence | Pending |
+| D7.12 Release sign-off, tag and final handoff | Pending |
+
+## D7.00 - Baseline Inspection
+
+| Check | Result |
+|---|---|
+| Local main, remote main and HEAD | 7122e4a, clean, no whitespace errors |
+| D6.12 pull request | #70 merged |
+| Branch, pull request and main CI of D6.12 | #209, #210 and #211 passed |
+| Tags and releases | None |
+| Regression of the baseline, clean verify | 11078 run, 10993 passed, 85 skipped by design, 0 failures, 5 min 50 s |
+| Distributed E2E, real Docker and managed database gates | 28/28, 28/28 and 27/27 |
+| Real Docker gate, Docker 29.4.1 | 28/28 |
+| Modules | common, control-plane, node-agent, gateway, message-broker |
+| Migrations and tables | V1 to V8, 18 application tables |
+| Container images, release Compose stack, command-line tool | None |
+| Coverage report and security scans in CI | None |
+| Protection of main | None |
+| Maven version | 0.1.0-SNAPSHOT |
+
+The gateway and the broker refuse listen addresses other than
+loopback, and the Control Plane listens on 127.0.0.1 by default. The
+Node Agent drives Docker through /usr/bin/docker and reports the
+capacity of the host.
+
+The design of Day 07 was approved on 2026-12-23: the release scope of
+ADR-235 and the delivery design of ADR-236. Enabling the protection of
+main, the first push of images and the tag v1.0.0 each need a separate
+approval with the exact commit.
+
+## D7.01 - Scope Freeze and Defect Triage
+
+Recorded the release scope and the blocker policy (ADR-235), the
+delivery design (ADR-236) and the release scope in README.md. No
+source file changed.
+
+| Capability | Class | Evidence |
+|---|---|---|
+| Enrollment, node credentials, heartbeats and health | Core | Day 01 and Day 02 tests |
+| Durable commands with leases, retries and stale-result rejection | Core | Day 02 tests, 20 command E2E tests |
+| Scheduling with capacity reservations, deployments, reconciliation | Core | Day 03 tests, 5 workload E2E tests, 28 Docker runtime tests |
+| Gateway: round robin, active-backup, health checks, rate limits | Networking | Day 04 tests, 3 gateway E2E tests, benchmark |
+| Broker: partitioned logs, consumer-group offsets, recovery | Broker | Day 05 tests, fault tests, benchmark |
+| Managed PostgreSQL databases and storage accounting | Optional | Day 06 tests on disposable instances |
+| Metrics, request IDs, audit events, Prometheus and Grafana scripts | Optional | Day 06 packaged checks and monitoring demonstration |
+| RAID 1 on loop-backed files | Experimental | Manual root script of D6.08 |
+| VM provisioning, web dashboard, multi-node high availability, automatic deployment | Not included | - |
+
+| Item | Classification | Resolution |
+|---|---|---|
+| No command-line tool beyond the demonstration scripts | Release work | D7.03 |
+| No container images and no Compose stack of the services | Release work | D7.04 and D7.10 |
+| No coverage report and no dependency or secret scan in CI | Release work | D7.09 |
+| main not protected | Release work, needs approval | D7.09 |
+| Version 0.1.0-SNAPSHOT | Release work | D7.12 |
+| Open issues and pull requests on GitHub | None | - |
+| Known defects in the source | None known | - |
+| Nested Docker engine of the local 29.4.1 gate started only on the second attempt in D6.11 and D6.12 | Test environment, not CI | Investigated in D7.02 |
+| Limitations of the Day 06 handoff | Non-blocking limitations | Recorded in DAILY_HANDOFF.md |
+
+Compatibility: the release keeps every API, configuration variable
+and migration of Day 06. Upgrades run Flyway forward from any earlier
+version, as verified from V3 to V8 in D6.12; a backout restores a
+database backup taken before the upgrade.
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11078 |
+| Passed during clean verify | 10993 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 367 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6790, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics and audit | 115/115 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 50 s |
