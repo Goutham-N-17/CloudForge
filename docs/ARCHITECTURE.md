@@ -2713,3 +2713,40 @@ and the jar, run as user 10001 and take every setting from the
 environment. The Agent stays outside the stack because it needs the
 Docker Engine of its host; giving a container the Docker socket would
 hand it the host.
+
+## D7.06 - Failure and Recovery Verification
+
+scripts/verify-faults.sh injects faults into a running release stack
+and checks the recovery paths that the earlier days built, now across
+the real processes and containers:
+
+- Node failure: heartbeats stop, the health monitor marks the node
+  SUSPECT and then UNREACHABLE and sets reconciliation required. Work
+  for the node waits as PENDING commands. The restarted Agent reports
+  its inventory, the Control Plane matches it with the expected
+  workloads and the pending commands are claimed and executed once.
+- Lease recovery and stale results: a command whose lease ends is
+  recovered and retried, and a result with an old lease token is
+  refused. A release-level kill cannot be timed into the short window
+  between claim and result, so these paths stay covered by
+  CommandExecutionE2eTest (forced termination, acknowledgement loss),
+  CommandAutonomousRecoveryIntegrationTest and
+  CommandRecoveryDatabaseIntegrationTest.
+- Container failure: the next status report records ABSENT or EXITED;
+  the desired state does not change by itself, and the operator stops
+  or restarts the deployment.
+- Control Plane restart: all state is in PostgreSQL; the gateway keeps
+  the last route table while polls fail. Placement and operations
+  require a heartbeat within the suspect timeout, not only the stored
+  READY status, so after a long outage they wait for the Agent's next
+  heartbeat; the harness waits for the same condition.
+- Gateway health: three failed probes of the only backend give
+  503 NO_HEALTHY_BACKEND.
+- Broker restart: the scan at start truncates an incomplete record at
+  the end of a partition log; a damaged complete record would instead
+  quarantine the partition (RecoveryFaultFixturesTest).
+- Provisioning: the worker checks the managed server before each
+  cycle and spends no attempt while it cannot be used; failed steps
+  are retried with growing delays up to the attempt limit, and a
+  FAILED database can be deleted, which removes what its attempts
+  created.

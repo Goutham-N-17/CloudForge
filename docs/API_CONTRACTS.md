@@ -3606,3 +3606,26 @@ Every other setting keeps the default of its service. Health checks:
 | gateway | GET /gateway/health | 10 s, 5 s, 3, 30 s |
 | message-broker | GET /broker/health | 10 s, 5 s, 3, 30 s |
 | managed-postgres | pg_isready | 5 s, 5 s, 12, 30 s |
+
+## D7.06 - Failure Behaviour of the Release Stack
+
+The release stack passes CLOUDFORGE_PROVISIONING_MAX_ATTEMPTS (default
+8, 1 to 100) to the Control Plane. No endpoint, status or error code
+changed. The failure behaviour that clients and operators observe,
+measured by scripts/verify-faults.sh:
+
+| Fault | Observed behaviour |
+|---|---|
+| Node Agent killed | Its containers keep running; deployments are still accepted and their start commands stay PENDING; the node becomes UNREACHABLE after the unreachable timeout (60 s by default) and needs reconciliation; the Agent restarted with its stored identity reconciles, keeps the running containers and executes the pending commands once |
+| Workload container removed outside CloudForge | Observed state ABSENT with desired state RUNNING; a stop completes and releases the reservation |
+| Workload container killed outside CloudForge | Observed state EXITED; a restart starts the same container again |
+| Control Plane killed | Workloads keep answering; the gateway keeps its last route table and keeps forwarding; after the restart the deployments are unchanged, the node is READY again and commands complete. After an outage longer than the suspect timeout (30 s by default) the stored status is still READY, but operations on the node answer 409 NODE_NOT_ELIGIBLE until the next heartbeat arrives |
+| Gateway killed | Requests through the gateway are refused; workloads answer on their own ports; after the restart the gateway forwards again |
+| Every backend of a route failing | 503 NO_HEALTHY_BACKEND after three failed health probes, one a second; forwarding resumes after two successful probes |
+| Broker killed with an incomplete record at the end of a log | The broker removes the incomplete bytes at start, keeps every acknowledged record and committed offset, and appends after the recovered end |
+| Managed PostgreSQL unavailable | Database requests stay REQUESTED and spend no attempt; the Control Plane logs "Managed server cannot be used" and continues when it can be used again |
+| Managed PostgreSQL refusing a provisioning step | Each attempt fails with errorCode SERVER_ERROR; after the configured attempts the database is FAILED; deleting it removes the role the attempts created |
+
+docker kill counts as a manual stop, so Docker does not apply the
+on-failure restart policy to it; a killed service is started again
+with docker compose up -d --wait.
