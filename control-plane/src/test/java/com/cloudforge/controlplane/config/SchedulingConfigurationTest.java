@@ -160,6 +160,36 @@ class SchedulingConfigurationTest {
 
 
     @Test
+    void shouldCreateAuditSchedulerOnlyWhenRetentionIsEnabled() {
+
+        webRunner.withPropertyValues(
+                "cloudforge.audit.retention-enabled=true"
+        ).run(context -> {
+
+            assertNull(context.getStartupFailure());
+
+            assertEquals(
+                    "cloudforge-audit-",
+                    context.getBean(
+                            "auditTaskScheduler",
+                            ThreadPoolTaskScheduler.class
+                    ).getThreadNamePrefix()
+            );
+        });
+
+        webRunner.withPropertyValues(
+                "cloudforge.audit.retention-enabled=false"
+        ).run(context -> assertFalse(
+                context.containsBean("auditTaskScheduler")
+        ));
+
+        webRunner.run(context -> assertFalse(
+                context.containsBean("auditTaskScheduler")
+        ));
+    }
+
+
+    @Test
     void shouldDisableBothDedicatedSchedulers() {
 
         webRunner.withPropertyValues(

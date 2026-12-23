@@ -1628,3 +1628,38 @@ reservation records the configured capacity.
 V7 is applied to an isolated schema on top of V6 with and without
 managed databases. One test per rule shows that PostgreSQL refuses a
 row that breaks it. The development database was not used.
+
+## D6.10 - Audit Event Schema V8
+
+Migration V8 is additive. Existing tables are unchanged.
+
+| Table | Purpose | Changes after insertion |
+|---|---|---|
+| audit_events | One audited request: request ID, actor, project, action, resource, outcome and error code | None; deleted after the retention |
+
+### Rules enforced by PostgreSQL
+
+| Rule | Object |
+|---|---|
+| Only a project token has an actor ID | ck_audit_events_actor |
+| Only an unsuccessful request has a reason, and it is an error code | ck_audit_events_reason |
+| Known actions and outcomes only | ck_audit_events_action, ck_audit_events_outcome |
+| A project name and a request ID have the format of the API | ck_audit_events_project_name, ck_audit_events_request_id |
+
+The project is stored by name, without a foreign key, so an event
+outlives its project and a denied request for an unknown project can
+be recorded. ix_audit_events_occurred serves the pages of the
+operator and the deletion after the retention, ix_audit_events_project
+the pages of one project.
+
+### Transactions
+
+An event is inserted in a transaction of its own after the request
+was answered, so a rolled-back request is still audited and a failed
+insert never changes the answer. The retention deletes the oldest
+events in batches, each in its own transaction.
+
+### Verification
+
+One test per rule shows that PostgreSQL refuses a row that breaks
+it. The development database was not used.

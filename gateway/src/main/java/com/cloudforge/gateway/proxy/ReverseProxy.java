@@ -52,13 +52,15 @@ public final class ReverseProxy implements AutoCloseable {
             "forwarded",
             "x-forwarded-for",
             "x-forwarded-host",
+            "x-request-id",
             "x-forwarded-proto"
     );
 
     /** Response headers that the gateway listener writes itself. */
     private static final Set<String> RESPONSE_EXCLUDED = Set.of(
             "content-length",
-            "date"
+            "date",
+            "x-request-id"
     );
 
     private static final int STREAM_BUFFER_BYTES = 64 * 1024;
@@ -130,13 +132,17 @@ public final class ReverseProxy implements AutoCloseable {
 
         long started = System.nanoTime();
         long deadline = started + requestTimeout.toNanos();
+        String requestId = RequestIds.accepted(exchange.getRequestHeaders().get(RequestIds.HEADER));
 
-        ForwardOutcome outcome = exchange(exchange, request, backend, deadline);
+        exchange.getResponseHeaders().set(RequestIds.HEADER, requestId);
+
+        ForwardOutcome outcome = exchange(exchange, request, backend, deadline, requestId);
 
         forwarded.accept(outcome, Duration.ofNanos(System.nanoTime() - started));
 
         if (outcome != ForwardOutcome.COMPLETED && outcome != ForwardOutcome.REQUEST_REJECTED) {
-            log.accept("Backend request failed for " + request.route() + ": " + outcome);
+            log.accept("Backend request failed for " + request.route() + ": " + outcome
+                    + ", request " + requestId);
         }
 
         return outcome;
@@ -156,7 +162,8 @@ public final class ReverseProxy implements AutoCloseable {
             HttpExchange exchange,
             RoutedRequest request,
             Backend backend,
-            long deadline
+            long deadline,
+            String requestId
     ) throws IOException {
 
         Headers incoming = exchange.getRequestHeaders();
@@ -192,7 +199,7 @@ public final class ReverseProxy implements AutoCloseable {
         HttpRequest upstream;
 
         try {
-            upstream = upstreamRequest(exchange, request, backend, method, body, remaining);
+            upstream = upstreamRequest(exchange, request, backend, method, body, remaining, requestId);
         } catch (IllegalArgumentException exception) {
             errors.send(exchange, GatewayError.INVALID_REQUEST);
             return ForwardOutcome.REQUEST_REJECTED;
@@ -217,7 +224,7 @@ public final class ReverseProxy implements AutoCloseable {
             return ForwardOutcome.ABORTED;
         }
 
-        return respond(exchange, request, method, response, deadline);
+        return respond(exchange, request, method, response, deadline, requestId);
     }
 
     private static HttpRequest upstreamRequest(
@@ -226,7 +233,8 @@ public final class ReverseProxy implements AutoCloseable {
             Backend backend,
             String method,
             byte[] body,
-            long remainingNanos
+            long remainingNanos,
+            String requestId
     ) {
         Headers incoming = exchange.getRequestHeaders();
 
@@ -260,6 +268,7 @@ public final class ReverseProxy implements AutoCloseable {
 
         builder.header("X-Forwarded-For", exchange.getRemoteAddress().getAddress().getHostAddress());
         builder.header("X-Forwarded-Proto", "http");
+        builder.header(RequestIds.HEADER, requestId);
 
         String host = incoming.getFirst("Host");
         if (host != null && !host.isBlank()) {
@@ -278,7 +287,8 @@ public final class ReverseProxy implements AutoCloseable {
             RoutedRequest request,
             String method,
             HttpResponse<InputStream> response,
-            long deadline
+            long deadline,
+            String requestId
     ) throws IOException {
 
         InputStream body = response.body();
@@ -300,6 +310,7 @@ public final class ReverseProxy implements AutoCloseable {
             } catch (IllegalArgumentException exception) {
                 timer.cancel(false);
                 exchange.getResponseHeaders().clear();
+                exchange.getResponseHeaders().set(RequestIds.HEADER, requestId);
                 errors.send(exchange, GatewayError.BAD_GATEWAY);
                 return ForwardOutcome.BAD_RESPONSE;
             }
@@ -326,11 +337,13 @@ public final class ReverseProxy implements AutoCloseable {
 
             if (exchange.getResponseCode() == -1) {
                 exchange.getResponseHeaders().clear();
+                exchange.getResponseHeaders().set(RequestIds.HEADER, requestId);
                 errors.send(exchange, expired.get() ? GatewayError.GATEWAY_TIMEOUT : GatewayError.BAD_GATEWAY);
                 return outcome;
             }
 
-            log.accept("Backend request failed for " + request.route() + ": " + outcome);
+            log.accept("Backend request failed for " + request.route() + ": " + outcome
+                    + ", request " + requestId);
             throw new AbortedExchangeException();
         }
     }

@@ -1,5 +1,8 @@
 package com.cloudforge.controlplane.provisioning.controller;
 
+import com.cloudforge.controlplane.audit.domain.AuditAction;
+import com.cloudforge.controlplane.audit.web.AuditContext;
+import com.cloudforge.controlplane.audit.web.Audited;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseCreateRequest;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseCredentialsResponse;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseDeleteRequest;
@@ -8,6 +11,8 @@ import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseResponse;
 import com.cloudforge.controlplane.provisioning.dto.ManagedDatabaseResult;
 import com.cloudforge.controlplane.provisioning.service.ManagedDatabaseCredentialService;
 import com.cloudforge.controlplane.provisioning.service.ManagedDatabaseService;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -54,15 +59,18 @@ public class ManagedDatabaseController {
         this.credentials = credentials;
     }
 
+    @Audited(AuditAction.DATABASE_CREATE)
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ManagedDatabaseResponse> request(
             @RequestHeader("Idempotency-Key") UUID idempotencyKey,
             @PathVariable("project") String project,
-            @RequestBody ManagedDatabaseCreateRequest request
+            @RequestBody ManagedDatabaseCreateRequest request,
+            HttpServletRequest httpRequest
     ) {
         ManagedDatabaseResult result = databases.request(
                 request.toRequest(idempotencyKey, project)
         );
+        AuditContext.resource(httpRequest, result.database().databaseId());
 
         return respond(
                 result.created() ? HttpStatus.ACCEPTED : HttpStatus.OK,
@@ -97,6 +105,7 @@ public class ManagedDatabaseController {
      * Confirms the deletion of a database, whose name the body
      * repeats. The worker removes the objects later.
      */
+    @Audited(AuditAction.DATABASE_DELETE)
     @DeleteMapping(
             value = "/{databaseId}",
             consumes = MediaType.APPLICATION_JSON_VALUE
@@ -122,6 +131,7 @@ public class ManagedDatabaseController {
      * Sets a new password of a ready database and returns it once.
      * Asking again replaces it.
      */
+    @Audited(AuditAction.DATABASE_CREDENTIALS_ISSUE)
     @PostMapping("/{databaseId}/credentials")
     public ResponseEntity<ManagedDatabaseCredentialsResponse> issueCredentials(
             @PathVariable("project") String project,

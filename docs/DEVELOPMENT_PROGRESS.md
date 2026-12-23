@@ -5655,8 +5655,8 @@ D5.12 was merged through pull request #58.
 | D6.06 RAID feasibility and safety gate | Completed |
 | D6.07 Disposable storage preparation | Completed |
 | D6.08 RAID redundancy prototype | Completed |
-| D6.09 Operational metrics | Implemented |
-| D6.10 Structured logging and audit | Pending |
+| D6.09 Operational metrics | Completed |
+| D6.10 Structured logging and audit | Implemented |
 | D6.11 Monitoring visualization and validation | Pending |
 | D6.12 Testing, documentation and delivery | Pending |
 
@@ -6301,3 +6301,50 @@ database. No migration was added.
 | Packaged gateway metrics checks | 10/10 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 21 s |
+
+D6.09 was merged through pull request #67.
+
+## D6.10 - Structured Logging and Audit
+
+Added request IDs, a JSON log format and audit events, as ADR-232
+describes. RequestIdFilter keeps a well-formed X-Request-Id or
+creates a UUID, returns it and puts it into every log line of the
+request; CLOUDFORGE_LOG_FORMAT selects plain text, ECS or Logstash
+JSON. The gateway passes the ID to the application and returns it.
+Migration V8 adds audit_events. AuditInterceptor records every
+request to the five audited endpoints after its answer, with actor,
+project, resource, outcome and error code; requests without an
+accepted token are only logged. GET /api/v1/audit/events pages the
+events for the operator, and AuditRetentionScheduler deletes events
+older than the retention.
+
+| Requirement | Result |
+|---|---|
+| Request ID in the answer and the log line | Kept when well formed, replaced by a UUID when malformed or repeated |
+| JSON log lines | One object per line with requestId when CLOUDFORGE_LOG_FORMAT=ecs |
+| Successful, denied and failed requests audited | With actor, resource, outcome and the error code of the answer |
+| Anonymous requests | Logged with NOT_RECORDED, not stored |
+| Secrets | No token, password or hash in audit rows or the log |
+| Audit API | Operator only, newest first, paged |
+| Retention | Events older than the retention deleted, newer ones kept |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11078 |
+| Passed during clean verify | 10993 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 367 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6790, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics and audit | 115/115 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 16 s |

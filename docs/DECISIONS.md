@@ -5830,3 +5830,46 @@ the same truth as the APIs.
 **Consequence:** Counters start at zero when a process restarts, and
 state is as old as the last sample. Per-project or per-node figures
 are not available as metrics; the APIs remain the source for them.
+
+## ADR-232 - Request IDs, Log Format and Audit Events
+
+**Status:** Accepted
+
+**Date:** 2026-12-23
+
+**Context:** An operator who is told that a request failed needs to
+find its log lines, the reason and what it changed, without reading
+secrets. Headers come from callers, and a forged value must not be
+able to split or fake a log line. Who granted or used access to a
+database must be traceable after the fact, but anonymous requests
+must not be able to fill a table.
+
+**Decision:** A filter gives every request of the Control Plane an
+ID: a single caller-supplied X-Request-Id of 8 to 64 safe characters
+is kept, anything else is replaced by a UUID. The ID is returned,
+put into the log context and printed in every log line of the
+request; CLOUDFORGE_LOG_FORMAT=ecs or logstash switches to the JSON
+lines of Spring Boot, plain text stays the default. The gateway
+applies the same rule and passes the ID to the application. The
+Agent and the provisioning worker are correlated by the command ID
+and the database ID that their log lines already carry; the worker
+puts the database ID into the log context. Requests that issue or
+revoke project tokens, create or delete managed databases or issue
+credentials are audited by an interceptor that runs before the
+authentication and records, after the answer, the request ID, the
+actor (operator or project token ID), the project, the resource,
+the outcome and the error code, in migration V8's audit_events and
+in the log category cloudforge.audit. Requests without an accepted
+token are only logged. Events are deleted after a retention of 90
+days by default, and only the operator reads them.
+
+**Rationale:** Identifiers and codes are enough to trace an
+operation and never carry a secret; a strict format makes the ID
+safe to log. Recording after the answer audits refusals and
+failures as well as successes with one mechanism.
+
+**Consequence:** An event is stored after the answer in its own
+transaction: if PostgreSQL fails at that moment the event is lost,
+logged and counted in cloudforge_audit_write_failures_total. The
+Agent does not send request IDs. Bodies and messages are never
+audited, so an event shows that a request failed, not its input.

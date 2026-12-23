@@ -1,6 +1,7 @@
 package com.cloudforge.controlplane.auth.service;
 
 import com.cloudforge.controlplane.auth.dto.IssuedProjectToken;
+import com.cloudforge.controlplane.auth.dto.ProjectTokenIdentity;
 import com.cloudforge.controlplane.auth.dto.ProjectTokenListResponse;
 import com.cloudforge.controlplane.auth.entity.ProjectAccessToken;
 import com.cloudforge.controlplane.auth.exception.ProjectAccessException;
@@ -148,6 +149,20 @@ public class ProjectAccessTokenService {
     @Transactional(readOnly = true)
     public void requireAccess(String rawToken, String projectName) {
 
+        if (!authenticate(rawToken).project().equals(projectName)) {
+            throw rejected(Reason.ACCESS_DENIED);
+        }
+    }
+
+    /**
+     * Returns the active token with this value, whatever project
+     * it belongs to.
+     *
+     * @param rawToken token in the format of the credential extractor
+     */
+    @Transactional(readOnly = true)
+    public ProjectTokenIdentity authenticate(String rawToken) {
+
         ProjectAccessToken token = tokens
                 .findByTokenHash(secretHasher.hash(rawToken))
                 .filter(found -> found.isActive(now()))
@@ -155,9 +170,10 @@ public class ProjectAccessTokenService {
                         Reason.AUTHENTICATION_FAILED
                 ));
 
-        if (!token.getProject().getName().equals(projectName)) {
-            throw rejected(Reason.ACCESS_DENIED);
-        }
+        return new ProjectTokenIdentity(
+                token.getId(),
+                token.getProject().getName()
+        );
     }
 
     private static void requireValidName(String projectName) {
