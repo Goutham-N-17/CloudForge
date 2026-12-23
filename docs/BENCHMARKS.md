@@ -2731,3 +2731,61 @@ contents and uses no repository secrets.
 The final Day 05 build, broker benchmark, complete regression,
 migration of a development database copy, demonstrations and scoped
 security verification passed within the defined implementation scope.
+
+## D6.11 - Monitoring Baseline
+
+scripts/demo-monitoring.sh was run three times on the development machine
+(WSL2 Ubuntu 24.04, 12 CPUs, 7.8 GiB, Docker 29.10.0) with the
+packaged services, one Node Agent and a temporary PostgreSQL 17. Each
+run deployed three nginx:alpine applications at the same time with
+the image already present, and one image that does not exist. Run 3
+used the source as merged with D6.10.
+
+### Deployment duration
+
+Time from the creation of the start command to its result, from the
+deployment API:
+
+| Run | Deployment 1 | Deployment 2 | Deployment 3 | Histogram mean |
+|---|---:|---:|---:|---:|
+| 1 | 3.024 s | 5.276 s | 7.258 s | 5.186 s |
+| 2 | 4.494 s | 6.421 s | 8.643 s | 6.519 s |
+| 3 | 2.600 s | 4.993 s | 7.207 s | 4.933 s |
+
+The three start commands of a run finish about 2 s apart, because
+one Node Agent runs them one after another. The slowest of the nine
+deployments took 8.643 s.
+
+### Alert threshold
+
+The duration histogram has buckets at 1, 5, 15, 30 and 60 s, so
+histogram_quantile cannot tell values within one bucket apart.
+CloudForgeDeploymentSlow fires when the 95th percentile over 15
+minutes stays above 15 s for 15 minutes: the next bucket above the
+slowest measured deployment, about 1.7 times its duration. The other
+rules count failures or missing data and need no duration baseline.
+
+### Observed against known operations
+
+| Signal | Known | Observed in all three runs |
+|---|---:|---:|
+| Deployments started | 3 | 3 |
+| Deployments failed (missing image) | 1 | 1 |
+| Nodes ready | 1 | 1 |
+| Workloads running | 3 | 3 |
+| Gateway requests forwarded | 5 | 5 |
+| Gateway requests without a route | 3 | 3 |
+| Broker requests without a token | 2 | 2 |
+| Audit write failures | 0 | 0 |
+
+After the broker stopped, its target turned down and the alert
+CloudForgeTargetDown appeared while the Control Plane and the gateway
+stayed up.
+
+### Limitations
+
+- Six deployments on one laptop are a starting point, not a
+  production baseline; images were already present, so pull time is
+  not included.
+- One Node Agent runs commands one after another, so concurrent
+  deployments queue.
