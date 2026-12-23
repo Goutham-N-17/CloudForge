@@ -6507,8 +6507,8 @@ D6.12 was merged through pull request #70.
 | D7.00 Baseline inspection and release readiness | Completed |
 | D7.01 Scope freeze and defect triage | Completed |
 | D7.02 Module integration and configuration | Completed |
-| D7.03 Developer CLI | Implemented |
-| D7.04 Reproducible Compose startup | Pending |
+| D7.03 Developer CLI | Completed |
+| D7.04 Reproducible Compose startup | Implemented |
 | D7.05 Distributed end-to-end verification | Pending |
 | D7.06 Failure and recovery testing | Pending |
 | D7.07 Concurrency and security regression | Pending |
@@ -6716,3 +6716,68 @@ copy; verify-cli.sh caught 3 of 3.
 | Packaged gateway metrics checks | 10/10 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 8 s |
+
+D7.03 was merged through pull request #73.
+
+## D7.04 - Reproducible Compose Startup
+
+Added a Dockerfile to the control-plane, gateway and message-broker
+modules, infrastructure/release/compose.yml with its .env.example,
+scripts/verify-release.sh and its CI step, and a Compose mode of
+cloudforge.sh enroll. docker-compose.yml of development is unchanged.
+
+The first runs of verify-release.sh found two faults of the new files
+and one of the check itself, each fixed before this change. The broker
+refused its data directory, because it requires the parent of the
+directory to belong to the broker user as well; the data directory is
+now a subdirectory of the volume. With restart unless-stopped, a broker
+with an invalid setting restarted forever; the services now restart at
+most five times. The check of the listeners did not recognize Java's
+dual-stack form [::ffff:127.0.0.1] of the loopback address; it now
+accepts that form and still fails for any other address.
+
+| Subtask | Evidence |
+|---|---|
+| D7.04.01 Compose inventory | PostgreSQL 17 and the three services, images built from the module directories or pulled as ghcr.io/goutham-n-17/cloudforge-SERVICE:VERSION; base images pinned by digest; listeners on 127.0.0.1 only, checked with ss; the managed instance behind the profile managed |
+| D7.04.02 Persistence | Named volumes per project for the platform database, the broker and the managed instance; down keeps them, only down --volumes deletes them; a pg_dump backup restored into the emptied database while the Control Plane was stopped brought the deployment back; backup, restore and cleanup documented in the README |
+| D7.04.03 Secrets | infrastructure/release/.env.example without values, .env ignored by Git; images hold no token, password or secret variable; no service mounts the Docker socket; services run as user 10001 |
+| D7.04.04 Readiness | Health checks for every service; the Control Plane waits for a healthy PostgreSQL and the gateway for a ready Control Plane; the three services restart at most five times after a failure; docker compose stop ends them with exit code 143 and the Control Plane completes its graceful shutdown; a deployed workload keeps answering while they are stopped |
+| D7.04.05 Clean start | verify-release.sh, 57/57 checks in each of 2 runs of the final tree, from packaged jars under its own project name: missing secrets refused by Compose, an invalid broker setting stops the broker with exit code 2 and names the setting, the stack becomes healthy, an Agent enrolled in the Control Plane container deploys nginx, and the deployment and a broker topic survive down and up |
+
+Each protection was broken on purpose in a throwaway copy;
+verify-release.sh caught 4 of 4.
+
+| Fault introduced in a throwaway copy | Caught by |
+|---|---|
+| Gateway image runs as root | gateway image user, services running as root |
+| Control Plane listens on every address | port 18280 listens on 127.0.0.1 only |
+| Broker volume removed from the stack | volumes kept by down, broker topic kept across the restart |
+| Token hash baked into the Control Plane image | control-plane image without secrets |
+
+The nested Docker engine of the local 29.4.1 gate again started at the
+second attempt. Its first start ended with "sed: write error" in the
+entrypoint while the regression ran beside it; the disk was 2% used.
+CI does not use this engine.
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11087 |
+| Passed during clean verify | 11002 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 368 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28, second start of the nested engine |
+| Separate managed database run | 27/27 |
+| Command-line client checks | 55/55 |
+| Release stack checks | 2 x 57/57 on the final tree |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6790, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit and shutdown | 118/118 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 29 s |

@@ -1,0 +1,4 @@
+# Only the packaged jar is sent to the image build.
+*
+!target/*.jar
+target/original-*.jar

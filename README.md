@@ -22,7 +22,7 @@ platform services.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D7.03 - Developer Command-Line Client.
+Current milestone: D7.04 - Reproducible Compose Startup.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -400,6 +400,7 @@ schema definitions and persistence invariants.
     |   |-- src/test/java/
     |   |-- pom.xml
     |-- control-plane/
+    |   |-- Dockerfile
     |   |-- src/main/java/
     |   |-- src/main/resources/
     |   |   |-- db/migration/
@@ -411,15 +412,21 @@ schema definitions and persistence invariants.
     |   |-- src/test/java/
     |   |-- pom.xml
     |-- gateway/
+    |   |-- Dockerfile
     |   |-- src/main/java/
     |   |-- src/test/java/
     |   |-- pom.xml
     |-- message-broker/
+    |   |-- Dockerfile
     |   |-- src/main/java/
     |   |-- src/test/java/
     |   |-- pom.xml
     |-- infrastructure/
     |   |-- managed-postgres/
+    |   |-- monitoring/
+    |   |-- release/
+    |   |   |-- compose.yml
+    |   |   |-- .env.example
     |-- scripts/
     |   |-- benchmark-broker.sh
     |   |-- benchmark-gateway.sh
@@ -435,6 +442,7 @@ schema definitions and persistence invariants.
     |   |-- verify-command-e2e.sh
     |   |-- verify-docker-runtime.sh
     |   |-- verify-managed-databases.sh
+    |   |-- verify-release.sh
     |-- docs/
     |-- .github/workflows/
     |-- docker-compose.yml
@@ -858,6 +866,76 @@ curl -s -H "Authorization: Bearer $BROKER_CLIENT_TOKEN" \
     'http://127.0.0.1:8091/api/v1/groups/readers/offsets?topic=invoices'
 ```
 
+## Release Startup
+
+The release runs the Control Plane, the gateway and the message
+broker as containers from infrastructure/release/compose.yml, with
+its own PostgreSQL on 127.0.0.1:5435. The Node Agent runs on each
+Docker host as a jar, because it drives the Docker Engine of that
+host; no container mounts the Docker socket.
+
+Prerequisites: Linux x86_64, Docker Engine 29 with Compose v2,
+Java 21 for the Agent, curl, python3 and openssl.
+
+```bash
+./mvnw -B clean package -DskipTests
+cp infrastructure/release/.env.example infrastructure/release/.env
+chmod 600 infrastructure/release/.env
+# fill in every empty value; the file explains how to make tokens
+docker compose --env-file infrastructure/release/.env \
+    -f infrastructure/release/compose.yml up -d --build --wait
+```
+
+up --build builds the three images from the packaged jars; without
+--build, Compose uses the published images
+ghcr.io/goutham-n-17/cloudforge-SERVICE:VERSION. --wait returns once
+every service reports healthy: PostgreSQL through pg_isready, the
+Control Plane through its readiness, the gateway and the broker
+through their health endpoints. A missing secret stops Compose
+before anything starts, with the name of the variable. PostgreSQL
+restarts unless stopped; the three services restart at most five
+times after a failure, so that an invalid setting ends with its exit
+code instead of a restart loop. After a host restart, start the stack
+again with up -d --wait.
+
+Enroll this host and deploy with the command-line client:
+
+```bash
+export CLOUDFORGE_COMPOSE_PROJECT=cloudforge-release
+export CLOUDFORGE_OPERATOR_TOKEN   # the token whose hash is in .env
+scripts/cloudforge.sh enroll node-1
+scripts/cloudforge.sh deploy --project demo --app web \
+    --image nginx:alpine --cpu 250 --memory 64 --port 18080:80 --wait
+curl http://127.0.0.1:18080/
+```
+
+With CLOUDFORGE_COMPOSE_PROJECT set, enroll issues the enrollment
+token inside the Control Plane container.
+
+| Operation | Command, after docker compose --env-file infrastructure/release/.env -f infrastructure/release/compose.yml |
+|---|---|
+| State | ps |
+| Logs | logs SERVICE |
+| Stop, keeping all data | stop, or down |
+| Start again | up -d --wait |
+| Back up the platform database | exec -T postgres pg_dump -U cloudforge --clean --if-exists cloudforge > backup.sql |
+| Restore it | stop control-plane gateway, then exec -T postgres psql -U cloudforge -d cloudforge -v ON_ERROR_STOP=1 < backup.sql, then up -d --wait |
+| Delete everything, including data | down --volumes |
+
+The data live in the volumes cloudforge-release_platform_data and
+cloudforge-release_broker_data, and with the managed profile in
+cloudforge-release_managed_data. Another project name, given with
+--project-name, gets its own volumes. Workload containers belong to
+the Agent and stay on their node when the stack stops.
+
+Managed databases are optional: set CLOUDFORGE_PROVISIONING_ENABLED
+to true and both managed passwords in .env, and add
+--profile managed to every command.
+
+Verify the whole release stack from a packaged checkout with:
+
+    bash scripts/verify-release.sh
+
 ## Health Endpoints
 
 | Endpoint | Purpose |
@@ -1180,6 +1258,15 @@ Command-line client acceptance:
 It starts a temporary PostgreSQL, the packaged Control Plane and a
 Node Agent enrolled through the client, follows the documented
 flow and its refusals, and removes only its own containers.
+
+Release stack acceptance:
+
+    bash scripts/verify-release.sh
+
+It builds the three images, starts the release Compose stack under
+its own project name, ports and volumes, deploys through an Agent
+enrolled in the Control Plane container, restarts the stack with its
+data, and removes only its own project, images and workloads.
 
 The verification job has a 30-minute timeout.
 
