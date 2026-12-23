@@ -1663,3 +1663,14 @@ events in batches, each in its own transaction.
 
 One test per rule shows that PostgreSQL refuses a row that breaks
 it. The development database was not used.
+
+## D7.02 - Release Upgrade Paths
+
+ReleaseUpgradePathTest applies the migrations to isolated schemas: an
+empty database reaches version 8 with 18 application tables, every
+earlier version from 1 to 7 is upgraded to 8 with each migration
+successful, and the nodes and commands of version 3, the version of the
+development database, are kept unchanged by the upgrade while the
+tables of the later versions start empty. A repeated start applies
+nothing. Migrations are forward-only; a backout restores a backup taken
+before the upgrade.

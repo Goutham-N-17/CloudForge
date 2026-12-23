@@ -22,7 +22,7 @@ platform services.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D7.01 - Scope Freeze and Defect Triage.
+Current milestone: D7.02 - Module Integration and Configuration.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
