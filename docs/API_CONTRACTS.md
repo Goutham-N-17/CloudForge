@@ -1861,8 +1861,10 @@ A rejected request stores nothing.
 ```
 
 observedState and observedAt stay null until the Agent has
-reported the workload, see D3.09 and D3.10. errorCode is the reason of a failed attempt, for example
-IMAGE_PULL_FAILED or PORT_CONFLICT.
+reported the workload, see D3.09 and D3.10. errorCode is the reason
+of a failed attempt as reported by the Agent, one of
+RUNTIME_UNAVAILABLE, IMAGE_UNAVAILABLE, PORT_UNAVAILABLE,
+WORKLOAD_ABSENT, WORKLOAD_CONFLICT, START_FAILED or RUNTIME_ERROR.
 
 The POST endpoints return this body as well. An unknown
 deployment results in HTTP 404 RESOURCE_NOT_FOUND.
@@ -3562,3 +3564,26 @@ damaged offsets journal; the Control Plane refuses to start when the
 provisioning settings name the platform database server or lack the
 provisioner password, and never provisions with a superuser login. An
 empty token hash refuses every request of its kind.
+
+## D7.03 - Command-Line Client
+
+scripts/cloudforge.sh calls the deployment API of D3.05 to D3.08
+and adds no endpoint.
+
+| Command | Request | Success |
+|---|---|---|
+| health | GET /actuator/health/readiness | 200 |
+| deploy | POST /api/v1/deployments with a new or the given Idempotency-Key | 201, or 200 for a repeated key |
+| status | GET /api/v1/deployments/{id} | 200 |
+| stop, restart | POST /api/v1/deployments/{id}/stop or /restart with a new Idempotency-Key | 202 |
+| --wait | GET /api/v1/deployments/{id} once a second until the last operation of the expected type has finished | SUCCEEDED |
+| enroll | issue-enrollment-token of the Control Plane jar, then the Agent jar | Inventory accepted without reconciliation |
+
+Arguments are checked before a request: names as in D3.05, CPU
+and memory as whole numbers, ports from 1 to 65535 as
+HOST:CONTAINER, an image without a URL scheme, UUIDs for
+deployment IDs and keys. A refusal prints the HTTP status, the
+error code and the message of the Control Plane. The token is
+handed to curl as configuration on its standard input, so it is
+in no process argument; plain HTTP is refused for any address
+other than a loopback one.

@@ -22,7 +22,7 @@ platform services.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D7.02 - Module Integration and Configuration.
+Current milestone: D7.03 - Developer Command-Line Client.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -423,6 +423,7 @@ schema definitions and persistence invariants.
     |-- scripts/
     |   |-- benchmark-broker.sh
     |   |-- benchmark-gateway.sh
+    |   |-- cloudforge.sh
     |   |-- demo-broker-consumer.sh
     |   |-- demo-monitoring.sh
     |   |-- demo-raid-redundancy.sh
@@ -430,6 +431,7 @@ schema definitions and persistence invariants.
     |   |-- inspect-raid-feasibility.sh
     |   |-- start-monitoring.sh
     |   |-- stop-monitoring.sh
+    |   |-- verify-cli.sh
     |   |-- verify-command-e2e.sh
     |   |-- verify-docker-runtime.sh
     |   |-- verify-managed-databases.sh
@@ -704,6 +706,51 @@ See [API Contracts](docs/API_CONTRACTS.md) for all fields and
 error codes.
 
 Use Ctrl+C to initiate graceful application shutdown.
+
+### Command-Line Client
+
+[cloudforge.sh](scripts/cloudforge.sh) wraps the same API with
+validated arguments. It needs bash, curl and python3, reads the
+operator token from CLOUDFORGE_OPERATOR_TOKEN and never prints it
+or passes it on a command line. From a second terminal, with the
+Control Plane running and the variables of the Control Plane
+database loaded as above:
+
+```bash
+export CLOUDFORGE_OPERATOR_TOKEN   # the token created above
+scripts/cloudforge.sh health
+scripts/cloudforge.sh enroll node-1
+scripts/cloudforge.sh deploy --project demo --app web \
+    --image nginx:alpine --cpu 250 --memory 64 --port 18080:80 --wait
+curl http://127.0.0.1:18080/
+scripts/cloudforge.sh status DEPLOYMENT_ID
+scripts/cloudforge.sh restart DEPLOYMENT_ID --wait
+scripts/cloudforge.sh stop DEPLOYMENT_ID --wait
+scripts/cloudforge.sh agent-stop node-1
+```
+
+enroll issues a one-time enrollment token with the packaged
+Control Plane jar and starts the Node Agent jar with it in the
+background; the token is not printed. The Agent keeps its
+identity in ~/.cloudforge/agent-NODE_NAME, or in
+CLOUDFORGE_AGENT_HOME. deploy prints the deployment ID and the
+Idempotency-Key; repeating it with --key KEY returns the same
+deployment instead of creating a second one. --wait follows the
+operation for at most CLOUDFORGE_WAIT_SECONDS, 180 by default.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | Refused by the Control Plane, with its error code, or not reachable |
+| 2 | Invalid arguments or settings; nothing was sent |
+| 3 | --wait ended before the operation finished |
+| 4 | The operation failed on the node, with its error code |
+
+CLOUDFORGE_URL selects another Control Plane; the token is sent
+only to a loopback address or over HTTPS. Listing nodes and
+deployments is not offered, because the Control Plane has no such
+endpoint yet. The stopped container stays on the node; remove it
+with docker container rm cloudforge-WORKLOAD_ID.
 
 ## Start the Gateway
 
@@ -1125,6 +1172,14 @@ and 20.
 
 Surefire text reports are uploaded when available and
 retained for seven days.
+
+Command-line client acceptance:
+
+    bash scripts/verify-cli.sh
+
+It starts a temporary PostgreSQL, the packaged Control Plane and a
+Node Agent enrolled through the client, follows the documented
+flow and its refusals, and removes only its own containers.
 
 The verification job has a 30-minute timeout.
 
