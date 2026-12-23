@@ -6510,8 +6510,8 @@ D6.12 was merged through pull request #70.
 | D7.03 Developer CLI | Completed |
 | D7.04 Reproducible Compose startup | Completed |
 | D7.05 Distributed end-to-end verification | Completed |
-| D7.06 Failure and recovery testing | Implemented |
-| D7.07 Concurrency and security regression | Pending |
+| D7.06 Failure and recovery testing | Completed |
+| D7.07 Concurrency and security regression | Implemented |
 | D7.08 Performance benchmarking | Pending |
 | D7.09 CI and quality gates | Pending |
 | D7.10 Continuous delivery and image publishing | Pending |
@@ -6926,3 +6926,115 @@ first attempt this time. CI does not use this engine.
 | Packaged gateway metrics checks | 10/10 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 7 min 43 s |
+
+D7.06 was merged through pull request #76.
+
+## D7.07 - Concurrency and Security Regression
+
+Added scripts/verify-concurrency.sh, run in CI after the fault
+verification. It starts the release stack under the project
+cloudforge-release-load with an Agent on the host. Each race holds
+its requests at a barrier until all of them are ready and releases
+them together.
+
+| Subtask | Evidence |
+|---|---|
+| D7.07.01 Reservations | Eight deployments with CPU for two: 201 x2, 409 x6 NO_SUITABLE_NODE, exactly two shares reserved and within the free capacity; six deployments of one host port: 201 x1, 409 x5, one active reservation of the port, the winner answered on it; every reservation released after the stops. Lock order application, then node (DeploymentTransaction); a reservation change without the node lock is refused (ResourceReservationIntegrationTest.shouldRequireTransactionAndNodeLock, shouldReleaseExactlyOnceUnderContention). Without the node lock the race over-allocated, see the mutations |
+| D7.07.02 Commands and workloads | One Idempotency-Key eight times: one deployment, one 201 and seven 200, every answer naming the same deployment ID; six restarts: 202 x1, 409 x5 OPERATION_IN_PROGRESS and one RESTART command; three stops and three restarts: one accepted, the others OPERATION_IN_PROGRESS; no command outstanding and none failed after the races. Claim, result and recovery under concurrency and attempt fencing: CommandClaimConcurrencyTest, CommandResultConflictingConcurrencyTest, CommandResultIdenticalConcurrencyTest, CommandCreationConcurrencyTest, CommandConcurrencyTest, CommandRecoveryDatabaseIntegrationTest.shouldRejectOldLeaseTokenForCurrentAttempt, DeploymentTransactionIntegrationTest.shouldCreateOneDeploymentForConcurrentRepeats, DeploymentLifecycleApiIntegrationTest.shouldCreateOneCommandForConcurrentOperations |
+| D7.07.03 Optional concurrency | Gateway: 300 requests 20 at a time with a different X-Forwarded-For each were still limited (200 and 429 counts below), RateLimiterTest and RoundRobinStrategyTest with latches. Broker: 20 publishers of five records at once, 100 offsets without gaps or repeats, each batch together and in order; ten commits at once, only 200 or 409 OFFSET_REGRESSION, the committed offset the highest (PartitionLogConcurrencyTest). Provisioning: eight database requests for a limit of five, 202 x5 and 409 x3 DATABASE_LIMIT_REACHED, five stored; twelve token requests for a limit of ten, 201 x10 and 409 x2 TOKEN_LIMIT_REACHED; a project token on another project 403 |
+| D7.07.04 Security | Missing, wrong, gateway and monitoring tokens on the operator API, Basic credentials, the operator token on gateway routes and on the node heartbeat: 401; project token on another project 403, on its tokens and on deployments 401; revoked and expired project tokens 401. Headers: missing or non-UUID Idempotency-Key 400 INVALID_REQUEST, text/plain 415, WWW-Authenticate: Bearer on 401, Cache-Control: no-store. Input: privileged and env 400, image with a URL scheme or registry credentials and a project name with SQL 400 VALIDATION_FAILED, malformed JSON 400, a 2 MB body refused, the nodes table intact. Paths: plain and encoded dot segments 400, the gateway metrics not reachable through a route. SSRF: the gateway refuses an absolute-form target naming 169.254.169.254 with 400, and backends come only from Control Plane routes. Broker: a client cannot create topics (403) or read another client's topic (404). The Control Plane database refuses a wrong password. Secret redaction: no token or password in the logs of the five services and the Agent; error answers without stack traces |
+| D7.07.05 Stability | Barrier spreads below; three complete runs 3 x 105/105; steady traffic with every gateway request answered 200, no broker publish refused, no service restart, no OutOfMemoryError, the Agent and the node still up. Repeated suites in the gates: the common, Agent, gateway and broker suites 5 runs on 2 CPUs, the gateway and broker suites 30 runs each on 1 CPU, the provisioning tests 10 runs on 1 CPU. Flake investigated rather than masked: the D7.06 harness read a stored READY status while placement needs a heartbeat in the last 30 s; the harness now waits for that. Every skipped test explained below |
+
+| Race, start spread of its requests | Run 1 | Run 2 | Run 3 |
+|---|---:|---:|---:|
+| Eight deployments for CPU for two | 9 ms | 5 ms | 6 ms |
+| Six deployments for one host port | 6 ms | 3 ms | 5 ms |
+| One idempotency key sent eight times | 8 ms | 11 ms | 7 ms |
+| Six restarts of one deployment | 2 ms | 2 ms | 4 ms |
+| Three stops and three restarts of one deployment | 3 ms | 2 ms | 2 ms |
+| Twenty publishers of one partition | 12 ms | 18 ms | 18 ms |
+| Ten commits of one group | 8 ms | 11 ms | 6 ms |
+| Eight database requests, limit five | 4 ms | 1 ms | 8 ms |
+| Twelve project token requests, limit ten | 14 ms | 8 ms | 12 ms |
+
+| Steady traffic | Run 1 | Run 2 | Run 3 |
+|---|---:|---:|---:|
+| Gateway requests at 20 a second, all answered 200 | 2400 | 2400 | 2400 |
+| Broker publishes, one a second, none refused | 120 | 119 | 119 |
+| Duration | 123 s | 122 s | 122 s |
+| Memory of the control-plane, before and after | 472.8MiB / 477.8MiB | 481.7MiB / 487.1MiB | 475.3MiB / 487.3MiB |
+| Memory of the gateway, before and after | 104.4MiB / 176.5MiB | 100.9MiB / 173.3MiB | 104MiB / 168.1MiB |
+| Memory of the message-broker, before and after | 74.04MiB / 81.89MiB | 73.77MiB / 82.18MiB | 74.37MiB / 82.72MiB |
+| Burst of 300 with other X-Forwarded-For addresses, 200 and 429 | 105 / 195 | 115 / 185 | 105 / 195 |
+
+Each run starts a fresh stack. The gateway's memory rose from about
+100 MiB to between 168 and 177 MiB under the traffic in all three runs;
+that is its level under this load, not a measure of growth over a
+longer time, which this run does not cover.
+
+The skipped tests of the clean verify are the suites that need a
+resource the plain build does not start, and each runs in a gate of
+its own:
+
+| Skipped during clean verify | Tests | Where they run |
+|---|---:|---|
+| PostgresManagedServer integration tests (4 classes) | 27 | verify-managed-databases.sh, 27/27 |
+| CommandExecutionE2eTest, WorkloadLifecycleE2eTest, GatewayE2eTest | 28 | verify-command-e2e.sh, 28/28 |
+| DockerWorkloadRuntimeIntegrationTest | 28 | verify-docker-runtime.sh, 28/28 |
+| GatewayBenchmarkE2eTest, BrokerBenchmarkTest | 2 | D7.08 benchmarks |
+| Total | 85 | |
+
+Each protection was broken on purpose in a throwaway copy;
+verify-concurrency.sh caught 5 of 5.
+
+| Protection removed in a throwaway copy | Caught by |
+|---|---|
+| Node row lock of placement and the check that a reservation change holds it | eight deployments racing for CPU for two: 201 x7 409 x1, CPU reserved 7 shares, 33537 millicores against 9582 free; six deployments racing for one host port: 201 x1 500 x5 |
+| Refusal of an operation while the latest command is active | six restarts at once: 202 x1 500 x5; refusals INTERNAL_ERROR instead of OPERATION_IN_PROGRESS, also for the stops and restarts |
+| Project row lock before the database and token limits | eight database requests for a limit of five: 202 x8, eight stored; twelve token requests for a limit of ten: 201 x11 409 x1 |
+| Project scope check of project tokens | project token on another project: 200 instead of 403 |
+| Dot segment check of the gateway | gateway path leaving the route and its encoded form: 400 from the backend without the gateway code INVALID_REQUEST |
+
+The unique indexes are the last line behind the application checks:
+without the node lock, uq_resource_reservations_active_port still left
+one winner of the port race, and without the operation guard
+uq_commands_active_workload still kept one active command per
+workload, but both answered 500 INTERNAL_ERROR instead of the
+documented 409.
+
+The mutations also found two weaknesses of the first harness, fixed
+before the final runs. The scope check was first removed from
+ProjectAccessTokenService.requireAccess, which has no caller in the
+services, so nothing changed; the check that answers is in
+ProjectAuthenticationInterceptor. And the dot segment checks accepted
+any 400, which the nginx backend also answers for such paths once the
+gateway forwards them; they now require the gateway's code
+INVALID_REQUEST.
+
+The nested Docker engine of the local 29.4.1 gate did not start at its
+first attempt and started at the second. CI does not use this engine.
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11087 |
+| Passed during clean verify | 11002 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 368 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Command-line client checks | 55/55 |
+| Release stack checks | 103/103 |
+| Fault checks | 74/74 |
+| Concurrency, security and stability checks | 3 x 105/105 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6790, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit and shutdown | 118/118 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 5 s |

@@ -2750,3 +2750,35 @@ the real processes and containers:
   are retried with growing delays up to the attempt limit, and a
   FAILED database can be deleted, which removes what its attempts
   created.
+
+## D7.07 - Concurrency Control and Security Boundaries
+
+scripts/verify-concurrency.sh drives the release stack with requests
+held at a barrier and released together, and checks the invariants
+that the locks below protect:
+
+- Placement: a deployment locks the application row, then the node
+  row (SELECT ... FOR UPDATE), and only then reads the reservations,
+  so two placements on one node are serialized and the free capacity
+  they see is current. A reservation change refuses to run without
+  the node lock. Without that lock the CPU race reserved 7 of 8
+  requests on capacity for two.
+- Idempotency: the key is looked up under the application lock, so a
+  repeated key returns the first deployment instead of creating one.
+- Lifecycle: stop and restart lock the node and the workload and
+  refuse while the latest command is still active, so one operation
+  runs at a time.
+- Limits: project tokens and managed databases lock the project row
+  (FOR NO KEY UPDATE) before counting, so concurrent requests cannot
+  pass a limit together. The lock does not block new rows that refer
+  to the project.
+- Commands: claims take the oldest eligible command with FOR UPDATE
+  SKIP LOCKED; every attempt carries a lease token, and a result with
+  the token of an older attempt is refused, which fences a stale
+  Agent.
+- Broker: appends to a partition hold its append lock, so the
+  records of one request stay together; a commit lower than the
+  committed offset is refused.
+- Gateway: the rate limit is charged to the TCP peer unless the peer
+  is a configured trusted proxy; routes are replaced as a whole, and
+  a request cannot name another destination or leave its route.
