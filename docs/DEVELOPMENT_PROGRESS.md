@@ -5656,8 +5656,8 @@ D5.12 was merged through pull request #58.
 | D6.07 Disposable storage preparation | Completed |
 | D6.08 RAID redundancy prototype | Completed |
 | D6.09 Operational metrics | Completed |
-| D6.10 Structured logging and audit | Implemented |
-| D6.11 Monitoring visualization and validation | Pending |
+| D6.10 Structured logging and audit | Completed |
+| D6.11 Monitoring visualization and validation | Implemented |
 | D6.12 Testing, documentation and delivery | Pending |
 
 ## D6.00 - Baseline Inspection
@@ -6348,3 +6348,64 @@ older than the retention.
 | Packaged gateway metrics checks | 10/10 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 16 s |
+
+D6.10 was merged through pull request #68.
+
+## D6.11 - Monitoring Visualization and Validation
+
+Added infrastructure/monitoring with the Prometheus configuration, the
+alert rules, the Grafana data source and the dashboard CloudForge
+Overview, scripts/start-monitoring.sh and scripts/stop-monitoring.sh,
+and scripts/demo-monitoring.sh, as ADR-233 describes.
+
+Run on the development machine with a temporary PostgreSQL:
+
+```text
+------------------------------------------------------------
+MATCH   deployments started: 3
+MATCH   deployments failed: 1
+MATCH   nodes ready: 1
+MATCH   workloads running: 3
+MATCH   gateway requests forwarded: 5
+MATCH   gateway requests without a route: 3
+MATCH   broker requests without a token: 2
+MATCH   audit write failures: 0
+MATCH   alert rules loaded: 8
+MATCH   secrets in the Prometheus configuration: 0
+MATCH   secrets in the container settings: 0
+------------------------------------------------------------
+Deployment duration, measured from command creation to result:
+  c84610fb-f69d-4994-81f9-03307d59400e 2.600 s
+  6776432b-1730-4dfd-a657-6592f92e5e7e 4.993 s
+  7892752e-18c9-4a9d-a532-c63989e416cb 7.207 s
+Mean from the histogram: 4.933251333333334 s
+Reached: broker target down
+Reached: alert CloudForgeTargetDown for the broker
+MATCH   other targets still up: 2
+MATCH   Grafana data source: OK
+MATCH   Grafana dashboard: CloudForge Overview
+MATCH   Grafana without login: 401
+============================================================
+MONITORING DEMONSTRATION PASSED
+```
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11078 |
+| Passed during clean verify | 10993 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 367 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6790, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics and audit | 115/115 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 14 s |

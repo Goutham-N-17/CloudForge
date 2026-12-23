@@ -141,6 +141,10 @@ Its responsibilities include:
   passes one to the application. Token, database and credential
   requests leave an audit event with actor, resource, outcome and
   error code, deleted after the retention (D6.10, ADR-232).
+- Monitoring stack: Prometheus and Grafana on the loopback interface,
+  started by a script with pinned images, scraping the three metrics
+  endpoints with the monitoring token, with alert rules and one
+  dashboard (D6.11, ADR-233).
 - Graceful application shutdown.
 
 The persistence infrastructure uses Spring Data JPA,

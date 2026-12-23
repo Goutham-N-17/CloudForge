@@ -21,7 +21,7 @@ platform services.
 | Day 05 - Persistent Event Broker | Completed |
 | Day 06 - Managed Infrastructure and Monitoring | In progress |
 
-Current milestone: D6.10 - Structured Logging and Audit.
+Current milestone: D6.11 - Monitoring Visualization and Validation.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -398,9 +398,12 @@ schema definitions and persistence invariants.
     |   |-- benchmark-broker.sh
     |   |-- benchmark-gateway.sh
     |   |-- demo-broker-consumer.sh
+    |   |-- demo-monitoring.sh
     |   |-- demo-raid-redundancy.sh
     |   |-- demo-workload-lifecycle.sh
     |   |-- inspect-raid-feasibility.sh
+    |   |-- start-monitoring.sh
+    |   |-- stop-monitoring.sh
     |   |-- verify-command-e2e.sh
     |   |-- verify-docker-runtime.sh
     |   |-- verify-managed-databases.sh
@@ -825,6 +828,43 @@ hold only fixed values such as a status or an error code, never a
 project, node, application, topic or token. See
 [API Contracts](docs/API_CONTRACTS.md) for the metric names.
 
+
+## Prometheus and Grafana
+
+scripts/start-monitoring.sh starts Prometheus v3.5.0 on
+127.0.0.1:9090 and Grafana 12.1.1 on 127.0.0.1:3000 in the network of
+the host. Prometheus reads the three metrics endpoints with the
+monitoring token, keeps 7 days and at most 1 GB, and evaluates the
+rules in infrastructure/monitoring/alerts.yml. Grafana has no
+anonymous access and shows the dashboard CloudForge Overview:
+
+```bash
+read -r GRAFANA_ADMIN_PASSWORD < <(
+    openssl rand 32 | basenc --base64url | tr -d '='
+)
+export CLOUDFORGE_MONITORING_TOKEN GRAFANA_ADMIN_PASSWORD
+scripts/start-monitoring.sh
+scripts/stop-monitoring.sh
+```
+
+The configuration is copied into the containers, the token never
+reaches a file of the repository, and the stop script keeps the data
+volumes. Without the stack, the same figures come from the metrics
+endpoints, for example:
+
+```bash
+curl -s -H "Authorization: Bearer $CLOUDFORGE_MONITORING_TOKEN" \
+    http://127.0.0.1:8080/api/v1/monitoring/metrics \
+    | grep -E '^cloudforge_(nodes|command_results_total)'
+```
+
+A panel shows No data when a series has never been scraped and 0
+when it was measured as zero.
+
+scripts/demo-monitoring.sh starts the packaged services and the
+stack, performs known operations, compares what Prometheus reports
+with them, stops the broker to show a target going down and its
+alert, and stops everything it started.
 
 ## Logging and Audit
 

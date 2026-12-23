@@ -1,0 +1,74 @@
+# Alert rules for CloudForge. Thresholds come from the measurements of
+# scripts/demo-monitoring.sh on the development machine, recorded in
+# docs/BENCHMARKS.md; they are starting points, not tuned limits.
+
+groups:
+  - name: cloudforge
+    rules:
+      - alert: CloudForgeTargetDown
+        expr: up{job=~"control-plane|gateway|broker"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} cannot be scraped"
+
+      # The Control Plane samples its state every 15 s by default.
+      - alert: CloudForgeStateSampleStale
+        expr: time() - cloudforge_state_sampled_at_seconds > 60
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The Control Plane has not read its state from PostgreSQL for over a minute"
+
+      # 15 s is the next bucket of the duration histogram above the
+      # slowest measured deployment of the demonstration (see
+      # docs/BENCHMARKS.md); the quantile cannot resolve finer values.
+      - alert: CloudForgeDeploymentSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(cloudforge_command_duration_seconds_bucket{type="workload_start",outcome="succeeded"}[15m])))
+            > 15
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "95 % of deployments took longer than 15 s over 15 minutes"
+
+      - alert: CloudForgeCommandsFailing
+        expr: sum(increase(cloudforge_command_results_total{outcome="failed"}[15m])) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 3 commands failed within 15 minutes"
+
+      - alert: CloudForgeProvisioningFailing
+        expr: sum(increase(cloudforge_provisioning_attempts_total{outcome="failed"}[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Provisioning attempts keep failing"
+
+      - alert: CloudForgeNodeUnreachable
+        expr: cloudforge_nodes{status="unreachable"} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} nodes are unreachable"
+
+      - alert: CloudForgeBrokerPartitionsUnavailable
+        expr: cloudforge_broker_partitions_unavailable > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} broker partitions cannot be read or written"
+
+      - alert: CloudForgeAuditNotStored
+        expr: increase(cloudforge_audit_write_failures_total[15m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Audit events could not be stored"

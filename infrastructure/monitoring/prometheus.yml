@@ -1,0 +1,37 @@
+# Prometheus for CloudForge, started by scripts/start-monitoring.sh.
+# It runs in the network of the host and reads the metrics endpoints
+# with the monitoring token, which the script copies to
+# /etc/prometheus/monitoring-token; the token is never part of this file.
+
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: control-plane
+    metrics_path: /api/v1/monitoring/metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/monitoring-token
+    static_configs:
+      - targets: ["127.0.0.1:8080"]
+
+  - job_name: gateway
+    metrics_path: /gateway/metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/monitoring-token
+    static_configs:
+      - targets: ["127.0.0.1:8090"]
+
+  - job_name: broker
+    metrics_path: /broker/metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/monitoring-token
+    static_configs:
+      - targets: ["127.0.0.1:8091"]

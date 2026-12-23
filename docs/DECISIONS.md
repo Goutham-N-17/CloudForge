@@ -5873,3 +5873,38 @@ transaction: if PostgreSQL fails at that moment the event is lost,
 logged and counted in cloudforge_audit_write_failures_total. The
 Agent does not send request IDs. Bodies and messages are never
 audited, so an event shows that a request failed, not its input.
+
+## ADR-233 - Loopback Prometheus and Grafana
+
+**Status:** Accepted
+
+**Date:** 2026-12-23
+
+**Context:** Metrics that nobody stores cannot show a trend, and
+alert thresholds need measured baselines. A monitoring stack must
+not publish metrics or a login page beyond the machine, and its
+configuration must not hold the monitoring token.
+
+**Decision:** scripts/start-monitoring.sh runs prom/prometheus:v3.5.0
+and grafana/grafana:12.1.1 in the network of the host, listening on
+127.0.0.1 only. Prometheus scrapes the Control Plane, the gateway and
+the broker every 15 s with the monitoring token, which the script
+copies into the container from a private temporary file, keeps 7
+days and at most 1 GB, and evaluates alerts.yml. Grafana provisions
+one read-only data source and one dashboard, has no anonymous access
+and no plugin downloads, and reads its admin password from a file
+the script copies into the container, so neither secret appears in
+the container settings. Configuration is copied into the containers, not
+bind-mounted, because the Docker engine of the development machine
+does not see every host path. Alert thresholds come from the
+measurements of scripts/demo-monitoring.sh.
+
+**Rationale:** Loopback listeners and a token outside the repository
+keep the stack as private as the services it reads; pinned images
+make it reproducible.
+
+**Consequence:** Prometheus itself has no login; anyone on the
+machine can read the metrics it stored, which hold no tenant data.
+Alertmanager is not part of the stack: alerts are visible in
+Prometheus and Grafana, not sent anywhere. Thresholds measured on one
+laptop are starting points.
