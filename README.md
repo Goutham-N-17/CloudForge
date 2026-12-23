@@ -18,10 +18,13 @@ platform services.
 | Day 02 - Node Agent and Command Engine | Completed and delivered |
 | Day 03 - Container and Workload Orchestration | Completed and delivered |
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
-| Day 05 - Persistent Event Broker | Completed |
-| Day 06 - Managed Infrastructure and Monitoring | In progress |
+| Day 05 - Persistent Event Broker | Completed and delivered |
+| Day 06 - Managed Infrastructure and Monitoring | Completed |
 
-Current milestone: D6.11 - Monitoring Visualization and Validation.
+Current milestone: D6.12 - Testing, Documentation and Final Delivery.
+
+Day 07 - Integration, Testing and Delivery follows once its design
+is approved.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -34,23 +37,26 @@ semantics in ADR-213 and the header time limit in ADR-214.
 
 | Verification | Result |
 |---|---:|
-| Automated tests passed | 10782 |
-| Test suites | 333 |
+| Automated tests passed | 11076 |
+| Test suites | 367 |
 | Distributed end-to-end tests | 28/28 |
 | Real Docker runtime tests | 28/28 |
+| Managed database tests on disposable instances | 62 in 7 suites |
 | Test failures | 0 |
 | Test errors | 0 |
 | Skipped tests | 2, the on-request benchmarks |
-| Database migrations | 4 |
-| Application database tables | 13 |
+| Database migrations | 8 |
+| Application database tables | 18 |
 | Executable artifact integrity | 4/4 |
 | Workload lifecycle demonstration | 3/3 runs |
 | Broker consumer demonstration | 3/3 runs |
+| Monitoring demonstration | 1/1 run, after 3 runs in D6.11 |
+| RAID 1 prototype on loop-backed files | 14/14 checks |
 | Gateway benchmark tolerances of D4.11 | Passed |
 | Scoped security review | Passed |
 
 The final local engineering acceptance was performed
-on 2026-12-22 (IST).
+on 2026-12-23 (IST).
 
 See [Benchmarks](docs/BENCHMARKS.md) for detailed
 verification evidence and measurement limitations.
@@ -162,12 +168,15 @@ and WORKLOAD_RESTART.
 
 - Event broker with partitioned logs, consumer-group offsets
   and crash recovery.
+- Managed PostgreSQL databases for projects with generated
+  credentials, confirmed deletion and storage accounting.
+- Operational metrics, request IDs, audit events and loopback
+  Prometheus and Grafana with alert rules.
+- A RAID 1 prototype on loop-backed test files.
 
 ### Planned
 
-- Database provisioning.
-- Platform monitoring dashboards.
-- Storage orchestration and redundancy.
+- Automatic storage orchestration and redundancy.
 - Production-scale high availability.
 
 CloudForge remains a development-stage infrastructure
@@ -894,32 +903,33 @@ default. They never hold a token, a password or a request body.
 
 ### Latest Local Regression
 
-Final Day 05 regression verified on 2026-12-22 (IST).
+Final Day 06 regression verified on 2026-12-23 (IST).
 
 | Module | Tests passed | Test suites |
 |---|---:|---:|
 | Common | 260 | 7 |
-| Control Plane | 4014 | 179 |
+| Control Plane | 4287 | 209 |
 | Node Agent | 5342 | 86 |
-| Gateway | 262 | 24 |
-| Message broker | 904 | 37 |
-| Total | 10782 | 333 |
+| Gateway | 273 | 26 |
+| Message broker | 914 | 39 |
+| Total | 11076 | 367 |
 
 | Verification | Result |
 |---|---|
 | Maven reactor | BUILD SUCCESS |
-| Tests executed | 10784 |
-| Tests passed | 10782 |
+| Tests executed | 11078 |
+| Tests passed | 11076 |
 | Failures | 0 |
 | Errors | 0 |
 | Skipped tests | 2 |
 | Distributed E2E tests | 28/28 |
 | Real Docker runtime tests | 28/28 |
-| Regression duration | 16 minutes 20 seconds |
+| Managed database tests | 62 in 7 suites |
+| Regression duration | 13 minutes 6 seconds |
 
-The distributed E2E tests are included within the
-Control Plane test count, and the real Docker runtime
-tests within the Node Agent test count. The skipped tests
+The distributed E2E tests and the managed database tests
+are included within the Control Plane test count, and the
+real Docker runtime tests within the Node Agent test count. The skipped tests
 are the gateway and broker benchmarks, which run only through
 scripts/benchmark-gateway.sh and scripts/benchmark-broker.sh.
 
@@ -1183,6 +1193,16 @@ for detailed verification and delivery history.
 | Final Day 05 engineering acceptance | Passed |
 | Day 05 documentation and technical handoff | Completed |
 | Persistent event broker | Completed |
+| Managed database contracts and provisioning | Completed |
+| Managed database credentials and deletion | Completed |
+| Storage allocation metadata | Completed |
+| RAID feasibility and RAID 1 prototype | Completed |
+| Operational metrics | Completed |
+| Structured logging and audit | Completed |
+| Prometheus and Grafana monitoring | Completed |
+| Final Day 06 engineering acceptance | Passed |
+| Day 06 documentation and technical handoff | Completed |
+| Managed infrastructure and monitoring | Completed |
 | Application deployment | Planned |
 | Advanced platform services | Planned |
 
@@ -1198,7 +1218,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 230 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
+The project documents 234 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
 
 ## Security and Development Notes
 

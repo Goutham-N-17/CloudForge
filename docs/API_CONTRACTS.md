@@ -286,8 +286,8 @@ in D5.01 - Broker HTTP Contract.
 
 | Verification | Result |
 |---|---:|
-| Complete automated regression | 10782 passed of 10784 |
-| Test suites | 333 |
+| Complete automated regression | 11076 passed of 11078 |
+| Test suites | 367 |
 | Distributed E2E tests | 28/28 |
 | Real Docker runtime tests | 28/28 |
 | Failures | 0 |

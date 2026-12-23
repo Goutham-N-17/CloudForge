@@ -705,16 +705,18 @@ production security deployment.
 
 | Verification | Result |
 |---|---:|
-| Automated tests passed | 10782 |
-| Automated test suites | 333 |
+| Automated tests passed | 11076 |
+| Automated test suites | 367 |
 | Distributed E2E tests | 28/28 |
 | Real Docker runtime tests | 28/28 |
+| Managed database tests on disposable instances | 62 in 7 suites |
 | Test failures | 0 |
 | Test errors | 0 |
 | Skipped tests | 2, the on-request benchmarks |
-| Database migrations | 4 |
+| Database migrations | 8 |
 | Executable artifact integrity | 4/4 |
 | Workload lifecycle demonstration | 3/3 runs |
+| Monitoring demonstration | 1/1 run, after 3 runs in D6.11 |
 | Gateway benchmark tolerances | Passed |
 | Scoped security review | Passed |
 
