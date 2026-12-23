@@ -19,12 +19,14 @@ platform services.
 | Day 03 - Container and Workload Orchestration | Completed and delivered |
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
 | Day 05 - Persistent Event Broker | Completed and delivered |
-| Day 06 - Managed Infrastructure and Monitoring | Completed |
+| Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
+| Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D6.12 - Testing, Documentation and Final Delivery.
+Current milestone: D7.01 - Scope Freeze and Defect Triage.
 
-Day 07 - Integration, Testing and Delivery follows once its design
-is approved.
+The Day 07 release design was approved on 2026-12-23 and is recorded
+in ADR-235 and ADR-236. No new features enter the release; see
+[Release Scope](#release-scope).
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -178,6 +180,21 @@ and WORKLOAD_RESTART.
 
 - Automatic storage orchestration and redundancy.
 - Production-scale high availability.
+
+### Release Scope
+
+The first release, v1.0.0, contains only verified capabilities:
+
+| Class | Capabilities |
+|---|---|
+| Core | Enrollment and node credentials, heartbeats and health, durable commands with leases and retries, capacity-aware scheduling, deployments, reconciliation and Docker workloads |
+| Networking and broker | Gateway with round robin, active-backup, health checks and rate limits; persistent broker with partitioned logs and consumer-group offsets |
+| Optional | Managed PostgreSQL databases, storage accounting, metrics, request IDs, audit events, Prometheus and Grafana scripts |
+| Experimental | RAID 1 prototype on loop-backed test files, run by hand as root |
+| Not included | VM provisioning, web dashboard, multi-node high availability, automatic deployment |
+
+Optional capabilities are disabled until configured. Experimental and
+excluded capabilities are no release guarantee.
 
 CloudForge remains a development-stage infrastructure
 platform and is not represented as a production-hardened
@@ -1218,7 +1235,7 @@ for detailed verification and delivery history.
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
 
-The project documents 234 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions and the Day 06 managed infrastructure decisions.
+The project documents 236 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions, the Day 06 managed infrastructure decisions and the Day 07 release decisions.
 
 ## Security and Development Notes
 

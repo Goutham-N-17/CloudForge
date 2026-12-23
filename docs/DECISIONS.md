@@ -5936,3 +5936,72 @@ loop devices again without adding evidence about the code.
 
 **Consequence:** The RAID evidence is from the source of D6.08; the
 script has not changed since. The acceptance describes one laptop.
+
+## ADR-235 - Release Scope and Blocker Policy
+
+**Status:** Accepted
+
+**Date:** 2026-12-23
+
+**Context:** Day 07 turns six days of features into one release. A
+release must not promise what was not tested end to end, and late
+changes must not weaken the safeguards of the earlier days.
+
+**Decision:** The release v1.0.0 contains the core orchestration
+path, the gateway and the broker, and as optional, configured
+capabilities the managed databases, storage accounting, metrics,
+request IDs, audit events and the monitoring scripts. The RAID 1
+prototype stays an experiment run by hand. VM provisioning, a web
+dashboard, multi-node high availability and automatic deployment are
+not part of the release. A release blocker is a failing required test
+or gate, a security defect such as an exposed secret, a bypassed
+authentication or access to another project, a loss of data, or a
+failed clean-checkout or Compose start. Each blocker is reproduced,
+gets a regression test and the smallest safe fix on its own branch.
+Everything else is recorded as a known limitation. No new feature
+module and no migration enter Day 07 without a separate review.
+
+**Rationale:** A smaller verified platform is worth more than a broad
+unfinished one; a fixed blocker list keeps the freeze from becoming
+new development.
+
+**Consequence:** Gaps that are not defects, such as images, the
+Compose stack, the command-line tool, coverage and scans, are release
+work of their own Day 07 tasks, not fixes. Experimental and excluded
+capabilities are named as such wherever the release is described.
+
+## ADR-236 - Release Delivery Design
+
+**Status:** Accepted
+
+**Date:** 2026-12-23
+
+**Context:** A release needs reproducible artifacts, a documented
+start from a clean checkout and published images whose origin can be
+proven, on a private repository and one development laptop.
+
+**Decision:** The control plane, the gateway and the broker are
+published as images that copy the jars of the CI build onto
+eclipse-temurin:21-jre pinned by digest, run as a non-root user,
+declare a health check and carry the source, revision and version as
+labels. The Node Agent stays a host process, released as a jar with
+its SHA-256, because it drives Docker through its CLI and reports the
+capacity of the host; a container would need the Docker socket, which
+equals root on the host. infrastructure/release/compose.yml starts a
+release stack under its own project name and volumes, with its
+PostgreSQL on 127.0.0.1:5435 and the services in the network of the
+host on their loopback ports. scripts/cloudforge.sh calls the API with
+curl. CI adds a coverage report and a dependency and secret scan. A
+delivery workflow, never run for pull requests, builds candidate
+images from main on request, scans and publishes them to the GitHub
+Container Registry with write access to packages in that job only and
+records their digests; the tag v1.0.0 adds the version tag to the
+same digests. The Maven version becomes 1.0.0 in the release task.
+
+**Rationale:** Copying verified jars keeps the images equal to what
+the tests ran; tagging candidate digests instead of rebuilding keeps
+the released images equal to what the smoke test pulled.
+
+**Consequence:** Deployment stays manual or local; nothing is
+deployed automatically. Migrations V1 to V8 are forward-only, so a
+rollback of the images after a schema change needs a restored backup.
