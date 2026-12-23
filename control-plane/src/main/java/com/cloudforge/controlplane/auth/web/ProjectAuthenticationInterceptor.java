@@ -1,5 +1,7 @@
 package com.cloudforge.controlplane.auth.web;
 
+import com.cloudforge.controlplane.audit.web.AuditContext;
+import com.cloudforge.controlplane.auth.dto.ProjectTokenIdentity;
 import com.cloudforge.controlplane.auth.exception.AuthenticationException;
 import com.cloudforge.controlplane.auth.exception.ProjectAccessException;
 import com.cloudforge.controlplane.auth.service.ProjectAccessTokenService;
@@ -56,8 +58,21 @@ public class ProjectAuthenticationInterceptor
             );
         }
 
-        if (!operatorToken.matches(token)) {
-            projectTokens.requireAccess(token, project(request));
+        if (operatorToken.matches(token)) {
+            AuditContext.operator(request);
+            return true;
+        }
+
+        ProjectTokenIdentity identity = projectTokens.authenticate(token);
+
+        // Known before the project is compared, so a refusal of
+        // another project's token is audited with its actor.
+        AuditContext.projectToken(request, identity.tokenId());
+
+        if (!identity.project().equals(project(request))) {
+            throw new ProjectAccessException(
+                    ProjectAccessException.Reason.ACCESS_DENIED
+            );
         }
 
         return true;

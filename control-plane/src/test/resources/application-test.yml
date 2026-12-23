@@ -33,3 +33,6 @@ cloudforge:
 
   monitoring:
     state-enabled: false
+
+  audit:
+    retention-enabled: false

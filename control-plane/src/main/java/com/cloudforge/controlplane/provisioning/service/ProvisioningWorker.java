@@ -7,6 +7,7 @@ import com.cloudforge.controlplane.provisioning.server.ManagedServerException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 import org.springframework.stereotype.Service;
 
@@ -70,7 +71,13 @@ public class ProvisioningWorker {
                 return count;
             }
 
-            execute(operation.get());
+            // Every log line of the attempt names the database.
+            try (MDC.MDCCloseable ignored = MDC.putCloseable(
+                    "databaseId",
+                    operation.get().databaseId().toString()
+            )) {
+                execute(operation.get());
+            }
         }
 
         return MAX_OPERATIONS_PER_CYCLE;

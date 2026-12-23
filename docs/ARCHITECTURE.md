@@ -136,6 +136,11 @@ Its responsibilities include:
   broker count their answers. All three publish the Prometheus text
   format for a monitoring token, with fixed label values only
   (D6.09, ADR-231).
+- Request IDs and audit: every request of the Control Plane has an
+  ID in its answer and its log lines, plain or JSON; the gateway
+  passes one to the application. Token, database and credential
+  requests leave an audit event with actor, resource, outcome and
+  error code, deleted after the retention (D6.10, ADR-232).
 - Graceful application shutdown.
 
 The persistence infrastructure uses Spring Data JPA,

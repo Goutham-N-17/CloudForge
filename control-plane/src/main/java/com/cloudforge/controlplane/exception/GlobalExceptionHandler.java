@@ -5,6 +5,8 @@ import com.cloudforge.controlplane.auth.exception.AuthenticationException;
 import com.cloudforge.controlplane.auth.exception.CredentialConflictException;
 import com.cloudforge.controlplane.auth.exception.EnrollmentTokenException;
 import com.cloudforge.controlplane.auth.exception.GatewayAuthenticationException;
+import com.cloudforge.controlplane.audit.exception.InvalidAuditQueryException;
+import com.cloudforge.controlplane.audit.web.AuditContext;
 import com.cloudforge.controlplane.auth.exception.MonitoringAuthenticationException;
 import com.cloudforge.controlplane.auth.exception.NodeAccessDeniedException;
 import com.cloudforge.controlplane.auth.exception.OperatorAuthenticationException;
@@ -238,6 +240,20 @@ public class GlobalExceptionHandler {
         // ==========================================
         // Managed databases
         // ==========================================
+
+        @ExceptionHandler(InvalidAuditQueryException.class)
+        public ResponseEntity<ApiErrorResponse> handleInvalidAuditQuery(
+                        InvalidAuditQueryException exception,
+                        HttpServletRequest request) {
+
+                // The message names the rule, not the value.
+
+                return buildResponse(
+                                HttpStatus.BAD_REQUEST,
+                                "VALIDATION_FAILED",
+                                exception.getMessage(),
+                                request);
+        }
 
         @ExceptionHandler(InvalidProvisioningRequestException.class)
         public ResponseEntity<ApiErrorResponse> handleInvalidProvisioning(
@@ -1133,6 +1149,8 @@ public class GlobalExceptionHandler {
                         HttpHeaders headers
 
         ) {
+
+                AuditContext.errorCode(request, code);
 
                 ApiErrorResponse response = new ApiErrorResponse(
                                 clock.instant(),

@@ -1,9 +1,14 @@
 package com.cloudforge.controlplane.auth.controller;
 
+import com.cloudforge.controlplane.audit.domain.AuditAction;
+import com.cloudforge.controlplane.audit.web.AuditContext;
+import com.cloudforge.controlplane.audit.web.Audited;
 import com.cloudforge.controlplane.auth.dto.IssuedProjectToken;
 import com.cloudforge.controlplane.auth.dto.ProjectTokenCreateRequest;
 import com.cloudforge.controlplane.auth.dto.ProjectTokenListResponse;
 import com.cloudforge.controlplane.auth.service.ProjectAccessTokenService;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -39,15 +44,23 @@ public class ProjectTokenController {
         this.tokens = tokens;
     }
 
+    @Audited(AuditAction.PROJECT_TOKEN_ISSUE)
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<IssuedProjectToken> issue(
             @PathVariable("project") String project,
-            @RequestBody ProjectTokenCreateRequest request
+            @RequestBody ProjectTokenCreateRequest request,
+            HttpServletRequest httpRequest
     ) {
+        IssuedProjectToken issued = tokens.issue(
+                project,
+                request.lifetimeDays()
+        );
+        AuditContext.resource(httpRequest, issued.tokenId());
+
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
-                .body(tokens.issue(project, request.lifetimeDays()));
+                .body(issued);
     }
 
     @GetMapping
@@ -60,6 +73,7 @@ public class ProjectTokenController {
                 .body(tokens.list(project));
     }
 
+    @Audited(AuditAction.PROJECT_TOKEN_REVOKE)
     @DeleteMapping("/{tokenId}")
     public ResponseEntity<Void> revoke(
             @PathVariable("project") String project,

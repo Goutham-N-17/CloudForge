@@ -254,8 +254,12 @@ class ManagedDatabaseApiIntegrationTest
         String other = newProject();
         String otherToken = projectToken(other);
 
-        // The same answer for a project that does not exist.
-        for (String foreign : List.of(project, "no-such-project")) {
+        // The same answer for a project that does not exist. Its name
+        // is never created, and its denied requests leave audit rows
+        // that the cleanup removes with the other projects.
+        String missing = newProject();
+
+        for (String foreign : List.of(project, missing)) {
 
             for (var response : List.of(
                     send(get(databases(foreign)), otherToken),

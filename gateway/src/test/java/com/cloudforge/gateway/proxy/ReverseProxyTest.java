@@ -54,6 +54,8 @@ class ReverseProxyTest {
 
     private static final int BODY_LIMIT = 16;
 
+    private static final String REQUEST_ID = "gateway-test-0001";
+
     private final HttpClient client = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NEVER)
             .proxy(HttpClient.Builder.NO_PROXY)
@@ -154,6 +156,44 @@ class ReverseProxyTest {
         assertEquals("shop.example", received.header("X-Forwarded-Host"));
         assertEquals("http", received.header("X-Forwarded-Proto"));
         assertNull(received.header("Forwarded"));
+    }
+
+    @Test
+    void shouldPassAWellFormedRequestIdAndReturnIt() throws Exception {
+
+        RecordingBackend backend = backend((exchange, received) -> {
+            exchange.getResponseHeaders().set(RequestIds.HEADER, "backend-own-id");
+            exchange.sendResponseHeaders(204, -1);
+        });
+        startGateway(backend.port(), Duration.ofSeconds(5));
+
+        HttpResponse<String> response = send("/apps/demo/web/");
+
+        assertEquals(REQUEST_ID, backend.received().getFirst().header(RequestIds.HEADER));
+        assertEquals(List.of(REQUEST_ID), response.headers().allValues(RequestIds.HEADER));
+    }
+
+    @Test
+    void shouldReplaceAMalformedOrRepeatedRequestId() throws Exception {
+
+        RecordingBackend backend = backend(RecordingBackendResponses.text(200, "ok"));
+        startGateway(backend.port(), Duration.ofSeconds(5));
+
+        List<String> sent = List.of(
+                "X-Request-Id: bad id with spaces\r\n",
+                "X-Request-Id: short\r\n",
+                "X-Request-Id: " + REQUEST_ID + "\r\nX-Request-Id: gateway-test-0002\r\n",
+                "");
+
+        for (int i = 0; i < sent.size(); i++) {
+            String response = raw("GET /apps/demo/web/ HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                    + sent.get(i) + "Connection: close\r\n\r\n");
+
+            String forwarded = backend.received().get(i).header(RequestIds.HEADER);
+            assertEquals(forwarded, UUID.fromString(forwarded).toString());
+            assertTrue(response.contains("\r\nX-request-id: " + forwarded + "\r\n")
+                    || response.contains("\r\nX-Request-Id: " + forwarded + "\r\n"), response);
+        }
     }
 
     @Test
@@ -375,7 +415,7 @@ class ReverseProxyTest {
         startGateway(closedPort, Duration.ofSeconds(5));
 
         assertError(send("/apps/demo/web/"), GatewayError.BAD_GATEWAY);
-        assertOnlyLog("Backend request failed for demo/web: BACKEND_UNAVAILABLE");
+        assertOnlyLog("Backend request failed for demo/web: BACKEND_UNAVAILABLE, request " + REQUEST_ID);
     }
 
     @Test
@@ -390,7 +430,7 @@ class ReverseProxyTest {
 
         assertError(response, GatewayError.GATEWAY_TIMEOUT);
         assertTrue(elapsedMillis >= 250 && elapsedMillis < 10_000, "elapsed " + elapsedMillis);
-        assertOnlyLog("Backend request failed for demo/web: BACKEND_TIMEOUT");
+        assertOnlyLog("Backend request failed for demo/web: BACKEND_TIMEOUT, request " + REQUEST_ID);
     }
 
     @Test
@@ -403,7 +443,7 @@ class ReverseProxyTest {
 
         assertError(response, GatewayError.BAD_GATEWAY);
         assertFalse(response.body().contains(String.valueOf(backend.port())));
-        assertOnlyLog("Backend request failed for demo/web: BAD_RESPONSE");
+        assertOnlyLog("Backend request failed for demo/web: BAD_RESPONSE, request " + REQUEST_ID);
     }
 
     @Test
@@ -420,13 +460,13 @@ class ReverseProxyTest {
 
         long started = System.nanoTime();
         // Keep-alive: only a closed connection ends the read before its timeout.
-        String response = raw("GET /apps/demo/web/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        String response = raw("GET /apps/demo/web/ HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Request-Id: " + REQUEST_ID + "\r\n\r\n");
         long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
 
         assertTrue(response.startsWith("HTTP/1.1 200"), response);
         assertTrue(response.endsWith("0123456789"), response);
         assertTrue(elapsedMillis < 10_000, "elapsed " + elapsedMillis);
-        awaitLog("Backend request failed for demo/web: BACKEND_TIMEOUT");
+        awaitLog("Backend request failed for demo/web: BACKEND_TIMEOUT, request " + REQUEST_ID);
         awaitPermits();
     }
 
@@ -442,12 +482,12 @@ class ReverseProxyTest {
         // also on one busy CPU.
         startGateway(backend.port(), Duration.ofSeconds(2));
 
-        String response = raw("GET /apps/demo/web/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        String response = raw("GET /apps/demo/web/ HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Request-Id: " + REQUEST_ID + "\r\n\r\n");
 
         assertTrue(response.startsWith("HTTP/1.1 200"), response);
         assertTrue(response.contains("hello"), response);
         assertFalse(response.endsWith("0\r\n\r\n"), response);
-        awaitLog("Backend request failed for demo/web: BACKEND_TIMEOUT");
+        awaitLog("Backend request failed for demo/web: BACKEND_TIMEOUT, request " + REQUEST_ID);
         awaitPermits();
     }
 
@@ -459,12 +499,12 @@ class ReverseProxyTest {
         startGateway(backend.port(), Duration.ofSeconds(5));
 
         long started = System.nanoTime();
-        String response = raw("GET /apps/demo/web/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        String response = raw("GET /apps/demo/web/ HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Request-Id: " + REQUEST_ID + "\r\n\r\n");
 
         assertTrue(response.startsWith("HTTP/1.1 200"), response);
         assertTrue(response.endsWith("abc"), response);
         assertTrue(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started) < 5);
-        awaitLog("Backend request failed for demo/web: ABORTED");
+        awaitLog("Backend request failed for demo/web: ABORTED, request " + REQUEST_ID);
         awaitPermits();
     }
 
@@ -565,6 +605,7 @@ class ReverseProxyTest {
 
     private HttpRequest.Builder request(String target) {
         return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.address().getPort() + target))
+                .header(RequestIds.HEADER, REQUEST_ID)
                 .timeout(Duration.ofSeconds(30));
     }
 

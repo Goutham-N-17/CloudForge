@@ -21,7 +21,7 @@ platform services.
 | Day 05 - Persistent Event Broker | Completed |
 | Day 06 - Managed Infrastructure and Monitoring | In progress |
 
-Current milestone: D6.09 - Operational Metrics.
+Current milestone: D6.10 - Structured Logging and Audit.
 
 The Day 05 broker architecture was approved on 2026-12-17 and is
 recorded in ADR-198 to ADR-206; the topic registry in ADR-207,
@@ -294,8 +294,13 @@ versioned Flyway migrations.
 | workloads | Placement, desired and observed container state |
 | resource_reservations | Reserved node capacity and host ports |
 | workload_events | History of observed state changes |
+| project_access_tokens | Hashed tokens with which a project manages its databases |
+| managed_databases | Requested managed databases and their provisioning state |
+| storage_pools | Capacity of a storage backend |
+| storage_allocations | Capacity reserved by one managed database |
+| audit_events | Token, database and credential requests with actor and outcome |
 
-Application tables: 13.
+Application tables: 18.
 
 The Flyway schema history table is maintained separately
 from the application tables.
@@ -308,10 +313,14 @@ from the application tables.
 | V2 | Durable command and execution-attempt schema |
 | V3 | Preservation of initial command availability |
 | V4 | Applications, workloads, reservations and workload commands |
+| V5 | Project tokens and managed databases |
+| V6 | Credential state of managed databases |
+| V7 | Storage pools and allocations |
+| V8 | Audit events |
 
-The isolated test database has been verified at schema
-version V4. The development database was verified at V3 and
-applies V4 at the next Control Plane start.
+The tests migrate the isolated test database to V8. The
+development database is at V3 and applies the later
+migrations at the next Control Plane start.
 
 ### Repository Inventory
 
@@ -816,6 +825,30 @@ hold only fixed values such as a status or an error code, never a
 project, node, application, topic or token. See
 [API Contracts](docs/API_CONTRACTS.md) for the metric names.
 
+
+## Logging and Audit
+
+Every answer of the Control Plane carries X-Request-Id. A caller may
+send its own ID of 8 to 64 letters, digits, dots, underscores, colons
+or hyphens; anything else is replaced by a new UUID. The ID appears
+in brackets in every log line of the request. With
+CLOUDFORGE_LOG_FORMAT=ecs or logstash the Control Plane writes one
+JSON object per line, with the ID as requestId. The gateway passes
+the same kind of ID to the application and returns it.
+
+Requests to issue or revoke project tokens, to create or delete
+managed databases and to issue their credentials are audited: who
+asked, for which project and resource, and whether the request
+succeeded, was denied or failed with which error code. The operator
+reads the events, newest first:
+
+```bash
+curl -s -H "Authorization: Bearer $CLOUDFORGE_OPERATOR_TOKEN" \
+    'http://127.0.0.1:8080/api/v1/audit/events?project=demo&limit=50'
+```
+
+Events are deleted after CLOUDFORGE_AUDIT_RETENTION_DAYS, 90 by
+default. They never hold a token, a password or a request body.
 
 ## Automated Tests
 

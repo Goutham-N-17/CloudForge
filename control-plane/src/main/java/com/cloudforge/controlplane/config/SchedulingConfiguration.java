@@ -97,6 +97,23 @@ public class SchedulingConfiguration {
         );
     }
 
+    /**
+     * Dedicated scheduler for the deletion of audit events after
+     * their retention.
+     */
+    @Bean(name = "auditTaskScheduler")
+    @ConditionalOnProperty(
+            prefix = "cloudforge.audit",
+            name = "retention-enabled",
+            havingValue = "true"
+    )
+    public ThreadPoolTaskScheduler auditTaskScheduler() {
+
+        return createScheduler(
+                "cloudforge-audit-"
+        );
+    }
+
     private ThreadPoolTaskScheduler createScheduler(
             String threadNamePrefix
     ) {

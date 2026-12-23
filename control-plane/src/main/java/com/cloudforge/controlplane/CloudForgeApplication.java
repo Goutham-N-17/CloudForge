@@ -7,6 +7,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
+import com.cloudforge.controlplane.config.AuditProperties;
 import com.cloudforge.controlplane.config.GatewayProperties;
 import com.cloudforge.controlplane.config.NodeProperties;
 import com.cloudforge.controlplane.config.SecurityProperties;
@@ -20,6 +21,7 @@ import com.cloudforge.controlplane.config.WorkloadProperties;
 
 @SpringBootApplication
 @EnableConfigurationProperties({
+        AuditProperties.class,
         SecurityProperties.class,
         NodeProperties.class,
         HealthMonitorProperties.class,

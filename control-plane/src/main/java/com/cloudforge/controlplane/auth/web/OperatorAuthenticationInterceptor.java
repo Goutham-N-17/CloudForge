@@ -1,5 +1,6 @@
 package com.cloudforge.controlplane.auth.web;
 
+import com.cloudforge.controlplane.audit.web.AuditContext;
 import com.cloudforge.controlplane.auth.exception.AuthenticationException;
 import com.cloudforge.controlplane.auth.exception.OperatorAuthenticationException;
 
@@ -49,6 +50,7 @@ public class OperatorAuthenticationInterceptor
             throw new OperatorAuthenticationException();
         }
 
+        AuditContext.operator(request);
         return true;
     }
 }

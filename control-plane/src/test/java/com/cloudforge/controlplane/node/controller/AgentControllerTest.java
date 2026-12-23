@@ -1,6 +1,7 @@
 
 package com.cloudforge.controlplane.node.controller;
 
+import com.cloudforge.controlplane.audit.service.AuditService;
 import com.cloudforge.common.enums.NodeStatus;
 
 import com.cloudforge.controlplane.auth.exception.AuthenticationException;
@@ -104,6 +105,10 @@ class AgentControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    /** Required by the audit interceptor, which no agent path uses. */
+    @MockitoBean
+    private AuditService auditService;
 
     /** Required by the project interceptor, which no agent path uses. */
     @MockitoBean

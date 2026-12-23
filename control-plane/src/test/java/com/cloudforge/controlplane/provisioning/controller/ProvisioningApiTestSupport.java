@@ -95,6 +95,10 @@ public abstract class ProvisioningApiTestSupport
                 );
             }
             jdbc.update("DELETE FROM projects WHERE name = ?", project);
+            jdbc.update(
+                    "DELETE FROM audit_events WHERE project_name = ?",
+                    project
+            );
         }
 
         // The pool is created again by the next reservation.

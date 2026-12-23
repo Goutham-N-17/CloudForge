@@ -3443,3 +3443,85 @@ The gateway and the broker read CLOUDFORGE_MONITORING_TOKEN_HASH at
 start; a value that is not 64 hexadecimal characters stops them with
 exit code 2 and the message "CLOUDFORGE_MONITORING_TOKEN_HASH must
 have 64 hexadecimal characters", without the value.
+
+## D6.10 - Request IDs and Audit
+
+See ADR-232.
+
+### X-Request-Id
+
+Every answer of the Control Plane carries X-Request-Id. A request
+may send one X-Request-Id of 8 to 64 characters from letters,
+digits, dots, underscores, colons and hyphens, starting with a
+letter or digit; it is kept. A missing, repeated or malformed value
+is replaced by a new UUID. The gateway applies the same rule to a
+forwarded request, sends the ID to the backend and returns it to the
+client in place of any X-Request-Id of the backend.
+
+### Audited requests
+
+| Action | Request |
+|---|---|
+| PROJECT_TOKEN_ISSUE | POST /api/v1/projects/{project}/tokens |
+| PROJECT_TOKEN_REVOKE | DELETE /api/v1/projects/{project}/tokens/{tokenId} |
+| DATABASE_CREATE | POST /api/v1/projects/{project}/databases |
+| DATABASE_DELETE | DELETE /api/v1/projects/{project}/databases/{databaseId} |
+| DATABASE_CREDENTIALS_ISSUE | POST /api/v1/projects/{project}/databases/{databaseId}/credentials |
+
+| Outcome | Answer |
+|---|---|
+| SUCCEEDED | 2xx; no reason |
+| DENIED | 403; reason is the error code, ACCESS_DENIED |
+| FAILED | Any other error; reason is the error code of the answer |
+
+A request without an accepted token (401) or for a malformed project
+name has no actor or project to record: it is written to the log
+category cloudforge.audit with outcome NOT_RECORDED and not stored.
+
+### GET /api/v1/audit/events?project={project}&before={eventId}&limit={limit}
+
+The operator token only; 401 AUTHENTICATION_FAILED otherwise.
+project and before are optional; limit is 1 to 200, 50 by default.
+Response 200 with Cache-Control: no-store, newest first:
+
+```json
+{
+  "events": [
+    {
+      "id": "...",
+      "occurredAt": "2026-12-23T08:00:00Z",
+      "requestId": "0f8e9a3c-1d2b-4c5d-8e7f-001122334455",
+      "actorType": "PROJECT_TOKEN",
+      "actorId": "...",
+      "project": "shop",
+      "action": "DATABASE_CREATE",
+      "resourceId": "...",
+      "outcome": "SUCCEEDED",
+      "reason": null
+    }
+  ],
+  "nextBefore": null
+}
+```
+
+| Field | Meaning |
+|---|---|
+| actorType | OPERATOR, or PROJECT_TOKEN with the token ID as actorId |
+| resourceId | The token or database created or named in the path; null if none |
+| nextBefore | Value of before for the next page; null on the last page |
+
+400 VALIDATION_FAILED for a limit outside 1 to 200, a malformed
+project name or a before that names no event.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| cloudforge_audit_events_total | counter | outcome | Audit events stored |
+| cloudforge_audit_write_failures_total | counter | | Audit events that could not be stored |
+
+| Variable | Default | Meaning |
+|---|---|---|
+| CLOUDFORGE_AUDIT_RETENTION_ENABLED | true | Delete events after the retention |
+| CLOUDFORGE_AUDIT_RETENTION_DAYS | 90 | Age after which an event is deleted, 1 to 3650 |
+| CLOUDFORGE_AUDIT_RETENTION_INTERVAL_MS | 3600000 | Pause between two deletion runs, 1000 to 86400000 |
+| CLOUDFORGE_AUDIT_BATCH_SIZE | 1000 | Events deleted per transaction, 1 to 10000; at most 100 batches per run |
+| CLOUDFORGE_LOG_FORMAT | empty | Empty for plain text; ecs or logstash for one JSON object per line |
