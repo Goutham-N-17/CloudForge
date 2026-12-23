@@ -1,0 +1,34 @@
+# Gateway image: the jar built by ./mvnw -B clean verify on a pinned
+# Java 21 runtime, run as an unprivileged user. The gateway token and
+# every other setting come from the environment at run time.
+#
+#   docker build -t cloudforge-gateway gateway
+
+FROM eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b
+
+ARG VERSION=dev
+ARG REVISION=unknown
+
+LABEL org.opencontainers.image.title="CloudForge Gateway" \
+      org.opencontainers.image.description="HTTP gateway with health checks and rate limits for CloudForge workloads" \
+      org.opencontainers.image.source="https://github.com/Goutham-N-17/CloudForge" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+
+RUN groupadd --system --gid 10001 cloudforge \
+    && useradd --system --uid 10001 --gid cloudforge \
+       --home-dir /nonexistent --no-create-home \
+       --shell /usr/sbin/nologin cloudforge
+
+COPY target/gateway-*.jar /opt/cloudforge/gateway.jar
+
+USER 10001:10001
+
+EXPOSE 8090
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
+    CMD curl --silent --fail --max-time 4 \
+        "http://127.0.0.1:${CLOUDFORGE_GATEWAY_PORT:-8090}/gateway/health" \
+        > /dev/null || exit 1
+
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/opt/cloudforge/gateway.jar"]

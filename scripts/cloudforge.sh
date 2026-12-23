@@ -15,6 +15,9 @@ set -euo pipefail
 #   CLOUDFORGE_OPERATOR_TOKEN  operator token, required by the
 #                              deployment commands; never printed
 #   CLOUDFORGE_WAIT_SECONDS    longest wait of --wait, default 180
+#   CLOUDFORGE_COMPOSE_PROJECT project name of the release stack;
+#                              enroll then issues the token in its
+#                              Control Plane container
 #
 # Exit codes: 0 success, 1 refused by the Control Plane or not
 # reachable, 2 invalid usage, 3 wait timed out, 4 the operation
@@ -50,8 +53,9 @@ Commands:
       Restart the container, or start it again after a stop.
   enroll NODE_NAME
       Issue a one-time enrollment token and start a Node Agent
-      on this host with it. Needs the packaged jars and the
-      POSTGRES_* variables of the Control Plane database.
+      on this host with it. The token is issued in the Control
+      Plane container of CLOUDFORGE_COMPOSE_PROJECT, or else with
+      the packaged Control Plane jar and the POSTGRES_* variables.
   agent-stop NODE_NAME
       Stop the Node Agent started by enroll.
 
@@ -331,12 +335,19 @@ command_enroll() {
     [[ $# == 1 && "$1" =~ $NAME_PATTERN ]] \
         || fail 2 "Usage: cloudforge.sh enroll NODE_NAME (lowercase letters, digits, hyphens)"
     require_tools java
-    [[ -n "${POSTGRES_PASSWORD:-}" ]] \
-        || fail 2 "POSTGRES_PASSWORD of the Control Plane database is not set."
-
-    local name="$1" home control_plane_jar agent_jar
+    local name="$1" home issuer agent_jar
+    if [[ -n "${CLOUDFORGE_COMPOSE_PROJECT:-}" ]]; then
+        require_tools docker
+        [[ "$CLOUDFORGE_COMPOSE_PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] \
+            || fail 2 "CLOUDFORGE_COMPOSE_PROJECT is not a Compose project name."
+        issuer=(docker exec "$CLOUDFORGE_COMPOSE_PROJECT-control-plane-1"
+            java -jar /opt/cloudforge/control-plane.jar)
+    else
+        [[ -n "${POSTGRES_PASSWORD:-}" ]] \
+            || fail 2 "POSTGRES_PASSWORD of the Control Plane database is not set."
+        issuer=(java -jar "${CLOUDFORGE_CONTROL_PLANE_JAR:-$(find_jar 'control-plane/target/control-plane-*.jar')}")
+    fi
     home="$(agent_home "$name")"
-    control_plane_jar="${CLOUDFORGE_CONTROL_PLANE_JAR:-$(find_jar 'control-plane/target/control-plane-*.jar')}"
     agent_jar="${CLOUDFORGE_AGENT_JAR:-$(find_jar 'node-agent/target/node-agent-*.jar')}"
 
     if [[ -f "$home/agent.pid" ]] && kill -0 "$(cat "$home/agent.pid")" 2> /dev/null; then
@@ -348,13 +359,13 @@ command_enroll() {
     # The token goes from the issuing command straight into the
     # environment of the Agent; it is not printed or stored.
     local token
-    token="$(java -jar "$control_plane_jar" \
+    token="$("${issuer[@]}" \
         --spring.main.web-application-type=none \
         --cloudforge.operator.command=issue-enrollment-token \
         --cloudforge.operator.description="cli-$name" \
         --cloudforge.operator.lifetime-minutes=15 2> /dev/null \
         | sed -n 's/^Enrollment token: //p')" || true
-    [[ -n "$token" ]] || fail 1 "No enrollment token was issued; check the POSTGRES_* variables."
+    [[ -n "$token" ]] || fail 1 "No enrollment token was issued; check the Control Plane database settings."
 
     env -u CLOUDFORGE_OPERATOR_TOKEN \
         CLOUDFORGE_CONTROL_PLANE_URL="$BASE_URL" \

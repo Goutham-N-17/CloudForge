@@ -3577,7 +3577,7 @@ and adds no endpoint.
 | status | GET /api/v1/deployments/{id} | 200 |
 | stop, restart | POST /api/v1/deployments/{id}/stop or /restart with a new Idempotency-Key | 202 |
 | --wait | GET /api/v1/deployments/{id} once a second until the last operation of the expected type has finished | SUCCEEDED |
-| enroll | issue-enrollment-token of the Control Plane jar, then the Agent jar | Inventory accepted without reconciliation |
+| enroll | issue-enrollment-token of the Control Plane jar, or in the Control Plane container of CLOUDFORGE_COMPOSE_PROJECT since D7.04, then the Agent jar | Inventory accepted without reconciliation |
 
 Arguments are checked before a request: names as in D3.05, CPU
 and memory as whole numbers, ports from 1 to 65535 as
@@ -3587,3 +3587,22 @@ error code and the message of the Control Plane. The token is
 handed to curl as configuration on its standard input, so it is
 in no process argument; plain HTTP is refused for any address
 other than a loopback one.
+
+## D7.04 - Release Stack Configuration
+
+infrastructure/release/.env.example lists every setting of the release
+stack. Required: POSTGRES_PASSWORD, CLOUDFORGE_OPERATOR_TOKEN_HASH,
+CLOUDFORGE_GATEWAY_TOKEN with its hash CLOUDFORGE_GATEWAY_TOKEN_HASH, and
+CLOUDFORGE_BROKER_ADMIN_TOKEN_HASH; Compose refuses to start without
+them. CLOUDFORGE_SERVER_PORT,
+CLOUDFORGE_GATEWAY_PORT, CLOUDFORGE_BROKER_PORT and
+CLOUDFORGE_RELEASE_DB_PORT move the listeners, which stay on 127.0.0.1.
+Every other setting keeps the default of its service. Health checks:
+
+| Service | Check | Interval, timeout, retries, start period |
+|---|---|---|
+| postgres | pg_isready | 5 s, 5 s, 12, 30 s |
+| control-plane | GET /actuator/health/readiness | 10 s, 5 s, 3, 90 s |
+| gateway | GET /gateway/health | 10 s, 5 s, 3, 30 s |
+| message-broker | GET /broker/health | 10 s, 5 s, 3, 30 s |
+| managed-postgres | pg_isready | 5 s, 5 s, 12, 30 s |

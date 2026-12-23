@@ -1,0 +1,167 @@
+# CloudForge release stack: platform PostgreSQL, Control Plane, gateway
+# and message broker. The Node Agent runs on each Docker host as a jar,
+# see README "Release Startup".
+#
+#   cp infrastructure/release/.env.example infrastructure/release/.env
+#   (fill in the secrets, see the comments of .env.example)
+#   docker compose --env-file infrastructure/release/.env \
+#       -f infrastructure/release/compose.yml up -d --wait
+#
+# PostgreSQL restarts unless stopped; the three services restart at
+# most 5 times after a failure, so that an invalid setting ends with
+# its exit code instead of a restart loop. After a host restart start
+# the stack again with up -d --wait.
+#
+# The services use the host network and listen on 127.0.0.1 only, so
+# that the Agent and the gateway reach them and the workloads on
+# loopback addresses. Nothing mounts the Docker socket. The data stay
+# in the named volumes below; "docker compose down" keeps them, only
+# "docker compose down --volumes" deletes them.
+
+name: cloudforge-release
+
+x-image-version: &version ${CLOUDFORGE_VERSION:-1.0.0}
+
+services:
+  postgres:
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+    environment:
+      POSTGRES_DB: cloudforge
+      POSTGRES_USER: cloudforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+
+    ports:
+      - "127.0.0.1:${CLOUDFORGE_RELEASE_DB_PORT:-5435}:5432"
+
+    volumes:
+      - platform_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U cloudforge -d cloudforge
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  control-plane:
+    image: ${CLOUDFORGE_IMAGE_PREFIX:-ghcr.io/goutham-n-17/cloudforge}-control-plane:${CLOUDFORGE_VERSION:-1.0.0}
+    build:
+      context: ../../control-plane
+      args:
+        VERSION: *version
+
+    network_mode: host
+    restart: on-failure:5
+    stop_grace_period: 40s
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    environment:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: ${CLOUDFORGE_RELEASE_DB_PORT:-5435}
+      POSTGRES_DB: cloudforge
+      POSTGRES_USER: cloudforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      CLOUDFORGE_SERVER_ADDRESS: 127.0.0.1
+      CLOUDFORGE_SERVER_PORT: ${CLOUDFORGE_SERVER_PORT:-8080}
+      CLOUDFORGE_OPERATOR_TOKEN_HASH: ${CLOUDFORGE_OPERATOR_TOKEN_HASH:?CLOUDFORGE_OPERATOR_TOKEN_HASH is required}
+      CLOUDFORGE_GATEWAY_TOKEN_HASH: ${CLOUDFORGE_GATEWAY_TOKEN_HASH:?CLOUDFORGE_GATEWAY_TOKEN_HASH is required}
+      CLOUDFORGE_MONITORING_TOKEN_HASH: ${CLOUDFORGE_MONITORING_TOKEN_HASH:-}
+      # Managed databases, with the profile managed only
+      CLOUDFORGE_PROVISIONING_ENABLED: ${CLOUDFORGE_PROVISIONING_ENABLED:-false}
+      CLOUDFORGE_MANAGED_POSTGRES_HOST: 127.0.0.1
+      CLOUDFORGE_MANAGED_POSTGRES_PORT: ${CLOUDFORGE_RELEASE_MANAGED_PORT:-5436}
+      CLOUDFORGE_PROVISIONER_USER: cloudforge_provisioner
+      CLOUDFORGE_PROVISIONER_PASSWORD: ${CLOUDFORGE_PROVISIONER_PASSWORD:-}
+
+  gateway:
+    image: ${CLOUDFORGE_IMAGE_PREFIX:-ghcr.io/goutham-n-17/cloudforge}-gateway:${CLOUDFORGE_VERSION:-1.0.0}
+    build:
+      context: ../../gateway
+      args:
+        VERSION: *version
+
+    network_mode: host
+    restart: on-failure:5
+    stop_grace_period: 20s
+
+    depends_on:
+      control-plane:
+        condition: service_healthy
+
+    environment:
+      CLOUDFORGE_GATEWAY_HOST: 127.0.0.1
+      CLOUDFORGE_GATEWAY_PORT: ${CLOUDFORGE_GATEWAY_PORT:-8090}
+      CLOUDFORGE_CONTROL_PLANE_URL: http://127.0.0.1:${CLOUDFORGE_SERVER_PORT:-8080}
+      CLOUDFORGE_GATEWAY_TOKEN: ${CLOUDFORGE_GATEWAY_TOKEN:?CLOUDFORGE_GATEWAY_TOKEN is required}
+      CLOUDFORGE_MONITORING_TOKEN_HASH: ${CLOUDFORGE_MONITORING_TOKEN_HASH:-}
+
+  message-broker:
+    image: ${CLOUDFORGE_IMAGE_PREFIX:-ghcr.io/goutham-n-17/cloudforge}-message-broker:${CLOUDFORGE_VERSION:-1.0.0}
+    build:
+      context: ../../message-broker
+      args:
+        VERSION: *version
+
+    network_mode: host
+    restart: on-failure:5
+    stop_grace_period: 20s
+
+    environment:
+      CLOUDFORGE_BROKER_HOST: 127.0.0.1
+      CLOUDFORGE_BROKER_PORT: ${CLOUDFORGE_BROKER_PORT:-8091}
+      CLOUDFORGE_BROKER_ADMIN_TOKEN_HASH: ${CLOUDFORGE_BROKER_ADMIN_TOKEN_HASH:?CLOUDFORGE_BROKER_ADMIN_TOKEN_HASH is required}
+      CLOUDFORGE_BROKER_CLIENTS: ${CLOUDFORGE_BROKER_CLIENTS:-}
+      CLOUDFORGE_MONITORING_TOKEN_HASH: ${CLOUDFORGE_MONITORING_TOKEN_HASH:-}
+
+    volumes:
+      - broker_data:/var/lib/cloudforge/broker
+
+  # Optional managed PostgreSQL for the databases of projects:
+  #   docker compose ... --profile managed up -d --wait
+  # with CLOUDFORGE_PROVISIONING_ENABLED=true and both passwords set.
+  managed-postgres:
+    profiles:
+      - managed
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${MANAGED_POSTGRES_PASSWORD:-}
+      PROVISIONER_USER: cloudforge_provisioner
+      PROVISIONER_PASSWORD: ${CLOUDFORGE_PROVISIONER_PASSWORD:-}
+
+    ports:
+      - "127.0.0.1:${CLOUDFORGE_RELEASE_MANAGED_PORT:-5436}:5432"
+
+    volumes:
+      - managed_data:/var/lib/postgresql/data
+      - ../managed-postgres/init-provisioner.sh:/docker-entrypoint-initdb.d/init-provisioner.sh:ro
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U postgres -d postgres
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+# Named <project>_<volume>, for example cloudforge-release_platform_data,
+# so that a stack started with another project name has its own data.
+volumes:
+  platform_data:
+  broker_data:
+  managed_data:

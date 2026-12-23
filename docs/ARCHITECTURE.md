@@ -2691,3 +2691,25 @@ specified failure conditions.
 They do not establish exactly-once execution, automatic process
 restart, arbitrary workload reconciliation or complete
 Control Plane outage recovery.
+
+## D7.04 - Release Deployment
+
+    Docker host
+    |-- Compose project cloudforge-release, host network, 127.0.0.1 only
+    |   |-- postgres:17          127.0.0.1:5435   volume platform_data
+    |   |-- control-plane        127.0.0.1:8080   -> postgres
+    |   |-- gateway              127.0.0.1:8090   -> control-plane routes, workloads
+    |   |-- message-broker       127.0.0.1:8091   volume broker_data
+    |   |-- managed-postgres     127.0.0.1:5436   profile managed
+    |-- Node Agent jar           -> control-plane, Docker Engine
+    |-- workload containers      created by the Agent, 127.0.0.1:HOST_PORT
+
+The services share the host network so that the Agent reaches the
+Control Plane and the gateway reaches workloads on loopback addresses
+exactly as in development; each listens on 127.0.0.1 only. Start order
+follows health: PostgreSQL, then the Control Plane, then the gateway;
+the broker depends on nothing. The images hold only a Java 21 runtime
+and the jar, run as user 10001 and take every setting from the
+environment. The Agent stays outside the stack because it needs the
+Docker Engine of its host; giving a container the Docker socket would
+hand it the host.

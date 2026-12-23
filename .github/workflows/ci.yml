@@ -79,6 +79,9 @@ jobs:
       - name: Verify command-line client
         run: bash scripts/verify-cli.sh
 
+      - name: Verify release stack
+        run: bash scripts/verify-release.sh
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v6
