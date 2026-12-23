@@ -22,7 +22,7 @@ platform services.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D7.06 - Failure and Recovery Testing.
+Current milestone: D7.07 - Concurrency and Security Regression.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -440,6 +440,7 @@ schema definitions and persistence invariants.
     |   |-- stop-monitoring.sh
     |   |-- verify-cli.sh
     |   |-- verify-command-e2e.sh
+    |   |-- verify-concurrency.sh
     |   |-- verify-docker-runtime.sh
     |   |-- verify-faults.sh
     |   |-- verify-managed-databases.sh
@@ -1286,7 +1287,21 @@ a broker log, and the managed PostgreSQL unavailable or refusing
 CREATE DATABASE during provisioning. It checks the effect, the
 recovery and the time each recovery took.
 
-The verification job has a 45-minute timeout.
+Concurrency, security and stability acceptance:
+
+    bash scripts/verify-concurrency.sh
+
+It starts the release stack under another project name and releases
+competing requests together from a barrier: deployments racing for CPU
+and for one host port, one idempotency key sent many times, restarts
+and stops of one deployment, publishers and committers of one broker
+partition, and database and project token requests beyond their
+limits. It then checks every API with missing, wrong, foreign, revoked
+and expired credentials and with malformed, oversized and hostile
+requests, and keeps steady traffic on the gateway and the broker for
+VERIFY_LOAD_SOAK_SECONDS (default 120) seconds.
+
+The verification job has a 60-minute timeout.
 
 Repository permissions are restricted to read-only
 contents access, and checkout credential persistence

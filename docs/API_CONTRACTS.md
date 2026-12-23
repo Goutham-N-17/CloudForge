@@ -3629,3 +3629,42 @@ measured by scripts/verify-faults.sh:
 docker kill counts as a manual stop, so Docker does not apply the
 on-failure restart policy to it; a killed service is started again
 with docker compose up -d --wait.
+
+## D7.07 - Concurrency and Security Behaviour
+
+No endpoint, status or error code changed. The answers below were
+measured by scripts/verify-concurrency.sh on the release stack, with
+every competing request released together.
+
+| Competing requests | Answers |
+|---|---|
+| Eight deployments, free CPU for two | 201 for two, 409 NO_SUITABLE_NODE for six; the reserved CPU never exceeds the free capacity |
+| Six deployments of one host port | 201 for one, 409 for five; one active reservation of the port |
+| One Idempotency-Key sent eight times | 201 once and 200 for the repeats, all naming the same deployment, also when the first request took the last free capacity or the port |
+| Six restarts of one deployment | 202 for one, 409 OPERATION_IN_PROGRESS for five; one RESTART command |
+| Stops and restarts of one deployment | 202 for one, 409 OPERATION_IN_PROGRESS for the others |
+| Twenty publishers of one partition | 200 for all; the offsets are contiguous and every batch stays together and in order |
+| Ten commits of one group | 200 or 409 OFFSET_REGRESSION; the committed offset ends at the highest one |
+| Eight database requests, limit five | 202 for five, 409 DATABASE_LIMIT_REACHED for three |
+| Twelve project token requests, limit ten | 201 for ten, 409 TOKEN_LIMIT_REACHED for two |
+
+| Request | Answer |
+|---|---|
+| Missing, wrong, gateway or monitoring token on the operator API | 401 |
+| Basic credentials instead of a bearer token | 401 with WWW-Authenticate: Bearer |
+| Operator token on the gateway routes, node heartbeat with the operator token or without a token | 401 |
+| Project token on another project | 403 ACCESS_DENIED |
+| Project token on its project tokens or on deployments | 401 |
+| Revoked or expired project token | 401 |
+| Missing Idempotency-Key, or one that is not a UUID | 400 INVALID_REQUEST |
+| Deployment sent as text/plain | 415 UNSUPPORTED_MEDIA_TYPE |
+| privileged or env in a deployment | 400 INVALID_REQUEST |
+| Image with a URL scheme or with credentials, project name with SQL | 400 VALIDATION_FAILED |
+| Gateway path with plain or encoded dot segments | 400 |
+| Gateway request naming another destination (absolute form) | 400 |
+| Gateway body over 1 MiB | 413 |
+| Gateway client sending X-Forwarded-For without a trusted proxy | Charged to its connection address; the rate limit still applies |
+| Broker client creating a topic, or reading another client's topic | 403, or 404 TOPIC_NOT_FOUND |
+
+Authenticated Control Plane answers carry Cache-Control: no-store, and
+error answers carry no stack trace.
