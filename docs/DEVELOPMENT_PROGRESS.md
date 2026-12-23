@@ -6504,9 +6504,9 @@ D6.12 was merged through pull request #70.
 
 | Task | Status |
 |---|---|
-| D7.00 Baseline inspection and release readiness | Complete |
-| D7.01 Scope freeze and defect triage | Implemented |
-| D7.02 Module integration and configuration | Pending |
+| D7.00 Baseline inspection and release readiness | Completed |
+| D7.01 Scope freeze and defect triage | Completed |
+| D7.02 Module integration and configuration | Implemented |
 | D7.03 Developer CLI | Pending |
 | D7.04 Reproducible Compose startup | Pending |
 | D7.05 Distributed end-to-end verification | Pending |
@@ -6601,3 +6601,68 @@ database backup taken before the upgrade.
 | Packaged gateway metrics checks | 10/10 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 50 s |
+
+D7.01 was merged through pull request #71.
+
+## D7.02 - Module Integration and Configuration
+
+Added ReleaseUpgradePathTest and the three Control Plane variables
+that .env.example did not list: CLOUDFORGE_SERVER_ADDRESS,
+CLOUDFORGE_WORKLOAD_HEADROOM_CPU_MILLICORES and
+CLOUDFORGE_WORKLOAD_HEADROOM_MEMORY_MIB. The local packaged runtime
+checks now also stop the Control Plane with SIGTERM. No production code
+changed.
+
+| Subtask | Evidence |
+|---|---|
+| D7.02.01 Build inventory | Reactor of common, control-plane, node-agent, gateway and message-broker on Spring Boot 3.5.16 and Java 21; the Control Plane is a Spring Boot jar, the Agent, gateway and broker are shaded jars; Surefire runs every module; maven-enforcer-plugin 3.5.0 dependencyConvergence passed for all 6 projects |
+| D7.02.02 Contract alignment | Enrollment, heartbeats, claims, leases and results: CommandExecutionE2eTest, 20 tests with a real Agent; workload lifecycle and reconciliation: WorkloadLifecycleE2eTest, 5 tests with real containers; gateway routes, failover and limits: GatewayE2eTest, 3 tests; broker and provisioning APIs: the packaged runtime checks of D5.12 and D6.10 |
+| D7.02.03 Configuration | Ports, JDBC URL, credentials, timeouts, volumes and the test profile reconciled in API_CONTRACTS.md D7.02; every variable read by application.yml is listed in .env.example, compared name by name; passwords have no default; unsafe settings stop each service at start |
+| D7.02.04 Startup and shutdown | Liveness without the platform database, readiness with it; the Agent keeps working across a Control Plane restart (workload demonstration of D6.12); SIGTERM ends the packaged Control Plane with exit code 143 after Commencing graceful shutdown and Graceful shutdown complete; the Agent, gateway and broker stop through shutdown hooks; provisioning keeps its database transactions short and outside the calls to the managed instance (ProvisioningTransaction) |
+| D7.02.05 Compatibility | ReleaseUpgradePathTest, 9 tests: fresh migration, upgrade from each version 1 to 7, data of version 3 kept; incompatible settings refused as above |
+
+| Communication | Contract | Evidence |
+|---|---|---|
+| Agent to Control Plane | Enrollment token, node credential, heartbeat, claim, lease, result, status, inventory | CommandExecutionE2eTest, WorkloadLifecycleE2eTest |
+| Operator to Control Plane | Operator token; deployments, routes, tokens, databases, audit | DeploymentApiIntegrationTest, ManagedDatabaseApiIntegrationTest and the other API tests |
+| Gateway to Control Plane | Gateway token; route list | GatewayE2eTest, ControlPlaneRouteSourceTest |
+| Client to gateway to workload | Method, path, query and body forwarded; 503 without a healthy backend; 429 with Retry-After | GatewayE2eTest, packaged gateway checks |
+| Client to broker | Administrator and client tokens; topics, records, offsets | Packaged broker checks, 125 |
+| Prometheus to the three services | Monitoring token only | D6.09 and D6.11 checks |
+
+Each check of the new test was broken on purpose in a throwaway copy;
+the test caught 2 of 2.
+
+| Fault introduced | Caught by |
+|---|---|
+| Migration V5 deletes every node | shouldKeepDataOfTheDevelopmentVersionWhenUpgrading |
+| Migration V8 fails | All 9 tests |
+
+The nested Docker engine of the local 29.4.1 gate started at the first
+attempt in the D7.00 baseline and at the second in this gate. Its log,
+now kept whenever a start fails, names the cause: containerd inside the
+nested engine did not start within its timeout while the full
+regression ran beside it. The gate exists only on the development
+machine, CI uses the Docker engine of its runner, and the second start
+passed 28 of 28; the retry stays and every retry is reported.
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11087 |
+| Passed during clean verify | 11002 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 368 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6790, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit and shutdown | 118/118 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 12 s |

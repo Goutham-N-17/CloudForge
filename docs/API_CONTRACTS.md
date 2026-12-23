@@ -3525,3 +3525,40 @@ project name or a before that names no event.
 | CLOUDFORGE_AUDIT_RETENTION_INTERVAL_MS | 3600000 | Pause between two deletion runs, 1000 to 86400000 |
 | CLOUDFORGE_AUDIT_BATCH_SIZE | 1000 | Events deleted per transaction, 1 to 10000; at most 100 batches per run |
 | CLOUDFORGE_LOG_FORMAT | empty | Empty for plain text; ecs or logstash for one JSON object per line |
+
+## D7.02 - Release Ports and Configuration
+
+Every service listens on a loopback address. The release keeps the
+ports, variables and contracts of Day 06.
+
+| Service | Address | Variables |
+|---|---|---|
+| Control Plane | 127.0.0.1:8080, CLOUDFORGE_SERVER_ADDRESS and CLOUDFORGE_SERVER_PORT | .env.example |
+| Gateway | 127.0.0.1:8090, CLOUDFORGE_GATEWAY_HOST and CLOUDFORGE_GATEWAY_PORT | D4.01 to D4.10 |
+| Message broker | 127.0.0.1:8091, CLOUDFORGE_BROKER_HOST and CLOUDFORGE_BROKER_PORT | D5.01 to D5.11 |
+| Node Agent | No listener; CLOUDFORGE_CONTROL_PLANE_URL | D2.01 to D3.10 |
+| Platform PostgreSQL, development | 127.0.0.1:5433 | .env.example |
+| Managed PostgreSQL | 127.0.0.1:5434 | infrastructure/managed-postgres |
+| Prometheus and Grafana, on request | 127.0.0.1:9090 and 127.0.0.1:3000 | scripts/start-monitoring.sh |
+
+The Control Plane connects to
+jdbc:postgresql://POSTGRES_HOST:POSTGRES_PORT/POSTGRES_DB, by default
+127.0.0.1:5433/cloudforge as user cloudforge; the password has no
+default and comes only from POSTGRES_PASSWORD. Node timeouts default to
+a heartbeat every 10 s, SUSPECT after 30 s and UNREACHABLE after 60 s;
+provisioning operations time out after 120 s. Every variable read by
+application.yml is listed in .env.example. The only profile is test,
+used by the automated tests with the database cloudforge_test. The
+development database keeps its data in the named volume
+cloudforge_postgres_data and the managed instance in
+cloudforge_managed_postgres_data;
+neither is removed by the project scripts.
+
+Unsafe settings stop a service at start instead of being corrected:
+the gateway and the broker exit with code 2 for a listener that is not
+loopback, a malformed limit or an invalid token hash; the broker exits
+with code 3 for a shared, network or memory file system and for a
+damaged offsets journal; the Control Plane refuses to start when the
+provisioning settings name the platform database server or lack the
+provisioner password, and never provisions with a superuser login. An
+empty token hash refuses every request of its kind.
