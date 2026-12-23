@@ -6,11 +6,16 @@ set -euo pipefail
 # CloudForge release stack verification
 #
 # Builds the three images from the packaged jars and starts
-# infrastructure/release/compose.yml under its own project name,
-# ports and volumes. Checks the images, readiness, loopback
-# listeners, a deployment through an enrolled Node Agent, a broker
-# topic, the state kept across a restart of the stack, graceful
-# stops and the refusal of invalid configuration.
+# infrastructure/release/compose.yml with the profile managed under
+# its own project name, ports and volumes. Checks the images,
+# readiness, loopback listeners and the refusal of invalid
+# configuration, then the distributed paths through real processes:
+# an enrolled Node Agent deploying containers with their limits, the
+# gateway forwarding, distributing, limiting and failing over, a
+# broker client publishing, fetching and resuming from its committed
+# offset, a managed database provisioned, used and deleted, audit
+# events and metrics; then the state kept across a restart of the
+# stack, a backup restored into an empty database and graceful stops.
 #
 # Prerequisites:
 # - ./mvnw -B clean package -DskipTests (or verify) has been run.
@@ -34,6 +39,8 @@ GATEWAY_PORT="${VERIFY_RELEASE_GATEWAY_PORT:-18290}"
 BROKER_PORT="${VERIFY_RELEASE_BROKER_PORT:-18291}"
 DATABASE_PORT="${VERIFY_RELEASE_DATABASE_PORT:-15435}"
 HOST_PORT="${VERIFY_RELEASE_HOST_PORT:-18292}"
+SECOND_HOST_PORT="${VERIFY_RELEASE_SECOND_HOST_PORT:-18293}"
+MANAGED_PORT="${VERIFY_RELEASE_MANAGED_PORT:-15436}"
 NODE_NAME="release-verify-$(cut -c1-8 /proc/sys/kernel/random/uuid)"
 SERVICES=(control-plane gateway message-broker)
 
@@ -77,7 +84,8 @@ check() {
 }
 
 compose() {
-    docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+    docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" \
+        --profile managed "$@"
 }
 
 container() {
@@ -90,7 +98,7 @@ finish() {
     for workload in "${WORKLOADS[@]}"; do
         docker rm --force "cloudforge-$workload" > /dev/null 2>&1 || true
     done
-    compose --profile managed down --volumes --timeout 60 > /dev/null 2>&1 || true
+    compose down --volumes --timeout 60 > /dev/null 2>&1 || true
     local module
     for module in "${SERVICES[@]}"; do
         docker image rm "$IMAGE_PREFIX-$module:$IMAGE_VERSION" > /dev/null 2>&1 || true
@@ -116,7 +124,10 @@ OPERATOR_TOKEN="$(secret)"
 GATEWAY_TOKEN="$(secret)"
 BROKER_ADMIN_TOKEN="$(secret)"
 BROKER_CLIENT_TOKEN="$(secret)"
+MONITORING_TOKEN="$(secret)"
 DATABASE_PASSWORD="$(secret)"
+MANAGED_PASSWORD="$(secret)"
+PROVISIONER_PASSWORD="$(secret)"
 
 write_env() {
     umask 077
@@ -133,7 +144,11 @@ CLOUDFORGE_GATEWAY_TOKEN=$GATEWAY_TOKEN
 CLOUDFORGE_BROKER_PORT=$BROKER_PORT
 CLOUDFORGE_BROKER_ADMIN_TOKEN_HASH=${1:-$(hash_of "$BROKER_ADMIN_TOKEN")}
 CLOUDFORGE_BROKER_CLIENTS=release-verify=$(hash_of "$BROKER_CLIENT_TOKEN")
-CLOUDFORGE_MONITORING_TOKEN_HASH=
+CLOUDFORGE_MONITORING_TOKEN_HASH=$(hash_of "$MONITORING_TOKEN")
+CLOUDFORGE_PROVISIONING_ENABLED=true
+MANAGED_POSTGRES_PASSWORD=$MANAGED_PASSWORD
+CLOUDFORGE_PROVISIONER_PASSWORD=$PROVISIONER_PASSWORD
+CLOUDFORGE_RELEASE_MANAGED_PORT=$MANAGED_PORT
 EOF
 }
 
@@ -200,7 +215,7 @@ compose up --detach --wait --wait-timeout 240 > "$WORK_DIR/up.out" 2>&1 \
     || { tail -20 "$WORK_DIR/up.out"; compose logs --tail 40; exit 1; }
 echo "Stack healthy after $((SECONDS - START)) s"
 
-for service in postgres "${SERVICES[@]}"; do
+for service in postgres managed-postgres "${SERVICES[@]}"; do
     check "$service health" \
         "$(docker inspect --format '{{.State.Health.Status}}' "$(container "$service")")" healthy
 done
@@ -215,7 +230,7 @@ check "broker health" "$(http "http://127.0.0.1:$BROKER_PORT/broker/health")" 20
 
 # Java listens on a dual-stack socket and ss shows 127.0.0.1 as
 # [::ffff:127.0.0.1]; both name the IPv4 loopback address only.
-for port in "$SERVER_PORT" "$GATEWAY_PORT" "$BROKER_PORT" "$DATABASE_PORT"; do
+for port in "$SERVER_PORT" "$GATEWAY_PORT" "$BROKER_PORT" "$DATABASE_PORT" "$MANAGED_PORT"; do
     check "port $port listens on 127.0.0.1 only" \
         "$(ss -ltnH "sport = :$port" | awk '{print $4}' | sed 's/^\[::ffff:\(127\.0\.0\.1\)\]/\1/' \
             | sort -u | tr '\n' ' ' | sed 's/ $//')" \
@@ -248,6 +263,133 @@ WORKLOAD_ID="$(sed -n 's/^Workload: *//p' "$WORK_DIR/deploy.out")"
 [[ -z "$WORKLOAD_ID" ]] || WORKLOADS+=("$WORKLOAD_ID")
 check "deployment started" "$(grep -c 'WORKLOAD_START SUCCEEDED' "$WORK_DIR/deploy.out" || true)" 1
 check "application answers" "$(http "http://127.0.0.1:$HOST_PORT/")" 200
+check "container limits, CPU and memory" \
+    "$(docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}' "cloudforge-$WORKLOAD_ID")" \
+    "250000000 67108864"
+check "node heartbeats accepted" \
+    "$(grep -c 'Heartbeat accepted' "$WORK_DIR/agent/agent.log" | awk '{print ($1 > 0) ? "yes" : "no"}')" yes
+check "start command completed in one attempt" "$(grep -c 'attempts 1' "$WORK_DIR/deploy.out" || true)" 1
+
+# Calls of the Control Plane API with a token on curl's standard input
+api() {
+    local token="$1"; shift
+    curl --silent --max-time 10 --config - --output "$WORK_DIR/api.out" --write-out '%{http_code}' \
+        "$@" <<< "header = \"Authorization: Bearer $token\""
+}
+
+json() {
+    python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(eval(sys.argv[2], {}, {"d": d}))' \
+        "$WORK_DIR/api.out" "$1"
+}
+
+# ============================================================
+# 7. Lifecycle and the gateway
+# ============================================================
+
+"$CLI" restart "$DEPLOYMENT_ID" --wait > "$WORK_DIR/restart.out" 2>&1 || cat "$WORK_DIR/restart.out"
+check "restart, operation" "$(grep -c 'WORKLOAD_RESTART SUCCEEDED' "$WORK_DIR/restart.out" || true)" 1
+check "restart keeps the workload and its container" \
+    "$(grep -c "Workload: *$WORKLOAD_ID" "$WORK_DIR/restart.out") $(docker ps --all --quiet \
+        --filter "label=com.cloudforge.workload-id=$WORKLOAD_ID" | wc -l)" "1 1"
+check "restart keeps the node" \
+    "$(grep -h '^Node:' "$WORK_DIR/deploy.out" "$WORK_DIR/restart.out" | sort -u | wc -l)" 1
+
+"$CLI" deploy --project release --app web --image nginx:alpine --cpu 250 --memory 64 \
+    --port "$SECOND_HOST_PORT:80" --wait > "$WORK_DIR/deploy2.out" 2>&1 || cat "$WORK_DIR/deploy2.out"
+SECOND_DEPLOYMENT_ID="$(sed -n 's/^Deployment: *//p' "$WORK_DIR/deploy2.out")"
+SECOND_WORKLOAD_ID="$(sed -n 's/^Workload: *//p' "$WORK_DIR/deploy2.out")"
+[[ -z "$SECOND_WORKLOAD_ID" ]] || WORKLOADS+=("$SECOND_WORKLOAD_ID")
+check "second backend started" "$(grep -c 'WORKLOAD_START SUCCEEDED' "$WORK_DIR/deploy2.out" || true)" 1
+
+route_backends() {
+    api "$GATEWAY_TOKEN" "http://127.0.0.1:$SERVER_PORT/api/v1/gateway/routes" > /dev/null
+    json 'sum(len(r["backends"]) for r in d["routes"] if r["project"] == "release" and r["application"] == "web")'
+}
+
+GATEWAY_URL="http://127.0.0.1:$GATEWAY_PORT/apps/release/web"
+
+await_gateway() {
+    local expected="$1" streak=0
+    for _ in $(seq 1 120); do
+        if [[ "$(http "$GATEWAY_URL/")" == "$expected" ]]; then
+            streak=$((streak + 1))
+            (( streak >= 5 )) && { echo "$expected"; return; }
+        else
+            streak=0
+        fi
+        sleep 0.5
+    done
+    http "$GATEWAY_URL/"
+}
+
+await_route_backends() {
+    local expected="$1" count=""
+    for _ in $(seq 1 60); do
+        count="$(route_backends)"
+        [[ "$count" == "$expected" ]] && break
+        sleep 0.5
+    done
+    echo "$count"
+}
+
+check "route lists both backends" "$(await_route_backends 2)" 2
+check "gateway forwards to the route" "$(await_gateway 200)" 200
+
+# Wait until both backends are healthy in the gateway: each answers
+# a request that names it in the query.
+for _ in $(seq 1 60); do
+    for n in 1 2 3 4; do http "$GATEWAY_URL/?probe=warm-$n" > /dev/null; done
+    [[ "$(docker logs "cloudforge-$WORKLOAD_ID" 2>&1 | grep -c 'probe=warm')" -gt 0 \
+        && "$(docker logs "cloudforge-$SECOND_WORKLOAD_ID" 2>&1 | grep -c 'probe=warm')" -gt 0 ]] && break
+    sleep 0.5
+done
+
+backend_count() {
+    docker logs "cloudforge-$1" 2>&1 | grep -c "$2" || true
+}
+
+check "path and query forwarded" "$(http "$GATEWAY_URL/index.html?probe=path-check")" 200
+check "backend received the path and query" \
+    "$(( $(backend_count "$WORKLOAD_ID" 'GET /index.html?probe=path-check') + $(backend_count "$SECOND_WORKLOAD_ID" 'GET /index.html?probe=path-check') ))" 1
+check "method forwarded, answer of the backend returned" \
+    "$(http -X POST --data 'order=1' "$GATEWAY_URL/index.html?probe=post-check")" 405
+check "backend received the POST" \
+    "$(( $(backend_count "$WORKLOAD_ID" 'POST /index.html?probe=post-check') + $(backend_count "$SECOND_WORKLOAD_ID" 'POST /index.html?probe=post-check') ))" 1
+
+for n in $(seq 1 20); do http "$GATEWAY_URL/?probe=rr-$n" > /dev/null; done
+check "round robin over both backends" \
+    "$(backend_count "$WORKLOAD_ID" 'probe=rr-') $(backend_count "$SECOND_WORKLOAD_ID" 'probe=rr-')" "10 10"
+
+sleep 3
+# One curl process, one output per URL, so each transfer prints only
+# its status and its Retry-After header.
+BURST_ARGS=()
+for n in $(seq 1 300); do BURST_ARGS+=(--output /dev/null "$GATEWAY_URL/?probe=burst-$n"); done
+curl --silent --max-time 60 --parallel --parallel-max 20 \
+    --write-out '%{http_code} %header{retry-after}\n' "${BURST_ARGS[@]}" > "$WORK_DIR/burst.out" || true
+check "burst answered for every request" "$(wc -l < "$WORK_DIR/burst.out")" 300
+check "burst above the client limit answered 429" \
+    "$(grep -c '^429 ' "$WORK_DIR/burst.out" | awk '{print ($1 > 0) ? "yes" : "no"}')" yes
+check "burst answers other than 200 and 429" "$(grep -vc '^200 \|^429 ' "$WORK_DIR/burst.out" || true)" 0
+check "429 answers without Retry-After" "$(grep -c '^429 $' "$WORK_DIR/burst.out" || true)" 0
+echo "Burst: $(grep -c '^200 ' "$WORK_DIR/burst.out" || true) answered 200, $(grep -c '^429 ' "$WORK_DIR/burst.out" || true) answered 429"
+sleep 3
+
+"$CLI" stop "$DEPLOYMENT_ID" --wait > "$WORK_DIR/failover-stop.out" 2>&1 || cat "$WORK_DIR/failover-stop.out"
+FAILOVER_START=$SECONDS
+check "gateway fails over to the remaining backend" "$(await_gateway 200)" 200
+echo "Failover converged within $((SECONDS - FAILOVER_START)) s"
+for n in $(seq 1 10); do http "$GATEWAY_URL/?probe=fo-$n" > /dev/null; done
+check "requests after the failover on the remaining backend" \
+    "$(backend_count "$WORKLOAD_ID" 'probe=fo-') $(backend_count "$SECOND_WORKLOAD_ID" 'probe=fo-')" "0 10"
+
+"$CLI" stop "$SECOND_DEPLOYMENT_ID" --wait > /dev/null 2>&1 || true
+# A stopped deployment leaves the route list, so without a running
+# backend the route itself is gone.
+check "route without a running backend answered 404" "$(await_gateway 404)" 404
+"$CLI" restart "$SECOND_DEPLOYMENT_ID" --wait > "$WORK_DIR/restart2.out" 2>&1 || cat "$WORK_DIR/restart2.out"
+check "backend started again" "$(grep -c 'WORKLOAD_START SUCCEEDED' "$WORK_DIR/restart2.out" || true)" 1
+check "gateway forwards again" "$(await_gateway 200)" 200
 
 broker() {
     curl --silent --max-time 5 --config - --output "$WORK_DIR/broker.out" --write-out '%{http_code}' \
@@ -259,7 +401,96 @@ check "broker topic created" "$(broker -X POST -H 'Content-Type: application/jso
     "http://127.0.0.1:$BROKER_PORT/api/v1/topics")" 201
 
 # ============================================================
-# 7. Graceful stop and restart with retained state
+# 8. Broker client: publish, fetch, commit, resume
+# ============================================================
+
+BROKER_URL="http://127.0.0.1:$BROKER_PORT/api/v1"
+RECORDS='{"partition":0,"records":[{"eventId":"order-1","value":"b3JkZXItMQ=="},{"eventId":"order-2","value":"b3JkZXItMg=="},{"eventId":"order-3","value":"b3JkZXItMw=="}]}'
+
+check "client publishes three records" "$(api "$BROKER_CLIENT_TOKEN" -X POST -H 'Content-Type: application/json' \
+    -d "$RECORDS" "$BROKER_URL/topics/release-orders/records")" 200
+check "client fetches them in order" "$(api "$BROKER_CLIENT_TOKEN" \
+    "$BROKER_URL/topics/release-orders/partitions/0/records?offset=0" > /dev/null
+    json '",".join(r["eventId"] for r in d["records"])')" order-1,order-2,order-3
+check "client commits offset 2" "$(api "$BROKER_CLIENT_TOKEN" -X POST -H 'Content-Type: application/json' \
+    -d '{"topic":"release-orders","offsets":[{"partition":0,"offset":2}]}' \
+    "$BROKER_URL/groups/release-readers/offsets")" 200
+check "administrator cannot read the records" "$(api "$BROKER_ADMIN_TOKEN" \
+    "$BROKER_URL/topics/release-orders/partitions/0/records?offset=0")" 403
+
+compose restart --timeout 60 message-broker > /dev/null 2>&1
+compose up --detach --wait --wait-timeout 120 message-broker > /dev/null 2>&1
+
+committed_offset() {
+    api "$BROKER_CLIENT_TOKEN" "$BROKER_URL/groups/release-readers/offsets?topic=release-orders" > /dev/null
+    json '[o["offset"] for o in d["offsets"] if o["partition"] == 0]'
+}
+
+check "committed offset after a broker restart" "$(committed_offset)" "[2]"
+check "client resumes at the committed offset" "$(api "$BROKER_CLIENT_TOKEN" \
+    "$BROKER_URL/topics/release-orders/partitions/0/records?offset=2" > /dev/null
+    json '",".join(r["eventId"] for r in d["records"])')" order-3
+
+# ============================================================
+# 9. Managed database, audit and metrics
+# ============================================================
+
+PROJECT_URL="http://127.0.0.1:$SERVER_PORT/api/v1/projects/release"
+check "managed database requested" "$(api "$OPERATOR_TOKEN" -X POST -H 'Content-Type: application/json' \
+    -H "Idempotency-Key: $(python3 -c 'import uuid; print(uuid.uuid4())')" \
+    -d '{"name":"orders","storageBytes":33554432}' "$PROJECT_URL/databases")" 202
+DATABASE_ID="$(json 'd["databaseId"]' 2> /dev/null || true)"
+
+database_status() {
+    for _ in $(seq 1 120); do
+        api "$OPERATOR_TOKEN" "$PROJECT_URL/databases/$DATABASE_ID" > /dev/null
+        [[ "$(json 'd["status"]')" == "$1" ]] && { echo "$1"; return; }
+        sleep 1
+    done
+    json 'd["status"]'
+}
+
+check "managed database ready" "$(database_status READY)" READY
+check "credentials issued" "$(api "$OPERATOR_TOKEN" -X POST "$PROJECT_URL/databases/$DATABASE_ID/credentials")" 200
+TENANT_USER="$(json 'd["username"]' 2> /dev/null || true)"
+TENANT_DATABASE="$(json 'd["database"]' 2> /dev/null || true)"
+TENANT_PASSWORD="$(json 'd["password"]' 2> /dev/null || true)"
+rm -f "$WORK_DIR/api.out"
+
+# Over the network address of the container, where pg_hba asks for a
+# password; inside the container 127.0.0.1 is trusted.
+tenant_login() {
+    local address
+    address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(container managed-postgres)")"
+    docker exec -e PGPASSWORD="$TENANT_PASSWORD" "$(container managed-postgres)" \
+        psql -h "$address" -U "$TENANT_USER" -d "$TENANT_DATABASE" -qtAc 'SELECT 1' 2> /dev/null || echo refused
+}
+
+check "tenant logs in with the issued password" "$(tenant_login)" 1
+check "database deletion confirmed" "$(api "$OPERATOR_TOKEN" -X DELETE -H 'Content-Type: application/json' \
+    -d '{"name":"orders"}' "$PROJECT_URL/databases/$DATABASE_ID")" 202
+check "managed database deleted" "$(database_status DELETED)" DELETED
+check "tenant login after the deletion" "$(tenant_login)" refused
+
+api "$OPERATOR_TOKEN" "http://127.0.0.1:$SERVER_PORT/api/v1/audit/events?project=release" > /dev/null
+check "audit events of the database" \
+    "$(json '" ".join(sorted({e["action"] + ":" + e["outcome"] + ":" + e["actorType"] for e in d["events"] if e["action"].startswith("DATABASE_")}))')" \
+    "DATABASE_CREATE:SUCCEEDED:OPERATOR DATABASE_CREDENTIALS_ISSUE:SUCCEEDED:OPERATOR DATABASE_DELETE:SUCCEEDED:OPERATOR"
+
+check "Control Plane metrics with the monitoring token" \
+    "$(api "$MONITORING_TOKEN" "http://127.0.0.1:$SERVER_PORT/api/v1/monitoring/metrics")" 200
+check "Control Plane metrics name deployments" "$(grep -c '^cloudforge_' "$WORK_DIR/api.out" | awk '{print ($1 > 0) ? "yes" : "no"}')" yes
+check "gateway metrics with the monitoring token" \
+    "$(api "$MONITORING_TOKEN" "http://127.0.0.1:$GATEWAY_PORT/gateway/metrics")" 200
+check "gateway counted forwarded requests" \
+    "$(grep '^cloudforge_gateway_forwarded_total' "$WORK_DIR/api.out" | awk '{s += $NF} END {print (s > 0) ? "yes" : "no"}')" yes
+check "broker metrics with the monitoring token" \
+    "$(api "$MONITORING_TOKEN" "http://127.0.0.1:$BROKER_PORT/broker/metrics")" 200
+check "metrics refused with the operator token" \
+    "$(api "$OPERATOR_TOKEN" "http://127.0.0.1:$SERVER_PORT/api/v1/monitoring/metrics")" 401
+
+# ============================================================
+# 10. Graceful stop and restart with retained state
 # ============================================================
 
 compose stop --timeout 60 control-plane gateway message-broker > /dev/null 2>&1
@@ -270,10 +501,10 @@ done
 check "Control Plane graceful shutdown completed" \
     "$(docker logs "$(container control-plane)" 2>&1 | grep -c 'Graceful shutdown complete' || true)" 1
 check "application keeps answering while the services are stopped" \
-    "$(http "http://127.0.0.1:$HOST_PORT/")" 200
+    "$(http "http://127.0.0.1:$SECOND_HOST_PORT/")" 200
 
 compose down --timeout 60 > /dev/null 2>&1
-check "volumes kept by down" "$(docker volume ls --quiet | grep -c "^${PROJECT}_" || true)" 2
+check "volumes kept by down" "$(docker volume ls --quiet | grep -c "^${PROJECT}_" || true)" 3
 
 compose up --detach --wait --wait-timeout 240 > "$WORK_DIR/up2.out" 2>&1 \
     || { tail -20 "$WORK_DIR/up2.out"; exit 1; }
@@ -282,6 +513,7 @@ check "deployment kept across the restart" \
     "$("$CLI" status "$DEPLOYMENT_ID" 2> /dev/null | grep -c "$DEPLOYMENT_ID" || true)" 1
 check "broker topic kept across the restart" \
     "$(broker "http://127.0.0.1:$BROKER_PORT/api/v1/topics/release-orders")" 200
+check "committed offset kept across the restart" "$(committed_offset)" "[2]"
 
 # Backup and restore as documented in the README
 compose exec -T postgres pg_dump -U cloudforge --clean --if-exists cloudforge > "$WORK_DIR/backup.sql"
@@ -303,16 +535,18 @@ compose up --detach --wait --wait-timeout 240 > "$WORK_DIR/up3.out" 2>&1 \
 check "deployment present after the restore" \
     "$("$CLI" status "$DEPLOYMENT_ID" 2> /dev/null | grep -c "$DEPLOYMENT_ID" || true)" 1
 
-"$CLI" stop "$DEPLOYMENT_ID" --wait > "$WORK_DIR/stop.out" 2>&1 || cat "$WORK_DIR/stop.out"
+"$CLI" stop "$SECOND_DEPLOYMENT_ID" --wait > "$WORK_DIR/stop.out" 2>&1 || cat "$WORK_DIR/stop.out"
 check "deployment stopped after the restart" "$(grep -c 'WORKLOAD_STOP SUCCEEDED' "$WORK_DIR/stop.out" || true)" 1
 
 # ============================================================
-# 8. Secrets and cleanup
+# 11. Secrets and cleanup
 # ============================================================
 
 check "secrets in the service logs" \
-    "$(for s in postgres "${SERVICES[@]}"; do docker logs "$(container "$s")" 2>&1; done \
-        | grep -c -e "$OPERATOR_TOKEN" -e "$GATEWAY_TOKEN" -e "$BROKER_ADMIN_TOKEN" -e "$DATABASE_PASSWORD" || true)" 0
+    "$(for s in postgres managed-postgres "${SERVICES[@]}"; do docker logs "$(container "$s")" 2>&1; done \
+        | grep -c -e "$OPERATOR_TOKEN" -e "$GATEWAY_TOKEN" -e "$BROKER_ADMIN_TOKEN" -e "$BROKER_CLIENT_TOKEN" \
+            -e "$MONITORING_TOKEN" -e "$DATABASE_PASSWORD" -e "$MANAGED_PASSWORD" -e "$PROVISIONER_PASSWORD" \
+            -e "${TENANT_PASSWORD:-$OPERATOR_TOKEN}" || true)" 0
 
 trap - EXIT
 finish

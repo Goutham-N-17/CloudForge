@@ -22,7 +22,7 @@ platform services.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D7.04 - Reproducible Compose Startup.
+Current milestone: D7.05 - Distributed End-to-End Verification.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -1263,10 +1263,15 @@ Release stack acceptance:
 
     bash scripts/verify-release.sh
 
-It builds the three images, starts the release Compose stack under
-its own project name, ports and volumes, deploys through an Agent
-enrolled in the Control Plane container, restarts the stack with its
-data, and removes only its own project, images and workloads.
+It builds the three images, starts the release Compose stack with
+the managed profile under its own project name, ports and volumes,
+and follows the release paths through the real processes: an Agent
+enrolled in the Control Plane container deploys two nginx backends,
+the gateway forwards, distributes, limits and fails over, a broker
+client publishes, commits and resumes, a managed database is
+provisioned, used and deleted, and audit events and metrics are read.
+It then restarts the stack with its data, restores a backup and
+removes only its own project, images and workloads.
 
 The verification job has a 30-minute timeout.
 

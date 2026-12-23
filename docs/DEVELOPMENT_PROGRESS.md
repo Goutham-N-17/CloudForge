@@ -6508,8 +6508,8 @@ D6.12 was merged through pull request #70.
 | D7.01 Scope freeze and defect triage | Completed |
 | D7.02 Module integration and configuration | Completed |
 | D7.03 Developer CLI | Completed |
-| D7.04 Reproducible Compose startup | Implemented |
-| D7.05 Distributed end-to-end verification | Pending |
+| D7.04 Reproducible Compose startup | Completed |
+| D7.05 Distributed end-to-end verification | Implemented |
 | D7.06 Failure and recovery testing | Pending |
 | D7.07 Concurrency and security regression | Pending |
 | D7.08 Performance benchmarking | Pending |
@@ -6781,3 +6781,61 @@ CI does not use this engine.
 | Packaged gateway metrics checks | 10/10 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 29 s |
+
+D7.04 was merged through pull request #74.
+
+## D7.05 - Distributed End-to-End Verification
+
+Extended scripts/verify-release.sh with the distributed paths of the
+release, run against the release stack with real processes: the
+Control Plane, gateway and broker containers, the managed PostgreSQL,
+a Node Agent on the host and nginx workloads. Nothing is mocked.
+
+| Subtask | Evidence |
+|---|---|
+| D7.05.01 Core path | Agent enrolled through the Control Plane container, heartbeats accepted, WORKLOAD_START completed in one attempt, the container runs with 250000000 nano CPUs and 67108864 bytes of memory as requested, nginx answers on its published port |
+| D7.05.02 Lifecycle | WORKLOAD_RESTART keeps the workload ID, its single container and the node; stop and start again in the gateway scenario; the deployments survive a restart of the whole stack and a restore of the database, and the same Agent stops one afterwards |
+| D7.05.03 Gateway path | Two backends of one route listed by the routes API; path and query forwarded; POST forwarded and the backend's 405 returned; 20 requests split 10 and 10 by round robin, counted in the access logs of the backends; a burst of 300 requests, 20 at a time, answered 200 and 429 only, with Retry-After on every 429; after a stop the remaining backend took all requests within 2 s; a route without a running backend answers 404 ROUTE_NOT_FOUND; forwarding resumes after a start |
+| D7.05.04 Optional paths | Broker: three records published and fetched in order, offset 2 committed, kept across a broker restart and a stack restart, reading resumes at order-3; the administrator cannot read records. Managed database: requested, READY, credentials issued, tenant login with them, deletion confirmed, DELETED, login refused afterwards. Audit: create, credentials and delete recorded as SUCCEEDED by OPERATOR. Metrics: Control Plane, gateway and broker answer the monitoring token, refuse the operator token, and the gateway counted forwarded requests |
+| D7.05.05 Evidence | Approved harnesses, each 0 failed and 0 skipped: distributed E2E 28/28, Docker runtime 28/28, managed databases 27/27, command-line client 2 x 55/55, release stack 2 x 103/103 on the final tree; every harness removes only its own containers and confirms the others unchanged |
+
+nginx does not log request bodies; the forwarding of the body itself
+is checked by ReverseProxyTest.shouldForwardMethodTargetAndBodyAndReturnTheAnswer
+against a backend that records it.
+
+Each new check was broken on purpose in a throwaway copy;
+verify-release.sh caught 5 of 5.
+
+| Fault introduced in a throwaway copy | Caught by |
+|---|---|
+| Gateway rate limit raised to 100000 per client | burst above the client limit answered 429 |
+| Command-line client requests twice the CPU | container limits, CPU and memory: 500000000 instead of 250000000 |
+| Provisioning switched off in the stack | managed database requested: 503; ready, credentials, login, deletion and the audit events |
+| Monitoring token hash removed from the gateway | gateway metrics with the monitoring token: 401; gateway counted forwarded requests |
+| Gateway balancing set to active-backup | round robin over both backends: 20 0 instead of 10 10 |
+
+The nested Docker engine of the local 29.4.1 gate started at its
+first attempt this time. CI does not use this engine.
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11087 |
+| Passed during clean verify | 11002 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 368 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Command-line client checks | 2 x 55/55 |
+| Release stack checks | 2 x 103/103 on the final tree |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6790, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit and shutdown | 118/118 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 57 s |
