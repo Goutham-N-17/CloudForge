@@ -6509,8 +6509,8 @@ D6.12 was merged through pull request #70.
 | D7.02 Module integration and configuration | Completed |
 | D7.03 Developer CLI | Completed |
 | D7.04 Reproducible Compose startup | Completed |
-| D7.05 Distributed end-to-end verification | Implemented |
-| D7.06 Failure and recovery testing | Pending |
+| D7.05 Distributed end-to-end verification | Completed |
+| D7.06 Failure and recovery testing | Implemented |
 | D7.07 Concurrency and security regression | Pending |
 | D7.08 Performance benchmarking | Pending |
 | D7.09 CI and quality gates | Pending |
@@ -6839,3 +6839,90 @@ first attempt this time. CI does not use this engine.
 | Packaged gateway metrics checks | 10/10 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 57 s |
+
+D7.05 was merged through pull request #75.
+
+## D7.06 - Failure and Recovery Testing
+
+Added scripts/verify-faults.sh, run in CI after the release stack.
+It starts the release stack under the project
+cloudforge-release-faults with an Agent on the host and injects one
+fault at a time. A kill is SIGKILL, so no shutdown code runs.
+
+| Subtask | Evidence |
+|---|---|
+| D7.06.01 Agent failure, lease recovery, stale results | Agent killed: the workload kept answering, a deployment accepted meanwhile stayed WORKLOAD_START PENDING without a container, the node became UNREACHABLE with reconciliation required; the Agent restarted with its stored identity and no new enrollment token, its inventory matched the running workload, the container was kept, the pending command ran once and its workload answered. Lease expiry and stale results: CommandExecutionE2eTest.shouldRecoverOutstandingCommandAfterForcedAgentTermination and shouldPreserveCommittedResultAfterAcknowledgementLoss with a real Agent and a fault proxy, CommandAutonomousRecoveryIntegrationTest.shouldAutomaticallyRecoverExpiredExecutionLease, CommandRecoveryDatabaseIntegrationTest.shouldRejectOldLeaseTokenForCurrentAttempt and shouldRejectLateResultAfterRetryBudgetExhaustion, CommandResultHttpIntegrationTest.shouldRejectResultAtLeaseExpiration |
+| D7.06.02 Container failure | Container removed outside CloudForge: ABSENT with desired state RUNNING, stop completed and the reservation released. Container killed: EXITED, restart started the same container and it answered |
+| D7.06.03 Control Plane restart | Control Plane killed: readiness refused, workloads answered, the gateway logged a failed route poll and then kept forwarding with its last routes; after the restart both deployments were unchanged, the node READY without reconciliation and with a heartbeat in the last 30 s, a restart command completed and no command was left outstanding |
+| D7.06.04 Optional failures | Gateway killed: refused, workload answered on its own port, forwarding again after the restart. Every backend failing (nginx answering 503): 503 NO_HEALTHY_BACKEND, forwarding again after recovery. Broker killed and 3 bytes of an incomplete record appended to its log: "removed 3 bytes of an incomplete record" at start, records order-1 to order-3 and offset 1 kept, order-4 appended at offset 3. Managed PostgreSQL stopped: the request stayed REQUESTED without a spent attempt and became READY after the start. CREATE DATABASE refused to the provisioner: FAILED after 4 attempts with SERVER_ERROR, the created role left, deletion removed it, the ready database unaffected |
+| D7.06.05 Fault evidence | verify-faults.sh 2 x 74/74, each fault with its measured time below; only its own project, images and workloads removed, other containers and volumes unchanged |
+
+| Recovery measured | First run | Second run |
+|---|---:|---:|
+| Agent killed until the node is unreachable | 56 s | 52 s |
+| Agent restart until the node is reconciled | 1 s | 2 s |
+| Node reconciled until the outstanding command completed | 3 s | 4 s |
+| Container removed until reported absent | 16 s | 16 s |
+| Container killed until reported exited | 13 s | 14 s |
+| Control Plane start until healthy after the kill | 16 s | 16 s |
+| Control Plane healthy until the node is ready | 0 s | 8 s |
+| Gateway start until it forwards again | 8 s | 8 s |
+| Backend failing until the gateway stops forwarding | 3 s | 3 s |
+| Backend recovered until the gateway forwards | 3 s | 3 s |
+| Broker start until healthy after the kill | 7 s | 7 s |
+| Managed instance started until the waiting database is ready | 7 s | 8 s |
+| Request until the provisioning was given up | 14 s | 16 s |
+
+A node counts as unreachable 60 s after its last heartbeat; heartbeats
+come every 10 s and the health monitor checks every 5 s, so the time
+after the kill lies between about 50 and 65 s. The time until a failed
+container is reported follows the 15 s status report interval of the
+Agent. After the Control Plane restart the node counts as ready only
+with a heartbeat in the last 30 s, so that time depends on when the
+next heartbeat of the Agent arrives: 0 s in the first run, where one
+arrived while the Control Plane started, and 8 s in the second.
+
+Each fault check was broken on purpose in a throwaway copy;
+verify-faults.sh caught 4 of 4.
+
+| Fault introduced in a throwaway copy | Caught by |
+|---|---|
+| Broker no longer removes an incomplete record at start | broker removed the torn record |
+| Provisioning worker no longer checks the managed server before a cycle | request waits while the instance is down: PROVISIONING; no attempt spent: SERVER_UNAVAILABLE; both log checks |
+| Gateway drops its routes when a route poll fails | gateway keeps its last routes while the Control Plane is down (answered 404) |
+| Gateway probes its backends once a minute | route with only failing backends answered NO_HEALTHY_BACKEND |
+
+Without the removal the broker still kept every record and appended
+order-4 at offset 3, because it writes from the end its scan found;
+only its log showed that the incomplete bytes stayed in the file.
+
+The mutation runs used the harness before it waited for a heartbeat
+in the last 30 s after the Control Plane restart; the checks that
+caught them did not change.
+
+The nested Docker engine of the local 29.4.1 gate started at its
+first attempt this time. CI does not use this engine.
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11087 |
+| Passed during clean verify | 11002 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 368 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Command-line client checks | 55/55 |
+| Release stack checks | 103/103 |
+| Fault checks | 2 x 74/74 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6790, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit and shutdown | 118/118 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 7 min 43 s |

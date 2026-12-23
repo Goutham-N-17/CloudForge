@@ -22,7 +22,7 @@ platform services.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D7.05 - Distributed End-to-End Verification.
+Current milestone: D7.06 - Failure and Recovery Testing.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -441,6 +441,7 @@ schema definitions and persistence invariants.
     |   |-- verify-cli.sh
     |   |-- verify-command-e2e.sh
     |   |-- verify-docker-runtime.sh
+    |   |-- verify-faults.sh
     |   |-- verify-managed-databases.sh
     |   |-- verify-release.sh
     |-- docs/
@@ -1273,7 +1274,19 @@ provisioned, used and deleted, and audit events and metrics are read.
 It then restarts the stack with its data, restores a backup and
 removes only its own project, images and workloads.
 
-The verification job has a 30-minute timeout.
+Failure and recovery acceptance:
+
+    bash scripts/verify-faults.sh
+
+It starts the release stack under another project name and injects
+one fault at a time: the Agent killed, workload containers removed or
+killed outside CloudForge, the Control Plane, gateway and broker
+killed, every backend of a route failing, a torn record at the end of
+a broker log, and the managed PostgreSQL unavailable or refusing
+CREATE DATABASE during provisioning. It checks the effect, the
+recovery and the time each recovery took.
+
+The verification job has a 45-minute timeout.
 
 Repository permissions are restricted to read-only
 contents access, and checkout credential persistence

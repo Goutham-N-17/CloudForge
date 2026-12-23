@@ -19,7 +19,7 @@ jobs:
   build-and-test:
     name: Build and Test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     services:
       postgres:
@@ -81,6 +81,9 @@ jobs:
 
       - name: Verify release stack
         run: bash scripts/verify-release.sh
+
+      - name: Verify failure recovery
+        run: bash scripts/verify-faults.sh
 
       - name: Upload test reports
         if: always()
