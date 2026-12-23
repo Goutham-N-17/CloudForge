@@ -76,6 +76,9 @@ jobs:
       - name: Verify managed databases
         run: bash scripts/verify-managed-databases.sh
 
+      - name: Verify command-line client
+        run: bash scripts/verify-cli.sh
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v6

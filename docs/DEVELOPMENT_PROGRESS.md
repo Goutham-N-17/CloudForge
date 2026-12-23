@@ -6506,8 +6506,8 @@ D6.12 was merged through pull request #70.
 |---|---|
 | D7.00 Baseline inspection and release readiness | Completed |
 | D7.01 Scope freeze and defect triage | Completed |
-| D7.02 Module integration and configuration | Implemented |
-| D7.03 Developer CLI | Pending |
+| D7.02 Module integration and configuration | Completed |
+| D7.03 Developer CLI | Implemented |
 | D7.04 Reproducible Compose startup | Pending |
 | D7.05 Distributed end-to-end verification | Pending |
 | D7.06 Failure and recovery testing | Pending |
@@ -6666,3 +6666,53 @@ passed 28 of 28; the retry stays and every retry is reported.
 | Packaged gateway metrics checks | 10/10 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 12 s |
+
+D7.02 was merged through pull request #72.
+
+## D7.03 - Developer CLI or Documented API Workflow
+
+Added scripts/cloudforge.sh, its acceptance script
+scripts/verify-cli.sh and a CI step that runs it after the
+managed database gate. Corrected the error codes of failed
+workload operations in API_CONTRACTS.md: the Agent reports the
+names of WorkloadFailureReason, for example IMAGE_UNAVAILABLE,
+not IMAGE_PULL_FAILED.
+
+| Subtask | Evidence |
+|---|---|
+| D7.03.01 Choose interface | A bash script on curl and python3, the tools the existing scripts already use; no framework, no new endpoint. Listing nodes and deployments is left out: the Control Plane has no such endpoint and the release adds none |
+| D7.03.02 Core commands | enroll, deploy, status, restart, stop and agent-stop exercised by verify-cli.sh with validated arguments: invalid names, ports and images refused before a request, server validation shown with its code |
+| D7.03.03 Traffic access | The deployed nginx answers 200 on its published port after the deployment, the restart and the start after a stop; the port is closed after the stop. Gateway and broker examples remain in their sections of the README |
+| D7.03.04 Safety and errors | Token only from CLOUDFORGE_OPERATOR_TOKEN, absent from every curl argument, output and log; wrong token 401 with exit code 1; plain HTTP to another host refused; unknown deployment 404; --wait bounded by CLOUDFORGE_WAIT_SECONDS with exit code 3; a failed pull ends with exit code 4 and IMAGE_UNAVAILABLE |
+| D7.03.05 Reproducibility | verify-cli.sh, 55/55 checks in each of 3 local runs, on a temporary PostgreSQL and a fresh Agent home, and in the CI step added by this task; it removes only its own containers and confirms that every other container and volume is unchanged |
+
+Each safety check of the client was broken on purpose in a throwaway
+copy; verify-cli.sh caught 3 of 3.
+
+| Fault introduced in a throwaway copy of the client | Caught by |
+|---|---|
+| Token passed to curl as a command-line header | token in curl arguments, Authorization in curl arguments, and 28 further checks |
+| Plain HTTP allowed to any address | plain HTTP to another host refused |
+| --wait reports success when the time is up | wait of 0 seconds, exit code and message |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11087 |
+| Passed during clean verify | 11002 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 368 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28, second start of the nested engine |
+| Separate managed database run | 27/27 |
+| Command-line client checks, local runs | 3 x 55/55 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6790, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit and shutdown | 118/118 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Maven clean verify duration | 5 min 8 s |
