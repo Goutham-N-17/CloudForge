@@ -7051,3 +7051,73 @@ first attempt this time. CI does not use this engine.
 | Packaged gateway metrics checks | 10/10 |
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Maven clean verify duration | 5 min 54 s |
+
+D7.07 was merged through pull request #77.
+
+## D7.08 - Performance Benchmarking
+
+Added scripts/benchmark-release.sh, run on request and not in CI. It
+starts the release stack with the profile managed under the project
+cloudforge-release-bench and measures every path of the release on
+the real processes. The gateway and broker benchmarks of D4.11 and
+D5.12 were run again three times each, and their old commits were run
+again beside the current source to compare under the same conditions.
+See D7.08 in docs/BENCHMARKS.md for all tables. GatewayBenchmarkE2eTest
+and BrokerBenchmarkTest, the two tests that the clean verify skips for
+the benchmarks, are the ones these gateway and broker runs execute.
+
+| Subtask | Evidence |
+|---|---|
+| D7.08.01 Protocol | Every run prints the commit, kernel, processors, memory, Java, Docker and Compose versions and the workload; BENCHMARKS records the images, configuration, client, sample counts, warmups, payloads, parallelism, rates and durations of each measure. No device lookup beyond these |
+| D7.08.02 Core measures | API: deployment reads 173 to 180, 444 to 485 and 1208 to 1397 requests a second with 1, 4 and 16 in parallel, with p50, p95 and p99. Deployment start 4618 to 4657 ms at p50; command claim 1938 to 1952 ms and execution 2553 to 2572 ms from PostgreSQL; stop and restart likewise. Recovery: Agent restart to the first heartbeat 870 to 917 ms and to reconciliation 12088 to 12293 ms |
+| D7.08.03 Optional measures | Gateway round robin and active-backup distribution, failover under load and limiter accuracy (benchmark-gateway.sh, 3 runs); broker throughput with sync always and os, batches, fetch, commit and restart (benchmark-broker.sh, 3 runs); managed database provisioning and credentials; metrics scrape times and gateway requests while the metrics are scraped |
+| D7.08.04 Repeat and compare | Three runs of each benchmark, each with its errors (0 in all) and the range of its medians; CPU and memory of every process idle and under load; the D4.11 and D5.12 commits rebuilt and run interleaved with the current source in the same session, because the report figures of those days were measured under other conditions |
+| D7.08.05 Report | BENCHMARKS D7.08 with the measured values and limitations; five bottlenecks with their evidence, the first measured on its own: serial container inspection in reconciliation, the 2 s idle poll, the gateway hop, fsync with sync always, Control Plane and PostgreSQL CPU for reads. No performance gate was agreed; nothing blocks the release |
+
+Three weaknesses of the first benchmark draft were found in trial runs
+and fixed before the final runs: the resource sampler took no sample
+during a 1.5 s load and printed nothing, so every phase now runs long
+enough and a phase without samples fails the run; a failure count read
+from a file that does not exist ended the script under pipefail; and
+the broker record was named 1 KiB while it holds 768 bytes, 1024 in
+Base64.
+
+The reconciliation time was traced to its cause rather than assumed.
+The status reporter sends a full inventory as its first report and
+spaces a requested inventory at least 30 s from the last, so a second
+inventory could not explain 12 s; DockerWorkloadRuntime.list inspects
+each container with its own Docker call, and timing that pattern alone
+on stopped containers made for it reproduced the delay (see
+BENCHMARKS). The containers were removed afterwards.
+
+In the local gates the packaged Control Plane check first answered
+116 of 118: the gate harness, not CloudForge, passed a random password
+that began with "-" to grep as its pattern, and grep read it as
+options. The harness now passes every such pattern with -e; the check
+ran twice more on the same build, 118/118 both times.
+
+| Verification | Result |
+|---|---:|
+| Release benchmark | 3 runs, 0 errors |
+| Gateway benchmark | 3 runs, 0 errors |
+| Broker benchmark | 3 runs, 0 errors |
+| Same-session comparison | D4.11 commit 2 runs and current source 2 runs, gateway; D5.12 commit and current source 1 run each, broker; 0 errors |
+| Maven clean verify tests | 11089 |
+| Passed during clean verify | 11004 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 368 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6790, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit and shutdown | 118/118 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, fault, concurrency and CLI checks on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 103/103, verify-faults.sh 74/74 and verify-cli.sh 55/55, with the harness, the Agent and every service of the stack on two CPUs |
+| Maven clean verify duration | 5 min 54 s |

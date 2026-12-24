@@ -2871,3 +2871,302 @@ CloudForgeDeploymentSlow stays.
 - The RAID 1 prototype was not repeated; its evidence is the run of
   D6.08.
 - No production capacity or high availability is measured.
+
+## D7.08 - Release Performance Benchmark
+
+Measured on 2026-12-24 (IST) on the development machine, with nothing
+else running. scripts/benchmark-release.sh ran three times on the
+source of commit 3813b1e (the merge of D7.07) with the script of this
+task; scripts/benchmark-gateway.sh and scripts/benchmark-broker.sh ran
+three times each on commit 8342256, whose source tree is the same.
+Every run started from a fresh stack and counted its errors; a run with
+any error fails. Percentiles are nearest rank over the samples of one
+run. The tables show the median of the three runs and the range of the
+three medians.
+
+### Protocol
+
+| Item | Value |
+|---|---|
+| Machine | 13th Gen Intel Core i7-1355U, 12 logical processors and 7785 MiB in WSL2 |
+| Operating system | Ubuntu 24.04.1 LTS on WSL2, kernel 6.6.87.2, ext4 |
+| Java | OpenJDK 21.0.13.1 |
+| Docker | Engine 29.10.0, client 29.10.1 installed as a snap, API 1.57, Compose 5.8.0 |
+| Images | The three release images built from the source on eclipse-temurin:21-jre pinned by digest; postgres:17 pinned by digest; workloads nginx:alpine sha256:25a0ee122bb0... |
+| Configuration | infrastructure/release/compose.yml with the profile managed and its defaults: broker sync always, provisioning enabled, a monitoring token set; one Node Agent on the host with its defaults: idle command poll 2 s, status report 15 s |
+| Client | curl on the same machine; one connection at a time unless parallel is stated |
+
+| Measure | Workload | Warmup, not counted | Samples per run |
+|---|---|---|---:|
+| Deployment start and stop | 33 deployments of nginx:alpine (100 millicores, 32 MiB), each started and stopped, one after another; the client polls the deployment every 20 ms | first 3 | 30 |
+| Command wait and execution | From PostgreSQL, for the same commands: created until claimed, claimed until the result | first 3 | 30 |
+| Restart | 30 restarts of one deployment with a published port | first 3 | 27 |
+| Agent restart | SIGKILL of the Agent and a start with its stored identity while the workload runs, 6 times | first 1 | 5 |
+| Reads | GET /api/v1/deployments/{id}: 500 one after another, then 6000 each with 1, 4 and 16 in parallel (curl --parallel) | first 50; 200 at 16 in parallel | 450; 6000 per level |
+| Requests | GET / of the workload, directly and through the gateway, 1000 at 40 a second | first 50 | 950 |
+| Broker | Publish of one record of 768 bytes (1024 in Base64), fetch of one record, commit of one offset; 500 each, one partition | first 50 | 450 |
+| Managed databases | 3 databases of 32 MiB, one after another, and credentials for each | none | 3 |
+| Metrics | 110 scrapes of each metrics endpoint; then the gateway requests again while all three endpoints are scraped 5 times a second | first 10 | 100 |
+| Resources | docker stats of every container and the resident memory of the Agent, sampled without pause (about one sample in 2 s): 10 s idle, during the reads, during the gateway requests; the CPU of the Agent is its CPU time over each phase | | |
+
+### Core measures
+
+| Measure | Samples per run | p50, median of 3 | p50 range | p95, median | p99, median | Highest max | Errors |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| deployment start, client wait | 30 | 4637.0 ms | 4618.0 - 4657.0 | 5512.0 ms | 5733.0 ms | 5941.0 ms | 0 |
+| deployment stop, client wait | 30 | 3807.0 ms | 3763.0 - 3955.0 | 4462.0 ms | 4686.0 ms | 4830.0 ms | 0 |
+| WORKLOAD_START, stored until claimed | 30 | 1942.8 ms | 1937.5 - 1950.8 | 1989.5 ms | 1992.6 ms | 2000.1 ms | 0 |
+| WORKLOAD_START, claimed until the result | 30 | 2556.9 ms | 2553.4 - 2572.4 | 3478.5 ms | 3680.9 ms | 3902.5 ms | 0 |
+| WORKLOAD_STOP, stored until claimed | 30 | 1950.8 ms | 1949.6 - 1952.4 | 1986.1 ms | 1989.1 ms | 2004.1 ms | 0 |
+| WORKLOAD_STOP, claimed until the result | 30 | 1736.6 ms | 1689.8 - 1912.5 | 2418.1 ms | 2591.4 ms | 2786.8 ms | 0 |
+| deployment restart, client wait | 27 | 5683.0 ms | 5620.0 - 5856.0 | 6487.0 ms | 6569.0 ms | 6680.0 ms | 0 |
+| Agent restart until its first heartbeat is accepted | 5 | 901.0 ms | 870.0 - 917.0 | 999.0 ms | 999.0 ms | 1157.0 ms | 0 |
+| Agent restart until reconciled with a running workload | 5 | 12278.0 ms | 12088.0 - 12293.0 | 12880.0 ms | 12880.0 ms | 13285.0 ms | 0 |
+| deployment read | 450 | 4.4 ms | 4.3 - 4.6 | 8.6 ms | 11.7 ms | 18.9 ms | 0 |
+| deployment read, 1 in parallel | 6000 | 4.4 ms | 4.3 - 4.4 | 13.2 ms | 21.3 ms | 44.7 ms | 0 |
+| deployment read, 4 in parallel | 6000 | 7.9 ms | 7.0 - 8.7 | 11.9 ms | 14.6 ms | 50.0 ms | 0 |
+| deployment read, 16 in parallel | 6000 | 10.8 ms | 10.6 - 11.6 | 18.1 ms | 24.7 ms | 52.7 ms | 0 |
+| request directly to the workload at 40/s | 950 | 1.3 ms | 1.3 - 1.4 | 2.4 ms | 2.8 ms | 4.9 ms | 0 |
+| request through the gateway at 40/s | 950 | 4.3 ms | 4.1 - 4.4 | 7.7 ms | 10.3 ms | 24.8 ms | 0 |
+
+| Reads of one deployment | Requests per run | Requests/s, median of 3 | Range | Errors |
+|---|---:|---:|---:|---:|
+| deployment read, 1 in parallel | 6000 | 175.4 | 173.3 - 179.6 | 0 |
+| deployment read, 4 in parallel | 6000 | 485.0 | 444.4 - 485.2 | 0 |
+| deployment read, 16 in parallel | 6000 | 1352.6 | 1208.5 - 1397.3 | 0 |
+
+A deployment start is the client wait from the request to the
+operation shown as SUCCEEDED. It is the claim wait, the execution on
+the Agent and the polling of the client together: the median start
+took 4618 to 4657 ms across the three runs, against a claim wait of
+1938 to 1952 ms and an execution of 2553 to 2572 ms.
+
+The claim wait sits just below 2 s in every run, with a p99 at 2 s.
+The Agent polls every 2 s while it is idle; after a result it polls
+once more at once, finds nothing and sleeps the whole interval. The
+benchmark sends each request right after the previous result, so each
+command arrived just after an idle poll. This is therefore the upper
+bound of the wait that the poll interval allows; a command arriving at
+a random moment waits between 0 and 2 s.
+
+After a restart the Agent's first heartbeat was accepted after
+870 to 917 ms; the Control Plane accepted an inventory without
+reconciliation after 12088 to 12293 ms. The node then held 34
+containers, because a stop keeps the container. See the bottlenecks
+below.
+
+Through the gateway a request took 4.1 to 4.4 ms at the median, against
+1.3 to 1.4 ms directly to the workload. Reads of one deployment
+reached 173 to 180 requests a second one at a time, 444 to 485 with 4 in
+parallel and 1208 to 1397 with 16 in parallel.
+
+### Resource use
+
+| Phase | Process | Median CPU sample, median of 3 | Highest CPU sample, median of 3 | Range | Highest memory, median of 3 | Range |
+|---|---|---:|---:|---:|---:|---:|
+| idle | control-plane | 0.9% | 7.0% | 3.0 - 7.4 | 486.9 MiB | 465.9 - 492.2 |
+| idle | gateway | 0.9% | 1.7% | 1.1 - 1.8 | 99.5 MiB | 97.9 - 100.3 |
+| idle | managed-postgres | 0.0% | 6.1% | 3.5 - 6.9 | 33.7 MiB | 33.7 - 38.5 |
+| idle | message-broker | 0.2% | 0.2% | 0.2 - 0.2 | 58.0 MiB | 57.7 - 58.1 |
+| idle | node-agent | 4.4% (average over the phase) | - | - | 109.8 MiB | 109.3 - 109.8 |
+| idle | postgres | 0.4% | 7.2% | 0.6 - 8.1 | 56.1 MiB | 55.8 - 56.5 |
+| reads | control-plane | 56.3% | 350.3% | 250.1 - 355.9 | 520.8 MiB | 507.4 - 522.8 |
+| reads | gateway | 0.8% | 9.4% | 8.1 - 13.9 | 101.1 MiB | 99.2 - 101.8 |
+| reads | managed-postgres | 0.0% | 14.6% | 9.3 - 19.4 | 38.0 MiB | 34.1 - 38.3 |
+| reads | message-broker | 0.1% | 8.3% | 8.0 - 9.6 | 58.4 MiB | 58.1 - 61.4 |
+| reads | node-agent | 2.6% (average over the phase) | - | - | 113.1 MiB | 112.7 - 114.5 |
+| reads | postgres | 23.6% | 162.7% | 123.3 - 169.2 | 78.2 MiB | 77.0 - 78.2 |
+| gateway | control-plane | 1.9% | 20.7% | 9.4 - 23.6 | 528.7 MiB | 510.2 - 537.6 |
+| gateway | gateway | 27.9% | 38.1% | 36.9 - 41.2 | 163.2 MiB | 163.0 - 163.7 |
+| gateway | managed-postgres | 0.0% | 11.6% | 7.6 - 14.0 | 33.8 MiB | 33.7 - 37.4 |
+| gateway | message-broker | 0.2% | 5.9% | 5.5 - 10.2 | 58.7 MiB | 58.5 - 59.3 |
+| gateway | node-agent | 2.2% (average over the phase) | - | - | 122.3 MiB | 122.0 - 124.5 |
+| gateway | postgres | 0.5% | 7.0% | 6.4 - 10.7 | 78.7 MiB | 78.5 - 79.1 |
+
+docker stats reports CPU as a share of one processor, so 100% is one
+of the 12. The highest sample is a single moment and the median sample
+is typical for the phase.
+
+### Optional measures
+
+| Measure | Samples per run | p50, median of 3 | p50 range | p95, median | p99, median | Highest max | Errors |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| metrics scrape of the control-plane | 100 | 5.3 ms | 5.1 - 5.5 | 10.8 ms | 13.9 ms | 23.2 ms | 0 |
+| metrics scrape of the gateway | 100 | 1.3 ms | 1.1 - 1.4 | 2.6 ms | 3.5 ms | 5.4 ms | 0 |
+| metrics scrape of the broker | 100 | 1.5 ms | 1.5 - 1.6 | 2.5 ms | 3.1 ms | 4.3 ms | 0 |
+| request through the gateway at 40/s while metrics are scraped | 950 | 3.7 ms | 3.6 - 3.7 | 6.5 ms | 8.1 ms | 25.5 ms | 0 |
+| broker publish of one record of 768 bytes | 450 | 4.3 ms | 4.2 - 4.3 | 9.1 ms | 14.0 ms | 22.7 ms | 0 |
+| broker fetch of one record | 450 | 1.1 ms | 1.1 - 1.2 | 2.4 ms | 3.9 ms | 9.9 ms | 0 |
+| broker commit of one offset | 450 | 4.0 ms | 3.9 - 4.2 | 10.1 ms | 18.0 ms | 40.3 ms | 0 |
+| managed database, request until READY | 3 | 1903.4 ms | 1850.7 - 1951.8 | 1938.5 ms | 1938.5 ms | 1963.6 ms | 0 |
+| managed database credentials | 3 | 37.3 ms | 34.0 - 50.8 | 52.1 ms | 52.1 ms | 69.6 ms | 0 |
+
+The release stack runs the broker with sync always, so every publish
+and commit above waits for its fsync. The slowest managed database was READY
+1964 ms after the request.
+
+With all three metrics endpoints scraped five times a second, the
+gateway requests took 3.6 to 3.7 ms at the median against 4.1 to 4.4 ms
+without scraping, so scraping added no measurable time at this load.
+The scraped run came second, after the gateway had already answered
+1000 requests, which may explain why it was not slower; it is not a
+gain from scraping. The metrics are counted on every request whether
+or not an endpoint is scraped, and these runs cannot separate that
+cost from the rest of the request.
+
+Gateway, with the D4.11 settings (16 client threads in the test
+process, 5 s warmup and 20 s of measurement per mode, two nginx
+backends, health probes every second):
+
+| Mode | Requests/s, median of 3 | Range | p50 | p95 | p99 | Errors |
+|---|---:|---:|---:|---:|---:|---:|
+| direct | 881.1 | 830.8 - 911.0 | 2.752 ms | 89.903 ms | 95.079 ms | 0 |
+| round-robin | 1213.3 | 1116.5 - 1300.3 | 7.396 ms | 56.645 ms | 71.215 ms | 0 |
+| active-backup | 701.6 | 689.4 - 717.1 | 8.453 ms | 83.458 ms | 92.794 ms | 0 |
+| rate-limited | 9909.6 | 8957.0 - 10306.7 | 1.136 ms | 4.412 ms | 7.913 ms | 0 |
+
+| Check | Run 1, run 2, run 3 |
+|---|---|
+| Round robin, requests to the first and second backend | 17486/17485; 16371/16371; 15643/15643 |
+| Active-backup, requests to the primary and backup | 18487/0; 18093/0; 18418/0 |
+| Rate limit, accepted of the upper bound, share and refused | 6791 of bound 6826 share 0.9949 refused 199368; 6332 of bound 6365 share 0.9948 refused 191938; 5831 of bound 5861 share 0.9948 refused 173384 |
+| Failover under load: pause to UNHEALTHY, unpause to HEALTHY, requests succeeded and failed | unhealthy 3435 healthy 1523 ok 7844 failed 8; unhealthy 3460 healthy 1506 ok 9295 failed 8; unhealthy 3430 healthy 1515 ok 6809 failed 8 |
+
+The 8 failed requests of each failover run were sent to the paused
+primary before it was reported UNHEALTHY; the gateway does not retry.
+
+Broker, with the D5.12 settings (1024-byte values, 3 s warmup and 10 s
+of measurement, each setting three times per run; the median of the
+three runs and the range of all nine):
+
+| Sync | Partitions | Producers | Records per request | Records/s, median of 3 runs | Range of all 9 | p50 | p99 | Errors |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| always | 1 | 1 | 1 | 235 | 144 - 302 | 3.78 ms | 13.20 ms | 0 |
+| always | 1 | 4 | 1 | 398 | 133 - 440 | 8.01 ms | 29.19 ms | 0 |
+| always | 1 | 16 | 1 | 413 | 360 - 453 | 30.24 ms | 89.86 ms | 0 |
+| always | 4 | 1 | 1 | 291 | 180 - 313 | 3.02 ms | 9.82 ms | 0 |
+| always | 4 | 4 | 1 | 837 | 689 - 855 | 4.17 ms | 13.61 ms | 0 |
+| always | 4 | 16 | 1 | 755 | 643 - 853 | 17.40 ms | 51.92 ms | 0 |
+| always | 4 | 4 | 100 | 43875 | 36442 - 49763 | 8.10 ms | 24.86 ms | 0 |
+| os | 1 | 1 | 1 | 1303 | 958 - 1640 | 0.53 ms | 3.30 ms | 0 |
+| os | 1 | 4 | 1 | 3425 | 2830 - 4365 | 0.89 ms | 3.08 ms | 0 |
+| os | 1 | 16 | 1 | 9384 | 8442 - 12179 | 1.33 ms | 6.57 ms | 0 |
+| os | 4 | 1 | 1 | 1481 | 1190 - 1662 | 0.50 ms | 2.62 ms | 0 |
+| os | 4 | 4 | 1 | 3835 | 3468 - 4536 | 0.89 ms | 2.90 ms | 0 |
+| os | 4 | 16 | 1 | 8840 | 8005 - 10785 | 1.34 ms | 7.38 ms | 0 |
+| os | 4 | 4 | 100 | 132848 | 121645 - 152718 | 2.58 ms | 8.41 ms | 0 |
+
+| Operation | Records or commits/s, median of 3 runs | Range of all 9 | p50 | p99 | Errors |
+|---|---:|---:|---:|---:|---:|
+| fetch 1 | 73983 | 45143 - 84129 | 0.99 ms | 5.48 ms | 0 |
+| fetch 4 | 170712 | 158381 - 185332 | 2.04 ms | 5.66 ms | 0 |
+| fetch 8 | 249315 | 224614 - 252102 | 2.84 ms | 8.11 ms | 0 |
+| commit 1 | 300 | 256 - 326 | 3.02 ms | 7.81 ms | 0 |
+
+Start after SIGKILL with 400000 records, median and range per run:
+1268(962-1500) ms (logs checked 877(588-896) ms); 1069(962-1108) ms (logs checked 645(578-678) ms); 1146(1023-1250) ms (logs checked 751(611-786) ms).
+
+### Repeat and compare
+
+Every measure ran three times with fresh stacks; the ranges above show
+the spread. To compare with D4.11 and D5.12 under the same conditions,
+their commits were built and run again in the same session,
+interleaved with the current source, after the runs above:
+
+| Mode | D4.11 report, 2026-12-17 | D4.11 commit a9314ce today, 2 runs | Current source today, 2 runs |
+|---|---:|---:|---:|
+| direct | 886.7 | 902.8, 1004.1 | 934.9, 875.1 |
+| round-robin | 322.8 | 1155.7, 1192.2 | 1170.1, 1198.5 |
+| active-backup | 400.6 | 750.5, 782.4 | 706.1, 751.6 |
+| rate-limited | 1508.9 | 11306.7, 10657.0 | 10480.2, 10182.8 |
+
+| Setting, records or commits a second | D5.12 report, 2026-12-22 | D5.12 commit 409d980 today | Current source today | Today, current against D5.12 commit |
+|---|---:|---:|---:|---:|
+| publish, sync always, 1 partition, 1 producer, 1 per request | 415 | 264 | 232 | -12% |
+| publish, sync always, 1 partition, 4 producers, 1 per request | 562 | 490 | 386 | -21% |
+| publish, sync always, 1 partition, 16 producers, 1 per request | 571 | 470 | 402 | -14% |
+| publish, sync always, 4 partitions, 1 producer, 1 per request | 380 | 306 | 286 | -6% |
+| publish, sync always, 4 partitions, 4 producers, 1 per request | 1202 | 777 | 854 | +10% |
+| publish, sync always, 4 partitions, 16 producers, 1 per request | 1087 | 694 | 746 | +8% |
+| publish, sync always, 4 partitions, 4 producers, 100 per request | 46538 | 36044 | 42769 | +19% |
+| publish, sync os, 1 partition, 1 producer, 1 per request | 2072 | 1260 | 1452 | +15% |
+| publish, sync os, 1 partition, 4 producers, 1 per request | 4906 | 3459 | 3634 | +5% |
+| publish, sync os, 1 partition, 16 producers, 1 per request | 12311 | 9320 | 9448 | +1% |
+| publish, sync os, 4 partitions, 1 producer, 1 per request | 2139 | 1446 | 1243 | -14% |
+| publish, sync os, 4 partitions, 4 producers, 1 per request | 5071 | 3669 | 3775 | +3% |
+| publish, sync os, 4 partitions, 16 producers, 1 per request | 11709 | 8395 | 8655 | +3% |
+| publish, sync os, 4 partitions, 4 producers, 100 per request | 143174 | 118993 | 126194 | +6% |
+| fetch, 1 consumer | 84799 | 73751 | 74088 | +0% |
+| fetch, 4 consumers | 215835 | 174478 | 168718 | -3% |
+| fetch, 8 consumers | 279394 | 280770 | 248442 | -12% |
+| commit, 1 consumer | 429 | 369 | 371 | +1% |
+
+The D4.11 commit run today matches the current source within the
+spread of the runs, in every mode. The lower D4.11 figures therefore
+came from the conditions of that measurement, not from the code; those
+conditions were not recorded and are not known. The broker shows the
+same: the D5.12 commit run today is below the D5.12 report too, and
+the current source differs from it by -21% to +19%, in both
+directions, which one run per commit cannot separate from the spread
+of the runs. The only broker change since D5.12 is the metrics
+counters.
+
+D6.11 measured deployments started three at a time with packaged
+services, not the release stack, so its durations are not compared.
+
+### Bottlenecks
+
+1. Reconciliation after an Agent restart grows with the containers of
+   the node. DockerWorkloadRuntime.list runs docker container ls and
+   then one docker container inspect per container, one after another,
+   and each call of the Docker client took about 352 ms on this
+   machine. The listing alone, measured with stopped containers created
+   for it:
+
+| Containers | One inspect per container, as list() does | One inspect for all of them |
+|---:|---:|---:|
+| 1 | 656 ms (589 to 720) | 642 ms (613 to 686) |
+| 8 | 3331 ms (2949 to 3585) | 656 ms (638 to 716) |
+| 34 | 11601 ms (10783 to 13481) | 698 ms (623 to 776) |
+
+   With 34 containers this matches the 12088 to 12293 ms measured
+   until reconciliation. One inspect call for all containers stayed
+   below a second. Changing the Agent is not a defect fix under the
+   release scope (ADR-235), so it is recorded as a known limitation.
+2. The idle command poll of 2 s sets the claim wait of every command,
+   and a start, stop or restart cannot finish faster than its claim.
+3. A request through the gateway took 4.1 to 4.4 ms against 1.3 to 1.4 ms
+   directly at this rate. The gateway was the busiest process during
+   the gateway requests, with a median CPU sample of 26 to 29%.
+4. With sync always, a publish of single records waits for its fsync:
+   235 to 837 records a second against 1303 to 9384 with sync os,
+   by setting. Batches of 100 records reached 43875 records a
+   second with sync always.
+5. Reads load the Control Plane and PostgreSQL. During the parallel
+   reads the highest CPU sample of the Control Plane was
+   250 to 356% and of PostgreSQL 123 to 169%, while the other
+   services stayed near idle; the machine was not saturated, so these
+   runs do not show the limit of the reads.
+
+### Performance gate
+
+No performance gate was agreed in D7.00 or in the release design:
+ADR-235 does not count performance as a blocker, and ADR-215 set no
+thresholds for the broker. The measurements block nothing; they
+describe this machine.
+
+### Limitations
+
+- One laptop; the client, the Agent, the stack and the workloads shared
+  its processors. The numbers are not production capacity.
+- The Docker client is installed as a snap on this machine, and one
+  call of it took about 352 ms; the Agent's command and
+  reconciliation times depend on it.
+- Images were present before the runs, so no pull time is included.
+- The deployment, restart and Agent restart measures run one at a time;
+  concurrent deployments queue on the one Agent (see D6.11 and D7.07).
+- The comparison with D4.11 and D5.12 used two runs and one run per
+  commit; it shows that the report figures of those days are not
+  comparable, not a precise difference.
+- The metrics cost is visible only as the difference between two runs
+  of 950 requests at 40 a second.
