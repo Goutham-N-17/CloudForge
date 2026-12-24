@@ -234,7 +234,7 @@ remain future work.
 | Component | Version |
 |---|---|
 | PostgreSQL | 17.12 (locally verified) |
-| PostgreSQL JDBC Driver | 42.7.11 |
+| PostgreSQL JDBC Driver | 42.7.15 (ADR-237) |
 | Hibernate ORM | 6.6.53.Final |
 | HikariCP | 6.3.3 |
 | Flyway | 11.7.2 |

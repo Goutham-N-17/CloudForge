@@ -7121,3 +7121,57 @@ ran twice more on the same build, 118/118 both times.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, fault, concurrency and CLI checks on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 103/103, verify-faults.sh 74/74 and verify-cli.sh 55/55, with the harness, the Agent and every service of the stack on two CPUs |
 | Maven clean verify duration | 5 min 54 s |
+
+D7.08 was merged through pull request #78.
+
+## Release Blocker - Vulnerable Dependencies
+
+The dependency scan prepared for D7.09, Trivy 0.77.0 run offline
+against the Maven repository of a finished build, found known
+vulnerabilities with fixed releases in versions that Spring Boot
+3.5.16 manages. Under ADR-235 that is a security defect and a release
+blocker, so it was reproduced, given regression tests and fixed on its
+own branch before D7.09. ADR-237 records the decision.
+
+| Step | Evidence |
+|---|---|
+| Found | Scan of main dd82c6e: control plane 29 (11 CRITICAL, 9 HIGH, 9 MEDIUM), of them 27 with a fixed release; gateway, broker and Node Agent 11 each (5 HIGH, 6 MEDIUM), all Jackson; no secrets |
+| Reproduced | DependencyVersionsTest in the control plane, gateway, broker and Node Agent, run against main's POM after a clean build: all four classes fail, seven assertions, naming Tomcat 10.1.55.0, PostgreSQL JDBC 42.7.11, jackson-core 2.21.4 in every module and log4j-api 2.24.3 |
+| Fixed | Root POM properties tomcat.version 10.1.63, jackson-bom.version 2.21.10, postgresql.version 42.7.15 and log4j2.version 2.25.6, the newest releases of these lines on Maven Central; no code change |
+| Regression tests | The same four classes, 7 tests, pass; dependency:list resolves the new versions in every module, and the packaged control plane holds tomcat-embed-core-10.1.63, jackson-core and jackson-databind 2.21.10, postgresql-42.7.15 and log4j-api-2.25.6, the shaded gateway, broker and Agent Jackson 2.21.10 |
+| Scan after the fix | Control plane 8 (5 CRITICAL, 2 HIGH, 1 MEDIUM), gateway, broker and Node Agent 0; no secrets. Left: three CRITICAL in spring-webmvc, one HIGH in spring-beans and one HIGH and one MEDIUM in spring-web 6.2.19, fixed only in Spring Framework 7.0.9, and CVE-2026-59414 in spring-boot-autoconfigure and spring-boot-actuator-autoconfigure 3.5.16, without a fix |
+| Remaining advisories | Checked against the source: no XsltView or view rendering (CVE-2026-47884), no Server-Sent Events or functional routes (CVE-2026-47890, CVE-2026-59313), no Spring Security request matchers (CVE-2026-59414), no binding of user-supplied property paths, every handler parameter annotated with a simple type (CVE-2026-59282), no WebFlux or Jetty (CVE-2026-47889), no rendered field errors (CVE-2026-59281); the actuator exposes only health |
+
+The first PostgreSQL assertion read DriverInfo.DRIVER_VERSION
+directly. The compiler copies such a constant into the test class, so
+it reported 42.7.11 even with 42.7.15 on the classpath, which
+dependency:list and the jar's own DriverInfo showed. The test now
+reads the field from the loaded class, and every run of the check
+starts with a clean build.
+
+Spring Boot 4 and Spring Framework 7 are not part of the release: a
+major migration is not the smallest safe fix, and the scan exceptions
+of D7.09 name the remaining advisories with this reasoning.
+
+| Verification | Result |
+|---|---:|
+| New tests | 7, in 4 classes |
+| Maven clean verify tests | 11096 |
+| Passed during clean verify | 11011 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 372 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6793, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit and shutdown | 118/118 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, fault, concurrency and CLI checks on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 103/103, verify-faults.sh 74/74 and verify-cli.sh 55/55, with the harness, the Agent and every service of the stack on two CPUs |
+| Maven clean verify duration | 5 min 5 s |
