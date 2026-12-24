@@ -2785,3 +2785,21 @@ that the locks below protect:
 - Gateway: the rate limit is charged to the TCP peer unless the peer
   is a configured trusted proxy; routes are replaced as a whole, and
   a request cannot name another destination or leave its route.
+
+## D7.08 - Performance Characteristics
+
+scripts/benchmark-release.sh measured the release stack; see D7.08 in
+BENCHMARKS.md. Three properties of the design set its times:
+
+- Commands are pulled. An idle Agent polls every 2 s, so a command
+  waits up to 2 s for its claim; the benchmark measured just below
+  2 s, the upper bound, because each request followed the previous
+  result.
+- Reconciliation reads Docker one container at a time. The inventory
+  is built from docker container ls and one docker container inspect
+  per container of the node, and the Agent starts the inventory only
+  after the listing, so the time to reconcile after a restart grows
+  with the containers the node keeps, including stopped ones.
+- Durability is chosen by the broker's sync policy. With sync always
+  each publish and commit waits for its fsync, which bounds single
+  record publishes; batches share one fsync.

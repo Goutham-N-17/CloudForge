@@ -22,7 +22,7 @@ platform services.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D7.07 - Concurrency and Security Regression.
+Current milestone: D7.08 - Performance Benchmarking.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -430,6 +430,7 @@ schema definitions and persistence invariants.
     |-- scripts/
     |   |-- benchmark-broker.sh
     |   |-- benchmark-gateway.sh
+    |   |-- benchmark-release.sh
     |   |-- cloudforge.sh
     |   |-- demo-broker-consumer.sh
     |   |-- demo-monitoring.sh
@@ -1249,6 +1250,26 @@ through the gateway, and prints one line per measurement.
 BENCHMARK_CONCURRENCY, BENCHMARK_WARMUP_SECONDS and
 BENCHMARK_SECONDS change the load; the defaults are 16, 5
 and 20.
+
+Release benchmark, run on request and not in CI, after a full
+build:
+
+    bash scripts/benchmark-release.sh
+
+It starts the release Compose stack with the managed profile under its
+own project name, ports and volumes, enrolls an Agent on the host and
+measures deployment start, stop and restart (the client wait, and from
+PostgreSQL the claim wait and the execution of each command), Agent
+restarts until the first heartbeat and until reconciliation, Control
+Plane reads one at a time and with 1, 4 and 16 in parallel, requests
+directly and through the gateway at a fixed rate, broker publish,
+fetch and commit, managed database provisioning, the metrics
+endpoints, and the CPU and memory of every process. Every measure
+prints its sample count, p50, p95, p99, maximum and errors; any error
+fails the run. BENCHMARK_DEPLOYMENTS, BENCHMARK_READS,
+BENCHMARK_REQUESTS, BENCHMARK_RATE, BENCHMARK_RECORDS and
+BENCHMARK_DATABASES change the load. It removes only its own project,
+images and workloads. See D7.08 in docs/BENCHMARKS.md.
 
 Surefire text reports are uploaded when available and
 retained for seven days.
