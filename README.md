@@ -22,7 +22,8 @@ platform services.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D7.08 - Performance Benchmarking.
+Current milestone: release blocker, vulnerable dependencies
+(ADR-237), before D7.09 - Finalize CI and Quality Gates.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -1445,6 +1446,12 @@ The project documents 236 architecture decision records, including the Day 03 wo
   share the same local configuration.
 - Production authentication and TLS remain pending.
 - Local infrastructure is not production-hardened.
+- The root POM raises Tomcat, Jackson, the PostgreSQL driver
+  and the Log4j API above the versions Spring Boot 3.5.16
+  manages, because those have known vulnerabilities;
+  DependencyVersionsTest in each executable module guards the
+  versions. The advisories that only Spring Framework 7 fixes
+  and their review against the source are in ADR-237.
 
 ## Project Goal
 

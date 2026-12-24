@@ -6005,3 +6005,50 @@ the released images equal to what the smoke test pulled.
 **Consequence:** Deployment stays manual or local; nothing is
 deployed automatically. Migrations V1 to V8 are forward-only, so a
 rollback of the images after a schema change needs a restored backup.
+
+## ADR-237 - Patched Dependency Versions
+
+**Status:** Accepted
+
+**Date:** 2026-12-24
+
+**Context:** The dependency scan prepared for D7.09, Trivy 0.77.0 run
+offline against the Maven repository of a finished build, found 29
+vulnerabilities in the control plane, 11 of them CRITICAL, and 11 in
+each of the gateway, the broker and the Node Agent. Those with a
+fixed release on the line in use were in embedded Tomcat 10.1.55 (six
+CRITICAL), Jackson 2.21.4 (in all four executables), the PostgreSQL
+driver 42.7.11 and the Log4j API 2.24.3 of the logging bridge. Spring
+Boot 3.5.16, the last release of 3.5, manages these versions. Under
+ADR-235 a known vulnerability with a fixed release is a security
+defect and so a release blocker.
+
+**Decision:** The root POM sets tomcat.version 10.1.63,
+jackson-bom.version 2.21.10, postgresql.version 42.7.15 and
+log4j2.version 2.25.6, the newest releases of these lines.
+DependencyVersionsTest in each executable module fails when an older
+version is resolved. Spring Boot stays on 3.5.16 and Spring Framework
+on 6.2.19, its newest release: Spring Framework 7.0.9 is the only
+release that fixes the remaining Spring advisories, and moving to it
+means Spring Boot 4, a major migration rather than the smallest safe
+fix. The remaining advisories were checked against the source.
+CVE-2026-47884 needs XsltView and view rendering; CVE-2026-47890 and
+CVE-2026-59313 need Server-Sent Events; CVE-2026-59414, still without
+a fix, needs the request matchers of Spring Security;
+CVE-2026-59282 needs binding of user-supplied property paths;
+CVE-2026-47889 needs WebFlux on Jetty; CVE-2026-59281 needs rendered
+field errors. The control plane uses none of them: its REST
+controllers answer JSON from request bodies and annotated simple
+parameters, it has no views, no Spring Security and no WebFlux, and
+the actuator exposes only the health endpoint.
+
+**Rationale:** Releases of the same lines keep the APIs that Spring
+Boot 3.5 was built and tested against, so the full gates can verify
+the change in the release week; a migration to a new major version
+could not be verified to the same standard in that time.
+
+**Consequence:** The scan exceptions of D7.09 name exactly these
+remaining advisories with this reasoning and an expiry. A change that
+adds views, Server-Sent Events, Spring Security or form binding to the
+control plane must review them again; moving to Spring Boot 4 is
+future work.

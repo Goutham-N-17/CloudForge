@@ -84,7 +84,11 @@ orchestration.
 ### Control Plane
 
 The Control Plane is implemented using Java 21,
-Spring Boot 3.5.16 and PostgreSQL.
+Spring Boot 3.5.16 and PostgreSQL. The root POM raises embedded
+Tomcat to 10.1.63, Jackson to 2.21.10, the PostgreSQL driver to
+42.7.15 and the Log4j API to 2.25.6, releases that fix known
+vulnerabilities of the versions Spring Boot 3.5.16 manages; Jackson
+is raised in every executable (ADR-237).
 
 Its responsibilities include:
 
