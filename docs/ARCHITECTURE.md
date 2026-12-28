@@ -2817,8 +2817,8 @@ read-only access to the repository:
     checkout -> ./mvnw clean verify (unit, integration and PostgreSQL
     tests, JaCoCo) -> dependency and secret scan -> coverage summary
     -> jar checksums and artifact -> distributed E2E -> real Docker
-    -> managed databases -> CLI -> release stack -> faults
-    -> concurrency and security -> reports
+    -> managed databases -> CLI -> release stack -> image delivery
+    (D7.10) -> faults -> concurrency and security -> reports
 
 - Supply chain: actions are pinned by commit and the PostgreSQL
   service image by digest; the Maven wrapper checks the SHA-256 of
@@ -2836,3 +2836,32 @@ read-only access to the repository:
 - Any failing step fails the job: no step may continue on error or is
   retried. The findings listing runs also after a failed scan, and
   the reports are uploaded after any failure.
+
+## D7.10 - Image Delivery
+
+The delivery workflow publishes the release images; it never deploys
+them and never runs for pull requests (ADR-236, ADR-239):
+
+    run on main -> jars of the successful CI run of the commit
+    (SHA-256 checked) -> three images, labelled with version and
+    commit -> image scans -> push sha-<commit>, digests recorded
+    -> fresh runner: pull by digest -> release stack verification
+
+    tag v<version> on main -> checks (version, main, CI run)
+    -> version tag copied onto the candidate digests -> fresh runner:
+    pull by digest -> release stack verification
+
+- Provenance: an image carries the commit and the version as labels,
+  its jar is the one CI tested, identified by its checksum, and its
+  digest is recorded in the job summary and an artifact kept 90 days.
+- Immutability: a candidate is never replaced, and a version tag that
+  names other images is never moved.
+- Permissions: the workflow reads the repository; only the candidate
+  and tag jobs may write packages, with the job token; the smoke jobs
+  read them.
+- Tested before trusted: scripts/release-images.sh holds the steps,
+  and scripts/verify-delivery.sh runs it in CI against a registry on
+  127.0.0.1, with the release stack verification of the pulled images.
+- Rollback: start the previous images by digest with the release
+  Compose file; a schema change since then needs the backup of the
+  platform database taken before the upgrade.

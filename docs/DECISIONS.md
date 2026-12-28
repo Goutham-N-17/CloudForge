@@ -6093,3 +6093,59 @@ strict without hiding anything.
 reviewed change of the workflow. An exception that expires fails CI
 until it is reviewed again. Builds with a umask other than 022 produce
 jars with other file modes.
+
+## ADR-239 - Image Delivery Workflow
+
+**Status:** Accepted
+
+**Date:** 2026-12-28
+
+**Context:** ADR-236 publishes the release images to the GitHub
+Container Registry from a workflow that never runs for pull requests,
+and tags the version on the digests that were verified. A publishing
+step that only GitHub can run cannot be tested before it is trusted,
+and a registry tag can be moved after the fact.
+
+**Decision:** .github/workflows/cd.yml runs on request on main and on
+a pushed tag v<version>. Its steps live in scripts/release-images.sh.
+The candidate job takes the jars of the successful CI push run of the
+same commit on main and checks their SHA-256, builds the three images
+labelled with the Maven version and the commit, scans each image with
+Trivy 0.77.0 (secrets and fixable CRITICAL vulnerabilities fail it,
+with the exceptions of .trivyignore.yaml), pushes them as
+ghcr.io/goutham-n-17/cloudforge-SERVICE:sha-<commit> and records their
+digests; a candidate that exists is never replaced. A second job on a
+fresh runner pulls the images by digest and runs the release stack
+verification against them. The tag job accepts only a tag that names
+the Maven version, a release version and a commit on main with a
+successful CI run; it copies each candidate manifest unchanged to the
+version tag and refuses a version tag that names other images; the
+tagged digests are verified the same way. The Dockerfiles install the
+security updates of the Ubuntu packages when an image is built and
+remove the unused pebble binary of the base image, whose Go runtime
+had vulnerabilities with fixed releases; the release stack
+verification checks both. Only the candidate and tag jobs have write
+access to packages, through the job token; nothing runs for pull
+requests. scripts/verify-delivery.sh, a CI step, runs the same script
+against a registry of its own on every push. Deployment stays manual:
+the images are started with infrastructure/release/compose.yml, and a
+rollback starts earlier images by digest.
+
+**Rationale:** Building from the CI jars, which are byte-identical to
+any rebuild from a git checkout (ADR-238), keeps the images equal to
+what the tests ran; copying the manifest keeps the released digests
+equal to what the smoke test pulled. Keeping the steps in a script
+lets every change be tested against a real registry before GitHub runs
+them.
+
+**Consequence:** Jars are byte-identical to those of CI when built
+from a git checkout; a copy of the sources whose files are executable,
+as on a Windows drive, gives the pom.xml inside the common jar another
+file mode. Images are not byte-identical between builds, since the
+package updates and layer times differ, so the digest that was scanned
+and verified is the one recorded and tagged. The jar artifact of a CI
+run is kept seven days, so a candidate is published within seven days
+of the CI run on main, or CI is run again. A failed candidate is
+replaced only by a new commit. Migrations are forward-only: images
+older than the schema of the platform database need the backup taken
+before the upgrade.

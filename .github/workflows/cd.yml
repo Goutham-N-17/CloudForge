@@ -1,0 +1,305 @@
+name: CloudForge Delivery
+
+# Publishes the release images to the GitHub Container Registry.
+# Never runs for pull requests or feature branches (ADR-236, ADR-239):
+#
+# - Run manually on main: the images of the commit are built from the
+#   jars of its successful CI run, scanned, published as candidates
+#   tagged sha-<commit> and then pulled by digest on a fresh runner
+#   for the release stack verification.
+# - Pushing a tag v<version> of a commit on main adds the version tag
+#   to the digests of its candidates, without a rebuild, and verifies
+#   the tagged images the same way.
+#
+# Nothing is deployed: the published images are started by hand with
+# infrastructure/release/compose.yml, see README "Release Startup".
+
+on:
+  workflow_dispatch:
+
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: delivery
+  cancel-in-progress: false
+
+env:
+  IMAGE_PREFIX: ghcr.io/goutham-n-17/cloudforge
+
+# Actions are pinned by commit; the comment names the release.
+jobs:
+  candidate:
+    name: Publish Candidate Images
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    # Write access to packages exists in this job and in the tag job
+    # only; actions: read lets the job find the CI run of the commit.
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+
+    outputs:
+      ci-run: ${{ steps.jars.outputs.run }}
+      version: ${{ steps.jars.outputs.version }}
+      digests: ${{ steps.publish.outputs.digests }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Download the jars of the CI run of this commit
+        id: jars
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-images.sh jars
+
+      - name: Build images
+        id: build
+        run: bash scripts/release-images.sh build
+
+      # The images are scanned before they are published: a secret or a
+      # CRITICAL vulnerability with a fixed release stops the job, except
+      # the advisories reviewed in .trivyignore.yaml (ADR-237). The Java
+      # database identifies the jars inside the images.
+      - name: Scan the Control Plane image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_DB_REPOSITORY: mirror.gcr.io/aquasec/trivy-db:2,ghcr.io/aquasecurity/trivy-db:2
+          TRIVY_JAVA_DB_REPOSITORY: mirror.gcr.io/aquasec/trivy-java-db:1,ghcr.io/aquasecurity/trivy-java-db:1
+        with:
+          version: v0.77.0
+          scan-type: image
+          image-ref: ${{ env.IMAGE_PREFIX }}-control-plane:sha-${{ github.sha }}
+          scanners: vuln,secret
+          severity: CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+          cache-dir: ${{ runner.temp }}/trivy
+          exit-code: '1'
+          format: table
+          timeout: 20m
+
+      - name: Scan the gateway image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+        with:
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: ${{ env.IMAGE_PREFIX }}-gateway:sha-${{ github.sha }}
+          scanners: vuln,secret
+          severity: CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+          cache-dir: ${{ runner.temp }}/trivy
+          exit-code: '1'
+          format: table
+          timeout: 20m
+
+      - name: Scan the message broker image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+        with:
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: ${{ env.IMAGE_PREFIX }}-message-broker:sha-${{ github.sha }}
+          scanners: vuln,secret
+          severity: CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+          cache-dir: ${{ runner.temp }}/trivy
+          exit-code: '1'
+          format: table
+          timeout: 20m
+
+      - name: List the findings of the Control Plane image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+        with:
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: ${{ env.IMAGE_PREFIX }}-control-plane:sha-${{ github.sha }}
+          scanners: vuln
+          cache-dir: ${{ runner.temp }}/trivy
+          exit-code: '0'
+          format: table
+          output: image-findings-control-plane.txt
+          timeout: 20m
+
+      - name: List the findings of the gateway image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+        with:
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: ${{ env.IMAGE_PREFIX }}-gateway:sha-${{ github.sha }}
+          scanners: vuln
+          cache-dir: ${{ runner.temp }}/trivy
+          exit-code: '0'
+          format: table
+          output: image-findings-gateway.txt
+          timeout: 20m
+
+      - name: List the findings of the message broker image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+        with:
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: ${{ env.IMAGE_PREFIX }}-message-broker:sha-${{ github.sha }}
+          scanners: vuln
+          cache-dir: ${{ runner.temp }}/trivy
+          exit-code: '0'
+          format: table
+          output: image-findings-message-broker.txt
+          timeout: 20m
+
+      - name: Summarize image findings
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          {
+            echo '### Image findings, every severity, exceptions not applied'
+            echo '```'
+            cat image-findings-*.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish images and record their digests
+        id: publish
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: bash scripts/release-images.sh publish
+
+      - name: Upload image digests
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: image-digests
+          path: |
+            image-digests.txt
+            image-findings-*.txt
+          if-no-files-found: error
+          retention-days: 90
+
+  candidate-smoke:
+    name: Verify Candidate Images
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: microsoft
+          java-version: '21'
+
+      - name: Verify the published images pulled by digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ needs.candidate.outputs.ci-run }}
+          IMAGE_VERSION: ${{ needs.candidate.outputs.version }}
+          IMAGE_DIGESTS: ${{ needs.candidate.outputs.digests }}
+        run: bash scripts/release-images.sh smoke
+
+  release:
+    name: Tag Release Images
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+
+    outputs:
+      ci-run: ${{ steps.tag.outputs.run }}
+      version: ${{ steps.tag.outputs.version }}
+      digests: ${{ steps.tag.outputs.digests }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Add the version tag to the candidate digests
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: bash scripts/release-images.sh tag
+
+      - name: Upload image digests
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-image-digests
+          path: image-digests.txt
+          if-no-files-found: error
+          retention-days: 90
+
+  release-smoke:
+    name: Verify Release Images
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: microsoft
+          java-version: '21'
+
+      - name: Verify the release images pulled by digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ needs.release.outputs.ci-run }}
+          IMAGE_VERSION: ${{ needs.release.outputs.version }}
+          IMAGE_DIGESTS: ${{ needs.release.outputs.digests }}
+        run: bash scripts/release-images.sh smoke

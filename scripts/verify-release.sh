@@ -21,6 +21,12 @@ set -euo pipefail
 # - ./mvnw -B clean package -DskipTests (or verify) has been run.
 # - Docker Engine with Compose v2 on Linux.
 #
+# Published images: when VERIFY_RELEASE_IMAGES names a file of lines
+# "<module> <repository>@sha256:<digest>", the three images are pulled
+# by digest instead of built, and their labels must name the commit
+# VERIFY_RELEASE_REVISION and the version VERIFY_RELEASE_IMAGE_VERSION
+# (scripts/release-images.sh smoke).
+#
 # The verification removes only its own project: containers,
 # volumes, the network, the images it built and its workloads.
 # ============================================================
@@ -43,6 +49,14 @@ SECOND_HOST_PORT="${VERIFY_RELEASE_SECOND_HOST_PORT:-18293}"
 MANAGED_PORT="${VERIFY_RELEASE_MANAGED_PORT:-15436}"
 NODE_NAME="release-verify-$(cut -c1-8 /proc/sys/kernel/random/uuid)"
 SERVICES=(control-plane gateway message-broker)
+IMAGES_FILE="${VERIFY_RELEASE_IMAGES:-}"
+REVISION="${VERIFY_RELEASE_REVISION:-$(git rev-parse HEAD 2> /dev/null || echo unknown)}"
+LABEL_VERSION="$IMAGE_VERSION"
+PULLED=()
+
+if [[ -n "$IMAGES_FILE" ]]; then
+    LABEL_VERSION="${VERIFY_RELEASE_IMAGE_VERSION:?VERIFY_RELEASE_IMAGE_VERSION is required with VERIFY_RELEASE_IMAGES}"
+fi
 
 echo "============================================================"
 echo "CLOUDFORGE RELEASE VERIFICATION"
@@ -102,6 +116,10 @@ finish() {
     local module
     for module in "${SERVICES[@]}"; do
         docker image rm "$IMAGE_PREFIX-$module:$IMAGE_VERSION" > /dev/null 2>&1 || true
+    done
+    local reference
+    for reference in "${PULLED[@]}"; do
+        docker image rm "$reference" > /dev/null 2>&1 || true
     done
     rm -rf "$WORK_DIR"
 }
@@ -170,9 +188,25 @@ check "refusal names the missing setting" \
 # ============================================================
 
 write_env
-compose build --build-arg REVISION="$(git rev-parse HEAD 2> /dev/null || echo unknown)" \
-    control-plane gateway message-broker > "$WORK_DIR/build.out" 2>&1 \
-    || { tail -20 "$WORK_DIR/build.out"; exit 1; }
+if [[ -n "$IMAGES_FILE" ]]; then
+    for module in "${SERVICES[@]}"; do
+        reference="$(awk -v module="$module" '$1 == module {print $2}' "$IMAGES_FILE")"
+        [[ "$reference" =~ @sha256:[0-9a-f]{64}$ ]] || {
+            echo "ERROR: no digest reference for $module in $IMAGES_FILE."
+            exit 1
+        }
+        PULLED+=("$reference")
+        docker pull --quiet "$reference" > /dev/null
+        check "$module image pulled by digest" \
+            "$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$reference" \
+                | grep -c -x -F -e "$reference" || true)" 1
+        docker tag "$reference" "$IMAGE_PREFIX-$module:$IMAGE_VERSION"
+    done
+else
+    compose build --build-arg REVISION="$REVISION" \
+        control-plane gateway message-broker > "$WORK_DIR/build.out" 2>&1 \
+        || { tail -20 "$WORK_DIR/build.out"; exit 1; }
+fi
 
 for module in "${SERVICES[@]}"; do
     image="$IMAGE_PREFIX-$module:$IMAGE_VERSION"
@@ -184,12 +218,24 @@ for module in "${SERVICES[@]}"; do
         https://github.com/Goutham-N-17/CloudForge
     check "$module image version label" \
         "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" \
-        "$IMAGE_VERSION"
+        "$LABEL_VERSION"
+    check "$module image revision label" \
+        "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" \
+        "$REVISION"
     check "$module image without secrets" \
         "$(docker image inspect --format '{{json .Config.Env}}' "$image" \
             | grep -c -i 'token\|password\|secret' || true)" 0
     check "$module image files limited to the jar" \
         "$(docker run --rm --entrypoint sh "$image" -c 'ls /opt/cloudforge')" "$module.jar"
+    # Security updates of the base image packages are installed and
+    # its unused pebble binary is removed (ADR-239).
+    check "$module image security updates" \
+        "$(docker run --rm --entrypoint sh "$image" -c '
+            dpkg --compare-versions "$(dpkg-query -W -f "\${Version}" libc6)" ge 2.43-2ubuntu2.8 \
+                && dpkg --compare-versions "$(dpkg-query -W -f "\${Version}" passwd)" ge 1:4.17.4-2ubuntu3.2 \
+                && echo installed || echo missing')" installed
+    check "$module image without pebble" \
+        "$(docker run --rm --entrypoint sh "$image" -c 'test -e /usr/bin/pebble && echo present || echo absent')" absent
 done
 
 # ============================================================

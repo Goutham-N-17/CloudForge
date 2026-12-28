@@ -17,6 +17,13 @@ LABEL org.opencontainers.image.title="CloudForge Message Broker" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 
+# Security updates of the Ubuntu packages released after the base
+# image, and no pebble: the service manager of the base image is not
+# used here and carried a vulnerable Go runtime (ADR-239).
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* /usr/bin/pebble
+
 RUN groupadd --system --gid 10001 cloudforge \
     && useradd --system --uid 10001 --gid cloudforge \
        --home-dir /nonexistent --no-create-home \
