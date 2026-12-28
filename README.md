@@ -2,13 +2,27 @@
 
 # CloudForge
 
-CloudForge is a Java-based infrastructure orchestration
-and Platform as a Service (PaaS) project.
+CloudForge is a small platform as a service (PaaS) built in Java 21.
+Running an application means choosing a host with room for it,
+starting its container, routing traffic to it and noticing when
+something fails. CloudForge does this with a Spring Boot Control Plane
+that keeps the desired state in PostgreSQL, Node Agents that run
+containers on Linux hosts through Docker, an HTTP gateway with load
+balancing, health checks and rate limits, and a persistent message
+broker with partitioned topics and consumer-group offsets. Optional
+services provision PostgreSQL databases for projects and export
+metrics.
 
-It is designed to provide centralized infrastructure
-management, distributed command execution, workload
-scheduling, application deployment and supporting
-platform services.
+It is a development-stage platform for one host, verified by the tests
+and scripts named below; it is not a production-hardened PaaS.
+
+| Start here | |
+|---|---|
+| See it work | [Quick Start](#quick-start), then [docs/DEMO.md](docs/DEMO.md) |
+| What is verified | [Verified Features](#verified-features) and [Latest Verification Baseline](#latest-verification-baseline) |
+| Run it | [Release Startup](#release-startup) and [docs/OPERATIONS.md](docs/OPERATIONS.md) |
+| When something goes wrong | [Troubleshooting](#troubleshooting) |
+| How it works | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md) |
 
 ## Development Status
 
@@ -22,7 +36,7 @@ platform services.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D7.10 - Finalize Continuous Delivery and Image Publishing.
+Current milestone: D7.11 - Documentation, Demo and Portfolio Evidence.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -39,26 +53,28 @@ semantics in ADR-213 and the header time limit in ADR-214.
 
 | Verification | Result |
 |---|---:|
-| Automated tests passed | 11076 |
-| Test suites | 367 |
+| Maven clean verify: tests run | 11099 |
+| Passed | 11014 |
+| Skipped during clean verify, each run by its own gate | 85: managed databases 27, distributed E2E 28, real Docker 28, benchmarks 2 |
+| Failures and errors | 0 |
+| Test suites | 373 |
 | Distributed end-to-end tests | 28/28 |
-| Real Docker runtime tests | 28/28 |
-| Managed database tests on disposable instances | 62 in 7 suites |
-| Test failures | 0 |
-| Test errors | 0 |
-| Skipped tests | 2, the on-request benchmarks |
+| Real Docker runtime tests | 28/28 on Docker 29.10.0 and on 29.4.1 |
+| Managed database tests | 27/27 |
+| Release stack checks (verify-release.sh) | 112/112 |
+| Image delivery checks (verify-delivery.sh) | 42/42 |
+| Fault and recovery checks (verify-faults.sh) | 74/74 |
+| Concurrency, security and stability checks (verify-concurrency.sh) | 3 x 105/105 |
+| Command-line client checks (verify-cli.sh) | 55/55 |
+| Release demonstration (demo-release.sh) | 3 runs, 23/23 each |
 | Database migrations | 8 |
 | Application database tables | 18 |
-| Executable artifact integrity | 4/4 |
-| Workload lifecycle demonstration | 3/3 runs |
-| Broker consumer demonstration | 3/3 runs |
-| Monitoring demonstration | 1/1 run, after 3 runs in D6.11 |
-| RAID 1 prototype on loop-backed files | 14/14 checks |
-| Gateway benchmark tolerances of D4.11 | Passed |
-| Scoped security review | Passed |
+| RAID 1 prototype on loop-backed files, experimental | 14/14 checks |
 
-The final local engineering acceptance was performed
-on 2026-12-23 (IST).
+The release, delivery, fault, concurrency and CLI checks also ran
+with every process on two processors, like the CI runner. These are
+the gates of D7.10 on 2026-12-28; CI runs the same tests and scripts
+for every push and pull request.
 
 See [Benchmarks](docs/BENCHMARKS.md) for detailed
 verification evidence and measurement limitations.
@@ -176,10 +192,14 @@ and WORKLOAD_RESTART.
   Prometheus and Grafana with alert rules.
 - A RAID 1 prototype on loop-backed test files.
 
-### Planned
+### Not in the release
 
-- Automatic storage orchestration and redundancy.
-- Production-scale high availability.
+- VM provisioning, a web dashboard, multi-node high availability and
+  automatic deployment.
+- Automatic storage orchestration; the RAID 1 prototype stays an
+  experiment run by hand as root.
+- TLS: the services listen on 127.0.0.1 only and need a TLS proxy
+  before being exposed.
 
 ### Release Scope
 
@@ -199,6 +219,37 @@ excluded capabilities are no release guarantee.
 CloudForge remains a development-stage infrastructure
 platform and is not represented as a production-hardened
 PaaS.
+
+### Verified Features
+
+| Feature | Verified by |
+|---|---|
+| Enrollment with one-time tokens, node credentials, heartbeats and health | Control Plane and Agent tests; distributed E2E; verify-release.sh |
+| Durable commands with leases, bounded retries and stale-result rejection | Command engine tests; E2E with a fault proxy; verify-faults.sh (Agent killed) |
+| Capacity-aware scheduling with CPU, memory and port reservations, idempotent deployments | Scheduler and deployment tests; verify-concurrency.sh races |
+| Docker workloads with enforced CPU, memory and process limits | Real Docker gate on two Docker versions; verify-release.sh |
+| Reconciliation of node inventories after restarts and outages | Reconciliation tests; verify-faults.sh |
+| Gateway: round robin, active-backup, health checks, failover, rate limits | Gateway tests; verify-release.sh; verify-faults.sh; demo-release.sh |
+| Broker: partitioned logs, crash recovery, consumer-group offsets | Broker tests and fault tests; verify-release.sh; verify-faults.sh |
+| Managed PostgreSQL databases, credentials, deletion, storage accounting (optional) | Managed database gate on real PostgreSQL 17; verify-release.sh; verify-faults.sh |
+| Metrics, request IDs, audit events (optional) | Packaged runtime checks; verify-release.sh |
+| Release stack, command-line client, image delivery | verify-release.sh, verify-cli.sh, verify-delivery.sh, demo-release.sh |
+
+## Quick Start
+
+On Linux x86_64 with Docker Engine 29 (Compose v2), Java 21, curl,
+python3, openssl and ss, from a git checkout:
+
+```bash
+./mvnw -B clean package -DskipTests
+bash scripts/demo-release.sh
+```
+
+The demonstration starts the release stack, enrolls this host,
+deploys two backends, reaches them through the gateway, shows the rate
+limit and a failover, uses the broker, and removes everything again;
+see [docs/DEMO.md](docs/DEMO.md). To run the stack yourself, follow
+[Release Startup](#release-startup).
 
 
 ## Architecture
@@ -435,6 +486,7 @@ schema definitions and persistence invariants.
     |   |-- demo-broker-consumer.sh
     |   |-- demo-monitoring.sh
     |   |-- demo-raid-redundancy.sh
+    |   |-- demo-release.sh
     |   |-- demo-workload-lifecycle.sh
     |   |-- inspect-raid-feasibility.sh
     |   |-- release-images.sh
@@ -473,11 +525,17 @@ Advanced infrastructure services remain planned components.
 
 - Java 21 LTS.
 - Git.
-- Docker Engine and Docker Compose.
+- Docker Engine with Docker Compose v2; verified with Docker
+  29.10.0 and 29.4.1.
+- For the release, demonstration and verification scripts: Linux
+  x86_64 (verified on Ubuntu 24.04 in WSL2 and on the CI runner)
+  with bash, curl, python3, openssl and ss.
 - Windows PowerShell and Ubuntu WSL2 for the verified
   local development environment.
 
-The Maven Wrapper is included in the repository.
+The Maven Wrapper is included in the repository. Build from a git
+checkout: copies of the sources with other file modes give jars that
+differ from the ones CI records.
 
 ## Environment Configuration
 
@@ -1519,8 +1577,27 @@ for detailed verification and delivery history.
 | Final Day 06 engineering acceptance | Passed |
 | Day 06 documentation and technical handoff | Completed |
 | Managed infrastructure and monitoring | Completed |
-| Application deployment | Planned |
-| Advanced platform services | Planned |
+| Release scope, stack, command-line client and verification gates | Completed |
+| CI quality gates and image delivery | Completed |
+| Documentation, demonstration and portfolio | Completed |
+| Release v1.0.0 | In progress |
+
+## Troubleshooting
+
+| Symptom | Cause and remedy |
+|---|---|
+| docker compose stops with "VARIABLE is required" | A required value of infrastructure/release/.env is empty; the message names it. See [docs/OPERATIONS.md](docs/OPERATIONS.md#configuration) |
+| A script stops with "port N is in use" | Another process listens there. The release scripts take other ports through their variables, for example DEMO_SERVER_PORT, VERIFY_RELEASE_SERVER_PORT or VERIFY_DELIVERY_REGISTRY_PORT |
+| A service container restarts and then exits | An invalid setting: the service stops and names the variable in docker compose logs SERVICE (the broker with exit code 2); fix .env and run up -d --wait |
+| Control Plane readiness answers 503 | The platform database cannot be reached; readiness returns to 200 once it is back |
+| The gateway answers 404 ROUTE_NOT_FOUND | No running deployment of that project and application; a stopped deployment leaves the route list |
+| The gateway answers 503 NO_HEALTHY_BACKEND | Every backend of the route fails its health check; forwarding resumes about 3 s after one recovers |
+| The gateway answers 429 | The client exceeded its rate limit; wait for the seconds of Retry-After |
+| A deployment is refused with 409 NO_SUITABLE_NODE | No READY node has the CPU, memory or port free; the message counts the nodes by reason, for example {INSUFFICIENT_CPU=1} |
+| Commands stay PENDING after a Control Plane or Agent restart | The node accepts commands again with its next heartbeat, within about 10 s; after an Agent outage it is reconciled first. Check that the Agent runs (scripts/cloudforge.sh enroll prints its log file) |
+| Deployments and reconciliation are slow | Each call of a snap-installed Docker client took about 350 ms on the development machine; reconciliation inspects containers one by one (docs/BENCHMARKS.md, D7.08) |
+| Jars differ from the checksums recorded by CI | Build from a git checkout with umask 022; copies of the sources with other file modes give other bytes |
+| A local Trivy image scan times out | The first scan downloads the Java database of about 1 GB, and the download counts against --timeout; run it once with a longer timeout |
 
 ## Documentation
 
@@ -1533,8 +1610,11 @@ for detailed verification and delivery history.
 | [Development Progress](docs/DEVELOPMENT_PROGRESS.md) | Development milestones and verification |
 | [Benchmarks](docs/BENCHMARKS.md) | Measured build and performance observations |
 | [Daily Handoff](docs/DAILY_HANDOFF.md) | Development handoff and next milestone prerequisites |
+| [Operations](docs/OPERATIONS.md) | Configuration, health, failures and recovery, backup and restore, cleanup |
+| [Demonstration](docs/DEMO.md) | The reproducible release demonstration and its measured runs |
+| [Portfolio Notes](docs/PORTFOLIO.md) | Measured results for a resume and an interview |
 
-The project documents 236 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions, the Day 06 managed infrastructure decisions and the Day 07 release decisions.
+The project documents 239 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions, the Day 06 managed infrastructure decisions and the Day 07 release decisions.
 
 ## Security and Development Notes
 
@@ -1567,6 +1647,14 @@ systems concepts, automated testing, documentation
 and continuous integration.
 
 ---
+
+## Development History
+
+The sections below were written at each checkpoint of development and
+are kept as written: their test counts, statuses, limitations and next
+steps describe that day, not the release. The current state is
+described above, in docs/ and in
+[docs/DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT_PROGRESS.md).
 
 ## Security Foundation Implementation Checkpoint
 

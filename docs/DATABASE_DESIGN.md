@@ -9,15 +9,16 @@ persistent relational database for its Control Plane.
 The implemented database stores node identity, lifecycle
 state, authentication credentials, historical resource
 metrics, durable commands, command execution attempts,
-applications, workloads and resource reservations.
+applications, workloads, resource reservations, project
+tokens, managed databases, storage accounting and audit events.
 
 The Node Agent communicates with the Control Plane
 through REST APIs and does not directly access PostgreSQL.
 
-The final Day 02 database baseline was verified on
-2026-12-14 (IST).
+The release baseline below was read from the PostgreSQL system
+catalogs of a database migrated by Flyway on 2026-12-28 (D7.11).
 
-Current application schema version: V7.
+Current application schema version: V8.
 
 ### 1.1 Current Schema Inventory
 
@@ -40,9 +41,10 @@ Current application schema version: V7.
 | managed_databases | Requested databases and their lifecycle | 20 | 15 | 7 |
 | storage_pools | Storage pool of the managed instance | 6 | 6 | 2 |
 | storage_allocations | Capacity reserved by each managed database | 12 | 13 | 5 |
-| Total | | 185 | 158 | 64 |
+| audit_events | Audited requests of operators and projects | 10 | 7 | 3 |
+| Total | | 195 | 165 | 67 |
 
-Application tables: 17.
+Application tables: 18.
 
 The inventory was obtained directly from the PostgreSQL
 system catalogs using a read-only transaction.
@@ -71,7 +73,8 @@ application schema inventory counts.
 | managed_databases | 1 | 1 | 3 | 10 | 15 |
 | storage_pools | 1 | 0 | 1 | 4 | 6 |
 | storage_allocations | 1 | 3 | 2 | 7 | 13 |
-| Total | 17 | 18 | 21 | 102 | 158 |
+| audit_events | 1 | 0 | 0 | 6 | 7 |
+| Total | 18 | 18 | 21 | 108 | 165 |
 
 The constraint inventory represents entries in
 PostgreSQL pg_constraint.
@@ -83,18 +86,18 @@ inventory.
 The index inventory includes constraint-backed indexes,
 partial indexes and independently defined indexes.
 
-The 64 indexes must not be interpreted as 64 additional
+The 67 indexes must not be interpreted as 64 additional
 performance optimization indexes.
 
 ### 1.3 Database Evolution
 
-| Database object | Day 01 V1 baseline | Day 02 V3 baseline | Day 03 V4 | D6.01 V5 | D6.03 V6 | D6.05 V7 |
-|---|---:|---:|---:|---:|---:|---:|
-| Application tables | 4 | 6 | 13 | 15 | 15 | 17 |
-| Application columns | 53 | 84 | 141 | 166 | 167 | 185 |
-| Named constraints | 37 | 73 | 119 | 138 | 139 | 158 |
-| Database indexes | 15 | 26 | 47 | 57 | 57 | 64 |
-| Successful Flyway migrations | 1 | 3 | 4 | 5 | 6 | 7 |
+| Database object | Day 01 V1 baseline | Day 02 V3 baseline | Day 03 V4 | D6.01 V5 | D6.03 V6 | D6.05 V7 | D6.10 V8 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Application tables | 4 | 6 | 13 | 15 | 15 | 17 | 18 |
+| Application columns | 53 | 84 | 141 | 166 | 167 | 185 | 195 |
+| Named constraints | 37 | 73 | 119 | 138 | 139 | 158 | 165 |
+| Database indexes | 15 | 26 | 47 | 57 | 57 | 64 | 67 |
+| Successful Flyway migrations | 1 | 3 | 4 | 5 | 6 | 7 | 8 |
 
 Day 02 introduced durable command and execution-attempt
 persistence.
@@ -106,7 +109,9 @@ Day 03 adds seven application and workload tables. The full
 V4 design is documented in the D3.04 section below.
 
 D6.01 adds two tables for project tokens and managed databases,
-documented in the D6.01 section below.
+documented in the D6.01 section below. D6.05 adds the storage
+pool and its allocations, and D6.10 the audit events; Day 07 adds
+no migration.
 
 ### 1.4 Entity Relationships
 
@@ -127,9 +132,17 @@ erDiagram
     WORKLOADS ||--o{ RESOURCE_RESERVATIONS : holds
     WORKLOADS ||--o{ WORKLOAD_EVENTS : records
     WORKLOADS |o--o{ COMMANDS : "targeted by"
+    PROJECTS ||--o{ STORAGE_ALLOCATIONS : reserves
+    MANAGED_DATABASES ||--o| STORAGE_ALLOCATIONS : "sized by"
+    STORAGE_POOLS ||--o{ STORAGE_ALLOCATIONS : provides
+    AUDIT_EVENTS {
+        string project_name "no foreign key, kept after deletion"
+    }
 ```
 
-The diagram summarizes logical relationships.
+The diagram summarizes logical relationships. It shows the 18
+foreign keys of the catalog; audit events refer to projects by
+name only, so that the history outlives the project.
 
 Detailed foreign key definitions, deletion restrictions,
 unique constraints and lifecycle invariants remain
@@ -226,7 +239,9 @@ persistence for:
 
 Production backup, disaster recovery, replication,
 capacity planning and high-availability verification
-remain future work.
+remain future work. The backup and restore of the release
+stack, and their limits, are described in
+[OPERATIONS.md](OPERATIONS.md#backup-and-restore).
 
 
 ## 2. Technology Stack

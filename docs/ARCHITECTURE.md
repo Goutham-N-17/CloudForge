@@ -4,68 +4,117 @@
 ## Architecture Style
 
 CloudForge uses a modular monolith Control Plane with
-independently deployed Node Agent processes.
+independently deployed Node Agent processes, and two
+independent services in front of and beside the workloads: an
+HTTP gateway and a message broker.
 
 The Control Plane owns authoritative infrastructure,
-authentication, node lifecycle and durable command state.
+authentication, node lifecycle, deployment and durable command
+state in PostgreSQL.
 
 Node Agents initiate communication with the Control
-Plane through REST APIs and periodic command polling.
-
-The current architecture is container-first in its
-planned workload orchestration model. The Node Agent module
-contains a Docker runtime adapter, but the Control Plane
-cannot request container operations yet.
+Plane through REST APIs and periodic command polling, and run
+the workloads as Docker containers on their host.
 
 ## Current Architecture Baseline
 
-The final Day 02 local engineering acceptance was
-completed on 2026-12-14 (IST).
-
-Day 02 implements the foundational distributed command
-execution infrastructure required for subsequent workload
-orchestration.
-
-Final documentation, technical handoff and GitHub
-delivery remain separate milestone closure activities.
+This section and the sections up to Verification Baseline describe
+the release candidate of Day 07 (D7.11, 2026-12-28). The sections
+after them are kept as written at each checkpoint.
 
 ### System Architecture
 
 ```mermaid
 flowchart TD
-    OP[Trusted Local Operator]
-    NA[Independent Node Agent]
+    OP[Operator: scripts/cloudforge.sh or HTTP]
+    PT[Project clients with project tokens]
+    U[Users of the applications]
+    PC[Producers and consumers]
 
     subgraph CP[Control Plane - Modular Monolith]
-        API[REST API Boundary]
-        AUTH[Authentication and Enrollment]
-        NODE[Node Lifecycle Management]
-        CMD[Durable Command Engine]
-        SCHED[Background Schedulers]
-        PERSIST[Persistence Layer]
-
-        API --> AUTH
+        API[REST API, bearer authentication, audit]
+        NODE[Enrollment, credentials, heartbeats, node health]
+        DEP[Deployments, scheduling, reservations]
+        CMD[Durable command engine with leases]
+        REC[Status reports and inventory reconciliation]
+        PROV[Managed databases and storage, optional]
+        MON[Metrics sampler, optional]
         API --> NODE
-        API --> CMD
-
-        AUTH --> PERSIST
-        NODE --> PERSIST
-        CMD --> PERSIST
-        SCHED --> NODE
-        SCHED --> CMD
+        API --> DEP
+        API --> PROV
+        DEP --> CMD
+        REC --> DEP
     end
 
-    OP --> AUTH
-    NA -->|Enrollment and Heartbeats| API
-    NA -->|Command Claims and Results| API
+    subgraph NA[Node Agent on each Linux host]
+        POLL[Heartbeats, command polling, results]
+        RT[Docker runtime adapter]
+        ID[Persistent identity file]
+    end
 
-    NA --> ID[Persistent Agent Identity]
-    NA --> RES[Linux Resource Collection]
-    NA --> EXEC[NO_OP Execution]
+    OP --> API
+    PT --> API
+    POLL -->|claims, results, status, inventory| API
+    RT --> WL[Workload containers, 127.0.0.1:HOST_PORT]
+    POLL --> RT
+    POLL --> ID
 
-    PERSIST --> PG[(PostgreSQL)]
-    F[Flyway Migrations] --> PG
+    GW[Gateway] -->|polls routes| API
+    U --> GW
+    GW -->|round robin or active-backup, health checks, rate limits| WL
+
+    PC --> BR[Message broker]
+    BR --> BD[(Partition logs and offsets on disk)]
+
+    CP --> PG[(PostgreSQL: 18 tables, Flyway V1 to V8)]
+    PROV --> MPG[(Managed PostgreSQL instance)]
 ```
+
+### Main Flows
+
+| Flow | Path |
+|---|---|
+| Enrollment | Operator issues a one-time token; the Agent registers with it, receives a node credential and stores its identity; later starts reuse the identity |
+| Deployment | The operator posts a deployment; under the application and node locks the Control Plane picks a READY node with free CPU, memory and port, reserves them and creates a WORKLOAD_START command in one transaction |
+| Execution | The Agent claims the oldest eligible command with a lease token, runs the container with its limits and posts the result; a result with an old lease is refused |
+| Observation | The Agent posts status changes and periodic full inventories; the Control Plane records the observed state and reconciles a node that was unreachable before it accepts work again |
+| Access | The gateway polls the route table of running deployments and forwards each request to a healthy backend, after its rate limit |
+| Messaging | Producers append records to partition logs; consumers fetch them and commit offsets per group; the broker shares no state with the Control Plane |
+| Managed databases | A project token requests a database; a worker creates its role and database on the managed instance and accounts its storage |
+
+### Transaction Boundaries
+
+| Operation | One transaction holds |
+|---|---|
+| Node registration | Token consumption, node row and its credential |
+| Deployment | Idempotency lookup, placement, reservations, deployment, workload and its start command |
+| Stop and restart | Node and workload locks, the check for an active command, the new command |
+| Command claim | The selected command (FOR UPDATE SKIP LOCKED) and its new attempt with lease |
+| Command result | Attempt and lease validation, the command outcome, the workload state and the release of reservations |
+| Lease recovery | Expiry of the attempt and the retry or failure of the command |
+| Audit event | Its own transaction after the answer, so a rolled-back request is still audited |
+
+Locks are taken in one order: application, then node, then workload.
+Claims, results and lease recovery lock the node too, so the latest
+command of a node cannot change while a new one is added. Limits of
+project tokens and managed databases lock the project row (D7.07).
+
+### Failure Semantics
+
+| Failure | Behaviour |
+|---|---|
+| Agent stops | Workloads keep running; the node becomes SUSPECT, then UNREACHABLE with reconciliation required; its commands wait as PENDING and run once after the Agent returns and reports its inventory |
+| Agent dies between claim and result | The lease ends, the command is retried up to its attempt limit, and a late result of the old attempt is refused |
+| Container removed or killed | The next report records ABSENT or EXITED; the desired state stays, and the operator stops or restarts the deployment |
+| Control Plane down | Running workloads and the gateway's last routes keep serving; after the restart nodes accept work with their next heartbeat and outstanding commands complete |
+| Backend unhealthy | After three failed probes the gateway stops sending to it; with no healthy backend it answers 503 NO_HEALTHY_BACKEND |
+| Broker stopped or crashed | Acknowledged records and commits survive; an incomplete record at the end of a log is cut off at start, a damaged complete one quarantines the partition |
+| Managed instance down | The provisioning worker spends no attempt while it cannot reach the instance and retries with growing delays afterwards |
+
+External side effects are at least once: a command can be executed
+again after an uncertain outcome, and the Agent's operations are
+written to be repeatable. Verified by scripts/verify-faults.sh and the
+tests named in D7.06.
 
 ## Implemented Components
 
@@ -319,7 +368,7 @@ so an outage of the broker does not affect deployments.
 ### Durable Persistence
 
 PostgreSQL stores authoritative infrastructure state
-using six application tables:
+in 18 application tables:
 
 | Table | Responsibility |
 |---|---|
@@ -335,12 +384,15 @@ using six application tables:
 | workloads | Placement, desired and observed state |
 | resource_reservations | Reserved node capacity and ports |
 | workload_events | History of observed state changes |
+| project_access_tokens | Hashes of tokens that act for a project |
+| managed_databases | Requested databases and their lifecycle |
+| storage_pools, storage_allocations | Storage of the managed instance and each database's share |
+| audit_events | Audited requests of operators and projects |
 
 The schema is managed through immutable Flyway
-migrations V1 to V4.
-
-The isolated test database has been verified at schema
-version V4. The workload_events table is not used yet.
+migrations V1 to V8; see
+[DATABASE_DESIGN.md](DATABASE_DESIGN.md) for the relationships
+and the catalog counts.
 
 ### Background Schedulers
 
@@ -349,6 +401,10 @@ The Control Plane implements scheduled processing for:
 - Node health monitoring.
 - Historical metric retention.
 - Command expiration and execution lease recovery.
+- Provisioning of managed databases and measurement of their
+  storage, when the managed profile is enabled.
+- Sampling of operational metrics, when monitoring is enabled.
+- Deletion of audit events after their retention.
 
 Scheduler operations remain subject to their configured
 enablement, transaction boundaries and processing limits.
@@ -663,26 +719,35 @@ lease validity, command expiration and retry policy.
   every API request before matching a resource.
 - The broker data directory must be private to the broker user;
   symbolic links in its path are refused.
+- A project token acts for one project only; only its hash is
+  stored. Issuing and revoking project tokens, creating and deleting
+  managed databases and issuing their credentials are audited
+  without tokens, passwords or request bodies.
+- The gateway charges its rate limit to the TCP peer unless the peer
+  is a configured trusted proxy, and a request cannot name another
+  destination than its route.
+- In the release stack every service listens on 127.0.0.1 only and
+  the images run as an unprivileged user; the Agent is not given
+  to a container because the Docker socket would hand over the host.
 
 The local development configuration is not a
 production security deployment.
 
-## Planned Components
+## Not in the Release
 
 - Replacement of a deployment by a newer release.
-- Database provisioning.
-- Monitoring dashboards.
-- Broker topics, publishing, fetching, offsets and recovery
-  (D5.02 to D5.12).
 - Events of the Control Plane published to the broker through a
   transactional outbox.
-- Storage orchestration and redundancy.
+- Storage orchestration and redundancy; the RAID 1 prototype is an
+  experiment run by hand.
 - Distributed coordination and high availability.
+- VM provisioning and a web dashboard.
 
 ## Current Limitations
 
-- One operator token protects the deployment API. There are
-  no users or roles.
+- One operator token protects the deployment API; project tokens
+  act only for the managed databases and storage of their project.
+  There are no users or roles.
 - An Agent executes one command at a time.
 - Exactly-once external side effects are not guaranteed.
 - Unknown or unsafe execution outcomes require
@@ -693,9 +758,11 @@ production security deployment.
   but does not stop new starts on the node.
 - Automatic operating-system-level Agent process
   restart is not implemented.
-- Full Control Plane outage recovery has not been
-  independently verified through system-level
-  fault injection.
+- A killed Control Plane is verified to recover on one host
+  (verify-faults.sh); a replicated Control Plane is not part of
+  the release.
+- Reconciliation inspects containers one at a time, so its time
+  grows with the containers of a node (BENCHMARKS.md, D7.08).
 - Distributed scheduler leader election remains
   future work.
 - Production TLS deployment and administrative
@@ -709,20 +776,22 @@ production security deployment.
 
 | Verification | Result |
 |---|---:|
-| Automated tests passed | 11076 |
-| Automated test suites | 367 |
+| Maven clean verify: tests run / passed | 11099 / 11014 |
+| Skipped during clean verify, each run by its own gate | 85 |
+| Failures and errors | 0 |
+| Test suites | 373 |
 | Distributed E2E tests | 28/28 |
-| Real Docker runtime tests | 28/28 |
-| Managed database tests on disposable instances | 62 in 7 suites |
-| Test failures | 0 |
-| Test errors | 0 |
-| Skipped tests | 2, the on-request benchmarks |
+| Real Docker runtime tests | 28/28 on two Docker versions |
+| Managed database tests | 27/27 |
+| Release stack checks | 112/112 |
+| Image delivery checks | 42/42 |
+| Fault and recovery checks | 74/74 |
+| Concurrency and security checks | 3 x 105/105 |
+| Command-line client checks | 55/55 |
 | Database migrations | 8 |
-| Executable artifact integrity | 4/4 |
-| Workload lifecycle demonstration | 3/3 runs |
-| Monitoring demonstration | 1/1 run, after 3 runs in D6.11 |
-| Gateway benchmark tolerances | Passed |
-| Scoped security review | Passed |
+
+These are the gates of D7.10 (2026-12-28); the README lists the
+skipped tests by gate.
 
 Detailed verification measurements and their limitations
 are recorded in [BENCHMARKS.md](BENCHMARKS.md).
