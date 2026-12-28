@@ -1,5 +1,6 @@
 package com.cloudforge.gateway.proxy;
 
+import com.cloudforge.gateway.RefusedPort;
 import com.cloudforge.gateway.backend.Backend;
 import com.cloudforge.gateway.backend.BackendRegistry;
 import com.cloudforge.gateway.backend.RouteTable;
@@ -210,7 +211,9 @@ class FailoverIntegrationTest {
 
         RecordingBackend first = backend("first");
         Backend firstBackend = route(first, 0);
-        Backend silent = new Backend(UUID.randomUUID(), unusedPort(), T0.plusSeconds(1));
+        RefusedPort refused = new RefusedPort();
+        resources.add(refused);
+        Backend silent = new Backend(UUID.randomUUID(), refused.port(), T0.plusSeconds(1));
 
         start(new RoundRobinStrategy(), firstBackend, silent);
         awaitState(firstBackend, HealthState.HEALTHY);
@@ -314,11 +317,5 @@ class FailoverIntegrationTest {
         return backend.received().stream()
                 .filter(received -> !PROBE_AGENT.equals(received.header("User-Agent")))
                 .count();
-    }
-
-    private static int unusedPort() throws IOException {
-        try (java.net.ServerSocket socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
-            return socket.getLocalPort();
-        }
     }
 }

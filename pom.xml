@@ -27,6 +27,11 @@
         <java.version>21</java.version>
         <maven.compiler.release>${java.version}</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Same sources, same jar bytes: entries carry this time. -->
+        <project.build.outputTimestamp>2026-12-23T00:00:00Z</project.build.outputTimestamp>
+        <jacoco.version>0.8.16</jacoco.version>
+        <!-- Filled by JaCoCo; modules add their own agents after it. -->
+        <argLine></argLine>
         <!-- Newer releases than those of Spring Boot 3.5.16, which fix
              known vulnerabilities (ADR-237); DependencyVersionsTest in
              each module fails if an older version comes back. -->
@@ -43,5 +48,32 @@
         <module>gateway</module>
         <module>message-broker</module>
     </modules>
+
+    <build>
+        <plugins>
+            <!-- Coverage report of the unit and integration tests in
+                 target/site/jacoco; it enforces no threshold. -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 
 </project>

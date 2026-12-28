@@ -1,5 +1,7 @@
 package com.cloudforge.gateway.backend;
 
+import com.cloudforge.gateway.RefusedPort;
+
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -9,7 +11,6 @@ import org.junit.jupiter.api.Timeout;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -119,14 +120,12 @@ class ControlPlaneRouteSourceTest {
     @Test
     void shouldReportAnUnreachableControlPlane() throws Exception {
 
-        int closedPort;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            closedPort = socket.getLocalPort();
-        }
-        source = new ControlPlaneRouteSource(URI.create("http://127.0.0.1:" + closedPort), TOKEN,
-                Duration.ofSeconds(1), Duration.ofSeconds(2));
+        try (RefusedPort refused = new RefusedPort()) {
+            source = new ControlPlaneRouteSource(URI.create("http://127.0.0.1:" + refused.port()), TOKEN,
+                    Duration.ofSeconds(1), Duration.ofSeconds(2));
 
-        assertFailure("The Control Plane could not be reached");
+            assertFailure("The Control Plane could not be reached");
+        }
     }
 
     @Test

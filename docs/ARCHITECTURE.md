@@ -2807,3 +2807,32 @@ BENCHMARKS.md. Three properties of the design set its times:
 - Durability is chosen by the broker's sync policy. With sync always
   each publish and commit waits for its fsync, which bounds single
   record publishes; batches share one fsync.
+
+## D7.09 - Build and Verification Pipeline
+
+One GitHub Actions job builds and verifies every revision of a feature
+branch, a pull request to main and main itself, on Ubuntu 24.04 with
+read-only access to the repository:
+
+    checkout -> ./mvnw clean verify (unit, integration and PostgreSQL
+    tests, JaCoCo) -> dependency and secret scan -> coverage summary
+    -> jar checksums and artifact -> distributed E2E -> real Docker
+    -> managed databases -> CLI -> release stack -> faults
+    -> concurrency and security -> reports
+
+- Supply chain: actions are pinned by commit and the PostgreSQL
+  service image by digest; the Maven wrapper checks the SHA-256 of
+  the distribution; dependency versions are fixed, without ranges or
+  outside snapshots.
+- Scan: Trivy reads the POMs offline against the Maven repository of
+  the build and fails on secrets and on fixable CRITICAL
+  vulnerabilities, apart from the reviewed, expiring exceptions of
+  .trivyignore.yaml (ADR-237, ADR-238). The packaged jars are scanned
+  inside the release images.
+- Reproducibility: a fixed output timestamp, Maven in UTC and the
+  default umask give byte-identical jars from clean checkouts, so a
+  checksum recorded in CI identifies the same jar wherever it is
+  rebuilt.
+- Any failing step fails the job: no step may continue on error or is
+  retried. The findings listing runs also after a failed scan, and
+  the reports are uploaded after any failure.

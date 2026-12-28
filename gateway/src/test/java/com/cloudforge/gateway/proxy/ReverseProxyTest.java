@@ -1,5 +1,6 @@
 package com.cloudforge.gateway.proxy;
 
+import com.cloudforge.gateway.RefusedPort;
 import com.cloudforge.gateway.backend.Backend;
 import com.cloudforge.gateway.http.ErrorResponses;
 import com.cloudforge.gateway.http.GatewayError;
@@ -16,7 +17,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.URI;
@@ -408,11 +408,9 @@ class ReverseProxyTest {
     @Test
     void shouldAnswerBadGatewayWhenTheBackendRefusesConnections() throws Exception {
 
-        int closedPort;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            closedPort = socket.getLocalPort();
-        }
-        startGateway(closedPort, Duration.ofSeconds(5));
+        RefusedPort refused = new RefusedPort();
+        resources.add(refused);
+        startGateway(refused.port(), Duration.ofSeconds(5));
 
         assertError(send("/apps/demo/web/"), GatewayError.BAD_GATEWAY);
         assertOnlyLog("Backend request failed for demo/web: BACKEND_UNAVAILABLE, request " + REQUEST_ID);
