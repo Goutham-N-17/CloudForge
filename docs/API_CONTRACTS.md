@@ -7,12 +7,11 @@ This document describes the Control Plane HTTP interfaces,
 internal application service contracts and Node Agent
 communication semantics.
 
-The current baseline includes the implementation completed
-through Day 02 and its final local engineering acceptance
-on 2026-12-14 (IST).
-
-D2.12 introduces no new production HTTP endpoints,
-request DTOs, response DTOs or database migrations.
+The current baseline is the release candidate of Day 07: every
+endpoint below is implemented and covered by tests, and the release
+examples captured from a running stack are in D7.11 - Release API
+Examples at the end. The sections of each day keep the contracts as
+they were introduced, with later changes noted where they were made.
 
 ## Base URL
 
@@ -43,9 +42,22 @@ for public production exposure.
 | POST | /api/v1/deployments/{deploymentId}/stop | Stop a deployment |
 | POST | /api/v1/deployments/{deploymentId}/restart | Restart a deployment |
 | GET | /api/v1/gateway/routes | Routes and backends for the gateway |
+| POST | /api/v1/projects/{project}/tokens | Issue a project token |
+| GET | /api/v1/projects/{project}/tokens | List the active project tokens |
+| DELETE | /api/v1/projects/{project}/tokens/{tokenId} | Revoke a project token |
+| POST | /api/v1/projects/{project}/databases | Request a managed database |
+| GET | /api/v1/projects/{project}/databases | List the managed databases of a project |
+| GET | /api/v1/projects/{project}/databases/{databaseId} | Read a managed database |
+| DELETE | /api/v1/projects/{project}/databases/{databaseId} | Delete a managed database, confirmed by name |
+| POST | /api/v1/projects/{project}/databases/{databaseId}/credentials | Issue database credentials |
+| GET | /api/v1/projects/{project}/storage | Storage of a project |
+| GET | /api/v1/provisioning/storage | Storage of every project |
+| GET | /api/v1/provisioning/reconciliation | Managed databases against the managed server |
+| GET | /api/v1/monitoring/metrics | Operational metrics, Prometheus text format |
+| GET | /api/v1/audit/events | Audit events |
 
-The twelve application-defined endpoints are implemented
-across seven production REST controllers.
+The twenty-five application-defined endpoints are implemented
+across thirteen production REST controllers.
 
 Spring Boot Actuator provides its health endpoint
 separately from these application controllers.
@@ -61,6 +73,12 @@ separately from these application controllers.
 | DeploymentController | Deployment requests of operators |
 | WorkloadStatusController | Workload status reports and inventories of Agents |
 | GatewayRouteController | Read API of the gateway |
+| ProjectTokenController | Project tokens |
+| ManagedDatabaseController | Managed databases and their credentials |
+| ManagedStorageController | Storage of projects and of the managed server |
+| ManagedReconciliationController | Comparison of managed databases with the managed server |
+| MonitoringController | Operational metrics |
+| AuditController | Audit events |
 
 ### GET /api/v1/health
 
@@ -286,13 +304,14 @@ in D5.01 - Broker HTTP Contract.
 
 | Verification | Result |
 |---|---:|
-| Complete automated regression | 11076 passed of 11078 |
-| Test suites | 367 |
+| Maven clean verify, D7.10 gates on 2026-12-28 | 11099 run, 11014 passed |
+| Test suites | 373 |
+| Skipped during clean verify | 85, each run by its own gate: managed databases 27, E2E 28, Docker 28, benchmarks 2 |
 | Distributed E2E tests | 28/28 |
-| Real Docker runtime tests | 28/28 |
+| Real Docker runtime tests | 28/28 on Docker 29.10.0 and on 29.4.1 |
+| Managed database tests | 27/27 |
 | Failures | 0 |
 | Errors | 0 |
-| Skipped tests | 2, the on-request benchmarks |
 
 The regression includes application service,
 HTTP integration, database concurrency and real
@@ -3668,3 +3687,646 @@ every competing request released together.
 
 Authenticated Control Plane answers carry Cache-Control: no-store, and
 error answers carry no stack trace.
+
+## D7.11 - Release API Examples
+
+The exchanges below were captured on 2026-12-28 from the release stack
+of infrastructure/release/compose.yml with the managed profile, built
+from main at b4b33bd, with one enrolled Node Agent. Status codes,
+headers and bodies are as returned; identifiers and times are those of
+that run. Tokens appear as <token> and the issued database password as
+<password>. The complete contracts, with every error, are in the
+sections of each day above.
+
+| Area | Paths | Authentication |
+|---|---|---|
+| Health | GET /api/v1/health, /actuator/health, /actuator/health/liveness, /actuator/health/readiness | None |
+| Deployments | POST /api/v1/deployments; GET /api/v1/deployments/{id}; POST .../stop, .../restart | Operator token; POST needs Idempotency-Key |
+| Gateway routes | GET /api/v1/gateway/routes | Gateway token |
+| Agents | /api/v1/agents/register, /api/v1/agents/{nodeId}/... | Enrollment token, then the node credential |
+| Project tokens | POST, GET /api/v1/projects/{project}/tokens; DELETE .../tokens/{tokenId} | Operator token |
+| Managed databases | POST, GET /api/v1/projects/{project}/databases; GET, DELETE .../databases/{id}; POST .../credentials | Operator token or a token of the project |
+| Storage, reconciliation and audit | GET /api/v1/projects/{project}/storage (operator or project token); GET /api/v1/provisioning/storage, /api/v1/provisioning/reconciliation, /api/v1/audit/events | Operator token |
+| Metrics | GET /api/v1/monitoring/metrics, /gateway/metrics, /broker/metrics | Monitoring token |
+| Gateway traffic | ANY /apps/{project}/{application}/... | None; limited per client |
+| Broker | /api/v1/topics..., /api/v1/groups/{group}/offsets | Broker administrator or client token |
+
+#### Health
+
+```http
+GET /api/v1/health
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "service": "CloudForge Control Plane",
+  "status": "UP",
+  "version": "0.1.0-SNAPSHOT",
+  "timestamp": "2026-12-28T16:46:59.515931568Z"
+}
+```
+
+#### Deploy a container
+
+```http
+POST /api/v1/deployments
+Authorization: Bearer <token>
+Idempotency-Key: 03a7b877-5011-43cd-b23e-d5114d5f94b1
+Content-Type: application/json
+
+{
+  "project": "shop",
+  "application": "web",
+  "image": "nginx:alpine",
+  "cpuMillicores": 250,
+  "memoryMib": 64,
+  "hostPort": 18492,
+  "containerPort": 80
+}
+```
+
+```http
+HTTP/1.1 201
+X-Request-Id: 0bdfccb9-dd0f-40c7-8db8-84d7b4e286b7
+
+{
+  "deploymentId": "450a4c3d-4f35-48bf-99dc-9bc85e4ec671",
+  "project": "shop",
+  "application": "web",
+  "releaseNumber": 1,
+  "image": "nginx:alpine",
+  "cpuMillicores": 250,
+  "memoryMib": 64,
+  "hostPort": 18492,
+  "containerPort": 80,
+  "createdAt": "2026-12-28T16:46:59.728581Z",
+  "workloadId": "f004b6df-63d7-4735-8ce0-68ac4bf666dc",
+  "nodeId": "087a8006-96dd-410a-a657-b14daee93be3",
+  "desiredState": "RUNNING",
+  "observedState": null,
+  "observedAt": null,
+  "lastOperation": {
+    "commandId": "5cc3b057-2bb1-4a44-a92d-d8ed184e177d",
+    "type": "WORKLOAD_START",
+    "status": "PENDING",
+    "attempts": 0,
+    "errorCode": null,
+    "createdAt": "2026-12-28T16:46:59.728581Z",
+    "completedAt": null
+  }
+}
+```
+
+#### Read the deployment once the container runs
+
+```http
+GET /api/v1/deployments/450a4c3d-4f35-48bf-99dc-9bc85e4ec671
+Authorization: Bearer <token>
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "deploymentId": "450a4c3d-4f35-48bf-99dc-9bc85e4ec671",
+  "project": "shop",
+  "application": "web",
+  "releaseNumber": 1,
+  "image": "nginx:alpine",
+  "cpuMillicores": 250,
+  "memoryMib": 64,
+  "hostPort": 18492,
+  "containerPort": 80,
+  "createdAt": "2026-12-28T16:46:59.728581Z",
+  "workloadId": "f004b6df-63d7-4735-8ce0-68ac4bf666dc",
+  "nodeId": "087a8006-96dd-410a-a657-b14daee93be3",
+  "desiredState": "RUNNING",
+  "observedState": "RUNNING",
+  "observedAt": "2026-12-28T16:47:05.116746Z",
+  "lastOperation": {
+    "commandId": "5cc3b057-2bb1-4a44-a92d-d8ed184e177d",
+    "type": "WORKLOAD_START",
+    "status": "SUCCEEDED",
+    "attempts": 1,
+    "errorCode": null,
+    "createdAt": "2026-12-28T16:46:59.728581Z",
+    "completedAt": "2026-12-28T16:47:04.320204Z"
+  }
+}
+```
+
+#### Repeat the deployment with the same Idempotency-Key
+
+```http
+POST /api/v1/deployments
+Authorization: Bearer <token>
+Idempotency-Key: 03a7b877-5011-43cd-b23e-d5114d5f94b1
+Content-Type: application/json
+
+{
+  "project": "shop",
+  "application": "web",
+  "image": "nginx:alpine",
+  "cpuMillicores": 250,
+  "memoryMib": 64,
+  "hostPort": 18492,
+  "containerPort": 80
+}
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "deploymentId": "450a4c3d-4f35-48bf-99dc-9bc85e4ec671",
+  "project": "shop",
+  "application": "web",
+  "releaseNumber": 1,
+  "image": "nginx:alpine",
+  "cpuMillicores": 250,
+  "memoryMib": 64,
+  "hostPort": 18492,
+  "containerPort": 80,
+  "createdAt": "2026-12-28T16:46:59.728581Z",
+  "workloadId": "f004b6df-63d7-4735-8ce0-68ac4bf666dc",
+  "nodeId": "087a8006-96dd-410a-a657-b14daee93be3",
+  "desiredState": "RUNNING",
+  "observedState": "RUNNING",
+  "observedAt": "2026-12-28T16:47:05.116746Z",
+  "lastOperation": {
+    "commandId": "5cc3b057-2bb1-4a44-a92d-d8ed184e177d",
+    "type": "WORKLOAD_START",
+    "status": "SUCCEEDED",
+    "attempts": 1,
+    "errorCode": null,
+    "createdAt": "2026-12-28T16:46:59.728581Z",
+    "completedAt": "2026-12-28T16:47:04.320204Z"
+  }
+}
+```
+
+The same deployment is returned; no second container is started.
+
+#### A request without a token
+
+```http
+GET /api/v1/deployments/450a4c3d-4f35-48bf-99dc-9bc85e4ec671
+```
+
+```http
+HTTP/1.1 401
+WWW-Authenticate: Bearer
+
+{
+  "timestamp": "2026-12-28T16:47:05.269717988Z",
+  "status": 401,
+  "code": "AUTHENTICATION_FAILED",
+  "message": "Operator authentication failed",
+  "path": "/api/v1/deployments/{deploymentId}"
+}
+```
+
+#### A deployment larger than any node
+
+```http
+POST /api/v1/deployments
+Authorization: Bearer <token>
+Idempotency-Key: 14f151e4-ea5d-47d0-aeb2-3126ac38889c
+Content-Type: application/json
+
+{
+  "project": "shop",
+  "application": "big",
+  "image": "nginx:alpine",
+  "cpuMillicores": 512000,
+  "memoryMib": 64
+}
+```
+
+```http
+HTTP/1.1 409
+
+{
+  "timestamp": "2026-12-28T16:47:05.295842805Z",
+  "status": 409,
+  "code": "NO_SUITABLE_NODE",
+  "message": "No node can run the workload: {INSUFFICIENT_CPU=1}",
+  "path": "/api/v1/deployments"
+}
+```
+
+#### Routes for the gateway
+
+```http
+GET /api/v1/gateway/routes
+Authorization: Bearer <token>
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "generatedAt": "2026-12-28T16:47:07.900364269Z",
+  "routes": [
+    {
+      "project": "shop",
+      "application": "web",
+      "backends": [
+        {
+          "deploymentId": "450a4c3d-4f35-48bf-99dc-9bc85e4ec671",
+          "hostPort": 18492,
+          "createdAt": "2026-12-28T16:46:59.728581Z"
+        }
+      ]
+    }
+  ]
+}
+```
+
+#### The application through the gateway
+
+```http
+GET /apps/shop/web/
+```
+
+```http
+HTTP/1.1 200
+Content-Type: text/html
+X-Request-Id: b8c79753-8eaf-428c-8e51-e07c6ef8fc0d
+
+<!DOCTYPE html> ... the nginx welcome page of the backend
+```
+
+#### An unknown route on the gateway
+
+```http
+GET /apps/shop/missing/
+```
+
+```http
+HTTP/1.1 404
+
+{
+  "timestamp": "2026-12-28T16:47:07.914349436Z",
+  "status": 404,
+  "code": "ROUTE_NOT_FOUND",
+  "message": "No route matches the request"
+}
+```
+
+#### Above the rate limit of the client
+
+```http
+GET /apps/shop/web/
+```
+
+```http
+HTTP/1.1 429
+Retry-After: 1
+
+{
+  "timestamp": "2026-12-28T16:47:08.384550874Z",
+  "status": 429,
+  "code": "RATE_LIMITED",
+  "message": "The request rate limit was exceeded"
+}
+```
+
+#### Stop the deployment
+
+```http
+POST /api/v1/deployments/450a4c3d-4f35-48bf-99dc-9bc85e4ec671/stop
+Authorization: Bearer <token>
+Idempotency-Key: 65a531a2-8513-40ba-ad20-39df0c96487d
+```
+
+```http
+HTTP/1.1 202
+
+{
+  "deploymentId": "450a4c3d-4f35-48bf-99dc-9bc85e4ec671",
+  "project": "shop",
+  "application": "web",
+  "releaseNumber": 1,
+  "image": "nginx:alpine",
+  "cpuMillicores": 250,
+  "memoryMib": 64,
+  "hostPort": 18492,
+  "containerPort": 80,
+  "createdAt": "2026-12-28T16:46:59.728581Z",
+  "workloadId": "f004b6df-63d7-4735-8ce0-68ac4bf666dc",
+  "nodeId": "087a8006-96dd-410a-a657-b14daee93be3",
+  "desiredState": "STOPPED",
+  "observedState": "RUNNING",
+  "observedAt": "2026-12-28T16:47:05.116746Z",
+  "lastOperation": {
+    "commandId": "a9d175ca-f086-44f2-8684-2ccd7592d969",
+    "type": "WORKLOAD_STOP",
+    "status": "PENDING",
+    "attempts": 0,
+    "errorCode": null,
+    "createdAt": "2026-12-28T16:47:11.442607Z",
+    "completedAt": null
+  }
+}
+```
+
+#### Create a topic (administrator)
+
+```http
+POST /api/v1/topics
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "name": "orders",
+  "partitions": 2,
+  "owner": "shop-client"
+}
+```
+
+```http
+HTTP/1.1 201
+
+{
+  "name": "orders",
+  "partitions": 2,
+  "owner": "shop-client",
+  "createdAt": "2026-12-28T16:47:11.530Z"
+}
+```
+
+#### Publish records (owner)
+
+```http
+POST /api/v1/topics/orders/records
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "partition": 0,
+  "records": [
+    {
+      "eventId": "order-1",
+      "value": "b3JkZXItMQ=="
+    },
+    {
+      "eventId": "order-2",
+      "value": "b3JkZXItMg=="
+    }
+  ]
+}
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "topic": "orders",
+  "partition": 0,
+  "baseOffset": 0,
+  "lastOffset": 1,
+  "count": 2,
+  "timestamp": "2026-12-28T16:47:11.580Z"
+}
+```
+
+#### Fetch records
+
+```http
+GET /api/v1/topics/orders/partitions/0/records?offset=0
+Authorization: Bearer <token>
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "topic": "orders",
+  "partition": 0,
+  "records": [
+    {
+      "offset": 0,
+      "timestamp": "2026-12-28T16:47:11.580Z",
+      "eventId": "order-1",
+      "value": "b3JkZXItMQ=="
+    },
+    {
+      "offset": 1,
+      "timestamp": "2026-12-28T16:47:11.580Z",
+      "eventId": "order-2",
+      "value": "b3JkZXItMg=="
+    }
+  ],
+  "nextOffset": 2,
+  "logEndOffset": 2
+}
+```
+
+#### Commit an offset for a group
+
+```http
+POST /api/v1/groups/readers/offsets
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "topic": "orders",
+  "offsets": [
+    {
+      "partition": 0,
+      "offset": 2
+    }
+  ]
+}
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "group": "readers",
+  "topic": "orders",
+  "offsets": [
+    {
+      "partition": 0,
+      "offset": 2
+    }
+  ]
+}
+```
+
+#### Read the committed offsets
+
+```http
+GET /api/v1/groups/readers/offsets?topic=orders
+Authorization: Bearer <token>
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "group": "readers",
+  "topic": "orders",
+  "offsets": [
+    {
+      "partition": 0,
+      "offset": 2
+    }
+  ]
+}
+```
+
+#### The administrator reading records
+
+```http
+GET /api/v1/topics/orders/partitions/0/records?offset=0
+Authorization: Bearer <token>
+```
+
+```http
+HTTP/1.1 403
+
+{
+  "timestamp": "2026-12-28T16:47:11.606041556Z",
+  "status": 403,
+  "code": "FORBIDDEN",
+  "message": "The caller may not perform this action"
+}
+```
+
+#### Issue a project token
+
+```http
+POST /api/v1/projects/shop/tokens
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "lifetimeDays": 30
+}
+```
+
+```http
+HTTP/1.1 201
+Cache-Control: no-store
+
+{
+  "tokenId": "5ffd75c5-a596-436c-acc3-e694e7321a4e",
+  "project": "shop",
+  "token": "<token>",
+  "createdAt": "2026-12-28T16:47:11.624387Z",
+  "expiresAt": "2027-01-27T16:47:11.624387Z"
+}
+```
+
+#### Request a managed database
+
+```http
+POST /api/v1/projects/shop/databases
+Authorization: Bearer <token>
+Idempotency-Key: 159b2e9a-ec58-47fb-9df8-09f399c7e353
+Content-Type: application/json
+
+{
+  "name": "orders",
+  "storageBytes": 33554432
+}
+```
+
+```http
+HTTP/1.1 202
+
+{
+  "databaseId": "ae49395b-7935-4669-b720-ca027d351e79",
+  "project": "shop",
+  "name": "orders",
+  "status": "REQUESTED",
+  "storageBytes": 33554432,
+  "errorCode": null,
+  "createdAt": "2026-12-28T16:47:11.699516Z",
+  "updatedAt": "2026-12-28T16:47:11.699516Z",
+  "readyAt": null,
+  "deletedAt": null,
+  "credentialsIssuedAt": null
+}
+```
+
+#### Read the managed database
+
+```http
+GET /api/v1/projects/shop/databases/ae49395b-7935-4669-b720-ca027d351e79
+Authorization: Bearer <token>
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "databaseId": "ae49395b-7935-4669-b720-ca027d351e79",
+  "project": "shop",
+  "name": "orders",
+  "status": "READY",
+  "storageBytes": 33554432,
+  "errorCode": null,
+  "createdAt": "2026-12-28T16:47:11.699516Z",
+  "updatedAt": "2026-12-28T16:47:13.240505Z",
+  "readyAt": "2026-12-28T16:47:13.240505Z",
+  "deletedAt": null,
+  "credentialsIssuedAt": null
+}
+```
+
+#### Issue database credentials
+
+```http
+POST /api/v1/projects/shop/databases/ae49395b-7935-4669-b720-ca027d351e79/credentials
+Authorization: Bearer <token>
+```
+
+```http
+HTTP/1.1 200
+
+{
+  "databaseId": "ae49395b-7935-4669-b720-ca027d351e79",
+  "host": "127.0.0.1",
+  "port": 15636,
+  "database": "cfdb_ae49395b79354669b720ca027d351e79",
+  "username": "cfrole_ae49395b79354669b720ca027d351e79",
+  "password": "<password>",
+  "issuedAt": "2026-12-28T16:47:13.907166Z"
+}
+```
+
+#### Delete the managed database (confirmed by name)
+
+```http
+DELETE /api/v1/projects/shop/databases/ae49395b-7935-4669-b720-ca027d351e79
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "name": "orders"
+}
+```
+
+```http
+HTTP/1.1 202
+
+{
+  "databaseId": "ae49395b-7935-4669-b720-ca027d351e79",
+  "project": "shop",
+  "name": "orders",
+  "status": "DELETING",
+  "storageBytes": 33554432,
+  "errorCode": null,
+  "createdAt": "2026-12-28T16:47:11.699516Z",
+  "updatedAt": "2026-12-28T16:47:13.959370Z",
+  "readyAt": "2026-12-28T16:47:13.240505Z",
+  "deletedAt": null,
+  "credentialsIssuedAt": "2026-12-28T16:47:13.907166Z"
+}
+```

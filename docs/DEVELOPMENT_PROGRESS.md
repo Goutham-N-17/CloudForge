@@ -7310,3 +7310,75 @@ type or deprecation warning.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, delivery, fault, concurrency and CLI checks on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 112/112, verify-delivery.sh 42/42 with the pulled release stack 115/115, verify-faults.sh 74/74 and verify-cli.sh 55/55, with the jars rebuilt from this tree |
 | Maven clean verify duration | 7 min 50 s |
+
+
+## D7.11 - Documentation, Demo and Portfolio Evidence
+
+D7.10 was merged through pull request #81: feature push run #243
+(52337342026), pull request run #244 (52342842750) and main run #245
+(52348436821) on the merge d455524, all passed.
+
+After the approval of the first publication, the delivery workflow ran
+on main at d455524 (run 52353105227). The candidate job took the jars
+of run #245, scanned the three images (gates passed: no secret, no
+fixable CRITICAL apart from the Spring advisories reviewed in ADR-237)
+and published them:
+
+| Image | Digest |
+|---|---|
+| ghcr.io/goutham-n-17/cloudforge-control-plane:sha-d455524a0ea18a4854536a6c92ea912d601c5536 | sha256:d65ea3c857150b05a33de71da949834f29a3eb89c18242edd32f49a33a709f04 |
+| ghcr.io/goutham-n-17/cloudforge-gateway:sha-d455524a0ea18a4854536a6c92ea912d601c5536 | sha256:2c479c28ce5566f8e56a25e7ec21a9a81bc3b26da9198b7dd3924f60b32f3586 |
+| ghcr.io/goutham-n-17/cloudforge-message-broker:sha-d455524a0ea18a4854536a6c92ea912d601c5536 | sha256:204c8bf97b33bef6f210b58cf2d5d927ec0cdc1cda8a2201fcd5842809a3a229 |
+
+The smoke job on a fresh runner then failed, twice, with 113 of 115
+checks: "other containers unchanged" and "other volumes unchanged"
+each counted 1. Reproduced on a fresh Docker engine inside a temporary
+container (110 of 112 in build mode, nothing left inside afterwards):
+with no container and no volume before the run, the saved list is
+empty, echo prints it as one blank line, and comm counts that line as
+a change. CI and development machines always have other containers,
+which hid it. The same comparison was in six scripts (verify-release,
+verify-delivery, verify-faults, verify-concurrency, verify-cli and
+benchmark-release); blank lines are now removed from the saved list
+before the comparison. The fresh-engine run after the fix: 112 passed, 0 failed, on an engine with no image, container or volume before the run and none left after it;
+the candidate smoke runs on a fresh runner for every candidate and
+keeps this covered. The candidates of d455524 stay in the registry,
+never replaced, but are not verified; the next candidate is published
+from the merge of this change.
+
+D7.11 brings the documentation to the release candidate: what a
+reviewer reads first, the architecture and schema as committed, the
+API as it answers, how the stack is operated and recovered, a
+demonstration that checks itself, and portfolio notes with measured
+figures only. Besides the leftover comparison of six scripts
+described above, no code, migration or workflow changes.
+
+| Subtask | Evidence |
+|---|---|
+| D7.11.01 README | The introduction states the problem and what CloudForge does, and a start table points to the demo, the verified features, startup, troubleshooting and the design. New sections: Verified Features maps each feature to the tests and scripts that verify it; Quick Start builds and runs the demonstration; Troubleshooting lists twelve symptoms with their cause and remedy, each taken from a verified check, an error code of the API or a measurement. The baseline names the D7.10 gates and the 85 skipped tests by gate. Not in the release: VM provisioning, a web dashboard, multi-node high availability, automatic deployment, storage orchestration (RAID 1 stays an experiment) and TLS. The roadmap marks Day 07 work, the documentation table adds OPERATIONS, DEMO and PORTFOLIO, and the checkpoint sections are kept under a Development History heading that says they describe their day |
+| D7.11.02 Architecture and ERD | ARCHITECTURE: the overview described Day 02 (NO_OP execution, no container operations). Now a system diagram of the Control Plane, Agents, gateway, broker, PostgreSQL and the managed instance; tables of the main flows, transaction boundaries and failure semantics, each checked against the code (DeploymentTransaction, DeploymentOperationTransaction, NodeRegistrationService, WorkloadCommandCompletion, WorkloadRuntime) and verify-faults.sh; persistence, schedulers, security boundaries, scope, limitations and baseline updated. DATABASE_DESIGN: the overview stood at V7 with 17 tables. Read from the PostgreSQL catalogs of the migrated test database: 18 tables, 195 columns, 165 constraints (18 primary keys, 18 foreign keys, 21 unique, 108 checks) and 67 indexes, the counts the document now states; the ERD now shows all 18 foreign keys, including the storage pool and allocations, and why audit events have none |
+| D7.11.03 API and operations | API_CONTRACTS: 25 endpoints in 13 controllers listed with their authentication, and 22 exchanges captured from a running release stack: success, 401, 403, 404 ROUTE_NOT_FOUND, 409 NO_SUITABLE_NODE and 429 with Retry-After; tokens and passwords replaced by placeholders. OPERATIONS (new): configuration, changing tokens, health, failures and recovery with the D7.06 measurements, backup and restore with its limits, safe cleanup that never removes other containers, logs and audit; every statement checked against the scripts that verify it |
+| D7.11.04 Demo | scripts/demo-release.sh runs the release on one host in eight narrated steps: stack start, enrollment, two deployments with status and limits, round robin through the gateway, a burst above the rate limit, failover after a stop, broker publish, commit, restart and resume, and cleanup. Each step states what it expects and the run exits with 1 on a miss. Three runs: 23/23 each, 93 s to 100 s, stack healthy after 25 s to 28 s, burst 111 to 113 forwarded and 187 to 189 refused with 429, failover within 2 s; on two CPUs: 23/23 in the harness run and again in a timed run of 91 s, stack healthy after 25 s, 117 forwarded and 183 refused with 429, failover within 2 s. A video was not recorded: the scripted demonstration is reproducible and checks itself, while a recording would only show one run (docs/DEMO.md) |
+| D7.11.05 Portfolio | docs/PORTFOLIO.md: eight resume bullets and an interview explanation, each figure taken from BENCHMARKS, the gates or the demo runs, and the trade-offs. The repository is private; the release link is added with v1.0.0 in D7.12. Secrets review of the changed files: the eight documents and the demonstration script were read for secrets: tokens, credentials and passwords in the captured exchanges are placeholders, and there is no e-mail address or private address; the repository scan of 905 text files finds no key or token and no sensitive file, and the 4 quoted secret-like values outside tests are the ones main already has |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11099 |
+| Passed during clean verify | 11014 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 373 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6796, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit and shutdown | 118/118 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 112/112, verify-delivery.sh 42/42 with the release stack 115/115, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
+| Maven clean verify duration | 5 min 32 s |

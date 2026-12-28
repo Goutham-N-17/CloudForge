@@ -600,9 +600,9 @@ finish
 check "project containers left" "$(docker ps --all --quiet --filter "label=com.docker.compose.project=$PROJECT" | wc -l)" 0
 check "project volumes left" "$(docker volume ls --quiet | grep -c "^${PROJECT}_" || true)" 0
 check "other containers unchanged" \
-    "$(comm -3 <(echo "$CONTAINERS_BEFORE") <(docker ps --all --quiet --no-trunc | sort) | wc -l)" 0
+    "$(comm -3 <(sed '/^$/d' <<< "$CONTAINERS_BEFORE") <(docker ps --all --quiet --no-trunc | sort) | wc -l)" 0
 check "other volumes unchanged" \
-    "$(comm -3 <(echo "$VOLUMES_BEFORE") <(docker volume ls --quiet | sort) | wc -l)" 0
+    "$(comm -3 <(sed '/^$/d' <<< "$VOLUMES_BEFORE") <(docker volume ls --quiet | sort) | wc -l)" 0
 
 echo "release stack checks: $PASSED passed, $FAILED failed"
 

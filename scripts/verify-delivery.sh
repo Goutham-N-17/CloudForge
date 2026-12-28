@@ -274,9 +274,9 @@ finish
 
 check "registry removed" "$(docker ps --all --quiet --filter "name=^$REGISTRY_NAME$" | wc -l)" 0
 check "other containers unchanged" \
-    "$(comm -3 <(echo "$CONTAINERS_BEFORE") <(docker ps --all --quiet --no-trunc | sort) | wc -l)" 0
+    "$(comm -3 <(sed '/^$/d' <<< "$CONTAINERS_BEFORE") <(docker ps --all --quiet --no-trunc | sort) | wc -l)" 0
 check "other volumes unchanged" \
-    "$(comm -3 <(echo "$VOLUMES_BEFORE") <(docker volume ls --quiet | sort) | wc -l)" 0
+    "$(comm -3 <(sed '/^$/d' <<< "$VOLUMES_BEFORE") <(docker volume ls --quiet | sort) | wc -l)" 0
 
 echo "delivery checks: $PASSED passed, $FAILED failed"
 
