@@ -7175,3 +7175,76 @@ of D7.09 name the remaining advisories with this reasoning.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, fault, concurrency and CLI checks on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 103/103, verify-faults.sh 74/74 and verify-cli.sh 55/55, with the harness, the Agent and every service of the stack on two CPUs |
 | Maven clean verify duration | 5 min 5 s |
+
+
+The vulnerable dependencies were fixed through pull request #79.
+
+## D7.09 - Finalize CI and Quality Gates
+
+The workflow now pins every input, reports coverage, scans the
+dependencies and the files of the repository, records checksums of the
+packaged jars and keeps every earlier gate. Builds are reproducible.
+ADR-238 records the policy.
+
+| Subtask | Evidence |
+|---|---|
+| D7.09.01 Workflow audit | Triggers: pushes to main and feature/**, pull requests to main, manual dispatch; no pull_request_target, no secrets. One job with read-only contents permission, checkout without persisted credentials, Microsoft OpenJDK 21 through setup-java with the Maven cache, ./mvnw in every step, 60-minute timeout. Changed: ubuntu-latest to ubuntu-24.04; actions/checkout v6.1.0, actions/setup-java v5.7.0 and actions/upload-artifact v6.0.0 pinned by commit, each the newest release of its major version on 2026-12-28 (newer majors were not adopted during the release); aquasecurity/trivy-action v0.36.0 pinned by the commit of its annotated tag; postgres:17 pinned by digest. actionlint 1.7.12: 0 findings for the old and the new workflow |
+| D7.09.02 Verification jobs | Clean verify with the unit and integration tests and the PostgreSQL 17 service (no module uses Testcontainers), then the distributed E2E, real Docker, managed database, command-line, release stack, fault and concurrency gates on the Linux runner. No step continues on error or is retried; any failure fails the job, and the reports are uploaded after a failure too |
+| D7.09.03 Quality and security | JaCoCo 0.8.16 report for every module, summarized in the job summary, no threshold (ADR-236); JUnit XML and text reports and the coverage reports uploaded for seven days. Trivy 0.77.0 offline scan with the flags of the workflow, reproduced locally on a clean copy: exit 0 with the exceptions; exit 1 without them (the three spring-webmvc CRITICAL); exit 1 with the exceptions past their date; exit 1 with a GitHub token planted in a temporary copy. Four reviewed exceptions in .trivyignore.yaml, each tied to the package version and expiring 2027-03-31 (ADR-237); the listing shows all 8 findings of the control plane and none elsewhere; no secrets. Images are scanned in D7.10 |
+| D7.09.04 Reproducibility | Two clean copies of the 895 tracked files, in different paths, one built in Asia/Tokyo time: all 8 jars byte-identical. Two causes of difference were found and handled: Spring Boot's repackaging stored the build time in the zone of the JVM, fixed by -Duser.timezone=UTC in .mvn/jvm.config; file modes follow the umask (077 gave other bytes in the five unshaded jars), so builds need the default 022, documented. Wrapper: a download into an empty Maven home passes the new distributionSha256Sum, verified against the published SHA-512; a wrong sum stops it. No version ranges, no snapshot dependencies outside com.cloudforge, no Maven warnings. Protection of main: not enabled by this change; the branch API answers 404 Branch not protected, so the feature is available to the repository; enabling it needs a separate approval of the exact settings, asked after the merge |
+| D7.09.05 Three checkpoints | Before this change, the dependency fix: feature push run #237 (51529604313) and pull request run #238 (51533541386) on e7c2018, main run #239 (51537413450) on the merge 1690663, all passed. This change: the feature push, pull request and main runs are recorded in its pull request and with the next task |
+
+The first gates of this task found a flaky gateway test: of 30 runs of
+the gateway suite on one CPU, now with the coverage agent, one failed
+in FailoverIntegrationTest
+shouldNotSendRequestsToABackendBeforeItsFirstSuccessfulProbe with 404
+ROUTE_NOT_FOUND. The test read a free port from a socket it closed
+and used it for a backend that must stay silent; the gateway started
+afterwards could be given that same port. The health probe counts any
+answer below 500 as healthy, so the silent backend became the gateway
+itself, and round robin sent requests to it, which answered 404 for
+/item. On this machine, a freed port went to the next bind to port 0
+2 times in 20000. ReverseProxyTest's refused backend had the same
+flaw. RefusedPort, a new test helper, holds a loopback port bound but
+never listening and without SO_REUSEADDR: connections are refused and
+no other socket can take the port (0 of 20000 binds did). The four
+gateway tests that need a refused port use it. RefusedPortTest checks
+that connections are refused and that a server cannot bind the held
+port; with the old pattern, or with address reuse allowed, that test
+fails. The five changed classes then passed 20 of 20 runs on one CPU
+and the suite 277 of 277. The product code is unchanged.
+
+The workflow order: checkout, clean verify with coverage, the scan and
+the listing of every finding, the coverage summary, the jar checksums
+and the jar artifact, then the earlier gates and the reports.
+
+| Module | Lines covered | Branches covered |
+|---|---:|---:|
+| common | 86/106 (81.1%) | 78/82 (95.1%) |
+| control-plane | 6062/6480 (93.5%) | 2077/2365 (87.8%) |
+| node-agent | 3801/4119 (92.3%) | 1511/1714 (88.2%) |
+| gateway | 1229/1350 (91.0%) | 513/584 (87.8%) |
+| message-broker | 2261/2445 (92.5%) | 1046/1140 (91.8%) |
+
+| Verification | Result |
+|---|---:|
+| New tests | 3, in 1 class |
+| Maven clean verify tests | 11099 |
+| Passed during clean verify | 11014 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 373 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6796, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit and shutdown | 118/118 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, fault, concurrency and CLI checks on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 103/103, verify-faults.sh 74/74 and verify-cli.sh 55/55, with the jars rebuilt from this tree |
+| Maven clean verify duration | 5 min 24 s |

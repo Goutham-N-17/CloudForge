@@ -22,8 +22,7 @@ platform services.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: release blocker, vulnerable dependencies
-(ADR-237), before D7.09 - Finalize CI and Quality Gates.
+Current milestone: D7.09 - Finalize CI and Quality Gates.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -449,6 +448,10 @@ schema definitions and persistence invariants.
     |   |-- verify-release.sh
     |-- docs/
     |-- .github/workflows/
+    |-- .mvn/
+    |   |-- wrapper/
+    |   |-- jvm.config
+    |-- .trivyignore.yaml
     |-- docker-compose.yml
     |-- pom.xml
     |-- mvnw
@@ -1202,9 +1205,10 @@ main branch integration.
 The workflow executes on pushes to main and feature
 branches, pull requests targeting main and manual dispatch.
 
-The workflow uses an Ubuntu runner, Microsoft OpenJDK 21,
+The workflow uses an Ubuntu 24.04 runner, Microsoft OpenJDK 21,
 Maven dependency caching and an isolated PostgreSQL 17
-service.
+service pinned by digest. Every action is pinned by its commit,
+with the release named in a comment.
 
 Standard automated regression:
 
@@ -1272,8 +1276,9 @@ BENCHMARK_REQUESTS, BENCHMARK_RATE, BENCHMARK_RECORDS and
 BENCHMARK_DATABASES change the load. It removes only its own project,
 images and workloads. See D7.08 in docs/BENCHMARKS.md.
 
-Surefire text reports are uploaded when available and
-retained for seven days.
+Test and coverage reports, the dependency findings and the
+packaged jars are uploaded and retained for seven days; see
+[Quality and supply chain checks](#quality-and-supply-chain-checks).
 
 Command-line client acceptance:
 
@@ -1324,6 +1329,39 @@ requests, and keeps steady traffic on the gateway and the broker for
 VERIFY_LOAD_SOAK_SECONDS (default 120) seconds.
 
 The verification job has a 60-minute timeout.
+
+
+### Quality and supply chain checks
+
+Coverage: JaCoCo records the unit and integration tests of every
+module and writes target/site/jacoco in each; the job summary shows
+the lines and branches covered per module. No threshold is enforced.
+
+Dependency and secret scan: right after the build, Trivy scans the
+repository offline, resolving the POMs from the Maven repository of
+that build. It fails on any secret and on a CRITICAL vulnerability
+with a fixed release. The only exceptions are in
+[.trivyignore.yaml](.trivyignore.yaml): each names one advisory and
+the exact package version, gives the reason reviewed in ADR-237 and
+expires, after which the finding fails the scan again. A second run
+lists every finding of every severity, the reviewed ones included, in
+the job summary and the report artifact. target/ is skipped; the jars
+are scanned inside the release images.
+
+Artifacts: the job records the SHA-256 of the four executable jars
+and uploads them with the checksums as cloudforge-jars.
+
+Reproducible builds: the jars carry the fixed time of
+project.build.outputTimestamp, and .mvn/jvm.config runs Maven in UTC,
+so clean checkouts in other paths and time zones build byte-identical
+jars. The file modes in the jars follow the umask, which must be the
+default 022, as on the CI runner. The Maven wrapper checks the
+SHA-256 of the Maven distribution it downloads.
+
+The same checks locally:
+
+    ./mvnw -B clean verify
+    # coverage: <module>/target/site/jacoco/index.html
 
 Repository permissions are restricted to read-only
 contents access, and checkout credential persistence

@@ -1,5 +1,6 @@
 package com.cloudforge.gateway.health;
 
+import com.cloudforge.gateway.RefusedPort;
 import com.cloudforge.gateway.backend.Backend;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -88,12 +89,9 @@ class HttpHealthProbeTest {
     @Test
     void shouldFailWhenNothingListens() throws IOException {
 
-        int port;
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            port = socket.getLocalPort();
+        try (RefusedPort refused = new RefusedPort()) {
+            assertFalse(probe.check(backend(refused.port())));
         }
-
-        assertFalse(probe.check(backend(port)));
     }
 
     @Test

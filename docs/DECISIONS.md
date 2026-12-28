@@ -6052,3 +6052,44 @@ remaining advisories with this reasoning and an expiry. A change that
 adds views, Server-Sent Events, Spring Security or form binding to the
 control plane must review them again; moving to Spring Boot 4 is
 future work.
+
+## ADR-238 - CI Quality and Supply Chain Gates
+
+**Status:** Accepted
+
+**Date:** 2026-12-28
+
+**Context:** ADR-236 adds a coverage report and a dependency and secret
+scan to CI. The release also needs its builds to be repeatable and its
+pipeline to run only the code that was reviewed. A scan that reaches
+Maven Central for every POM was refused with HTTP 429 in trials, and a
+scan that fails on findings nobody can fix would teach people to
+ignore it.
+
+**Decision:** Actions are pinned by commit to the newest release of
+their current major version, named in a comment, and the PostgreSQL
+service image by digest. JaCoCo writes a coverage report for every
+module and the job summary shows it; no threshold is enforced. Right
+after the build, Trivy 0.77.0 scans the repository offline against the
+Maven repository of that build and fails on any secret and on any
+CRITICAL vulnerability with a fixed release. Exceptions live only in
+.trivyignore.yaml, each naming one advisory, the exact package version,
+the reviewed reason and an expiry date; a second run lists every
+finding of every severity, exceptions included, in the job summary and
+the report artifact. target/ is skipped by the scan, and the jars are
+scanned inside the release images. The jars carry a fixed output
+timestamp and Maven runs in UTC, and the Maven wrapper checks the
+SHA-256 of the distribution. The protection of main is proposed with
+the check Build and Test required, no force pushes and no deletion; it
+is enabled only after a separate approval, as recorded for Day 07 in
+D7.00.
+
+**Rationale:** Pinned inputs and reproducible jars make a CI run
+repeatable and its checksums meaningful. Failing on what can be fixed,
+and recording what cannot with a reason and a date, keeps the gate
+strict without hiding anything.
+
+**Consequence:** Updating an action, the PostgreSQL image or Trivy is a
+reviewed change of the workflow. An exception that expires fails CI
+until it is reviewed again. Builds with a umask other than 022 produce
+jars with other file modes.
