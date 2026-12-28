@@ -7248,3 +7248,65 @@ and the jar artifact, then the earlier gates and the reports.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, fault, concurrency and CLI checks on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 103/103, verify-faults.sh 74/74 and verify-cli.sh 55/55, with the jars rebuilt from this tree |
 | Maven clean verify duration | 5 min 24 s |
+
+## D7.10 - Finalize Continuous Delivery and Image Publishing
+
+D7.09 was merged through pull request #80: feature push run #240
+(52290376498), pull request run #241 (52294410736) and main run #242
+(52298829520) on the merge b4b33bd, all passed. After its approval on
+2026-12-28, main was protected as proposed in ADR-238: the check Build
+and Test is required on a branch up to date with main, the rules apply
+to administrators too, no review approval is required, and force
+pushes and deletion are refused; the branch API reads these settings
+back, with the check bound to GitHub Actions. This change is the first
+merged under them.
+
+The delivery workflow .github/workflows/cd.yml publishes the release
+images to the GitHub Container Registry and verifies them by digest;
+it deploys nothing and never runs for pull requests. Its steps are in
+scripts/release-images.sh, which scripts/verify-delivery.sh runs in CI
+against a registry of its own. ADR-239 records the design.
+
+| Subtask | Evidence |
+|---|---|
+| D7.10.01 Build images | The three images build from the CI jars on eclipse-temurin:21-jre pinned by digest (Ubuntu 26.04.1, Java 21.0.13), run as 10001:10001, declare a health check and carry the source, version and revision labels; the release stack verification checks user, health check, labels, that only the jar is added and that no setting in the image names a token, password or secret. Image scans with the workflow flags: 0 secrets; 0 fixable CRITICAL apart from the three spring-webmvc advisories of ADR-237 in the Control Plane image, which fail the scan without the exceptions. The listing of fixable findings found glibc CVE-2026-136270 and shadow CVE-2026-150246 (HIGH, fixed in Ubuntu) and Go CVE-2026-97044 (HIGH) in the unused pebble binary of the base image, whose digest is still the newest 21-jre. Fixed in the Dockerfiles: the package updates are installed and pebble is removed; after the fix the gateway and broker images have no fixable finding of any severity and the Control Plane image only the Spring advisories reviewed in ADR-237. Regression checks in verify-release.sh: pass for all three new images (security updates installed, no pebble) and fail for images from the earlier Dockerfiles |
+| D7.10.02 Trust and permissions | Triggers: manual dispatch, accepted only on main, and tags v*; no pull_request trigger. Workflow permission contents: read; packages: write only in the candidate and tag jobs, actions: read to find the CI run, the smoke jobs read packages; the job token logs in to the registry and is logged out at the end; checkout without persisted credentials; actions pinned by commit as in CI. The jars come only from a successful CI push run of the same commit on main, checked by commit, branch and conclusion, and their SHA-256 is checked. actionlint 1.7.12 with ShellCheck 0.11.0: 0 findings for both workflows; ShellCheck: 0 warnings in the three scripts |
+| D7.10.03 Version policy | Candidates ghcr.io/goutham-n-17/cloudforge-SERVICE:sha-COMMIT labelled with the Maven version and the commit, never replaced; digests in the job summary and an artifact kept 90 days. The tag v<version> is accepted only for the Maven version, a release version and a commit on main with a successful CI run; the version tag is an exact copy of the candidate manifest and never moves. Found while testing: buildx imagetools create wraps a single image in a new index with another digest unless --prefer-index=false, which the script now passes. The first push to the registry and the tag v1.0.0 each wait for a separate approval of the exact commit |
+| D7.10.04 Delivery smoke | verify-delivery.sh against registry:3 pinned by digest on 127.0.0.1: 42/42. The images are removed locally and pulled back by digest on the same path a fresh runner uses, and verify-release.sh checks the stack started from them: 115/115. The jars of CI run #240, downloaded as the workflow does, pass their checksums; a git clone of the same commit built here gives the four jars byte for byte. Mutations of release-images.sh: 6/6 caught |
+| D7.10.05 Rollback and deployment | README "Published images and rollback": pulling by digest, naming the images for the release Compose file, starting without a build, and rolling back to earlier digests with the backup taken before the upgrade when a migration was added; migrations are forward-only and nothing rolls back automatically. Deployment stays manual or local; no runner deploys. 1.0.0 is the first published release, so no earlier image exists |
+
+D7.09 recorded byte-identical jars from two copies of the working
+tree. Comparing with the jars of CI showed that the Control Plane jar
+of those copies differed in one entry: the pom.xml inside the embedded
+common jar had mode 755, because files copied from the Windows drive
+are executable, while a git checkout gives 644. A git clone built here
+gives the four jars of CI run #240 byte for byte; README and ADR-239
+now name git checkouts as the condition.
+
+The editor reported nine unchecked-conversion warnings in
+OperationalStateSamplerTest, from a raw RowMapper matcher. A typed
+matcher removes them: javac with -Xlint:all reports 6 warnings for the
+class before and 0 after, and no module has another unchecked, raw
+type or deprecation warning.
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11099 |
+| Passed during clean verify | 11014 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 373 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 307, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6796, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit and shutdown | 118/118 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency and CLI checks on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 112/112, verify-delivery.sh 42/42 with the pulled release stack 115/115, verify-faults.sh 74/74 and verify-cli.sh 55/55, with the jars rebuilt from this tree |
+| Maven clean verify duration | 7 min 50 s |

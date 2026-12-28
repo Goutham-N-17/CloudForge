@@ -22,7 +22,7 @@ platform services.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D7.09 - Finalize CI and Quality Gates.
+Current milestone: D7.10 - Finalize Continuous Delivery and Image Publishing.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -437,17 +437,21 @@ schema definitions and persistence invariants.
     |   |-- demo-raid-redundancy.sh
     |   |-- demo-workload-lifecycle.sh
     |   |-- inspect-raid-feasibility.sh
+    |   |-- release-images.sh
     |   |-- start-monitoring.sh
     |   |-- stop-monitoring.sh
     |   |-- verify-cli.sh
     |   |-- verify-command-e2e.sh
     |   |-- verify-concurrency.sh
+    |   |-- verify-delivery.sh
     |   |-- verify-docker-runtime.sh
     |   |-- verify-faults.sh
     |   |-- verify-managed-databases.sh
     |   |-- verify-release.sh
     |-- docs/
     |-- .github/workflows/
+    |   |-- ci.yml
+    |   |-- cd.yml
     |-- .mvn/
     |   |-- wrapper/
     |   |-- jvm.config
@@ -943,6 +947,49 @@ Verify the whole release stack from a packaged checkout with:
 
     bash scripts/verify-release.sh
 
+### Published images and rollback
+
+The delivery workflow, .github/workflows/cd.yml, publishes the images
+to the GitHub Container Registry; it deploys nothing. A maintainer
+runs it on main once CloudForge CI has passed for that commit, within
+the seven days its jars are kept:
+
+    gh workflow run cd.yml --ref main
+
+It builds the images from the jars of that CI run, scans them,
+publishes them as ghcr.io/goutham-n-17/cloudforge-SERVICE:sha-COMMIT,
+then pulls them by digest on a fresh runner and runs the release
+stack verification. The digests are in the job summary and the
+image-digests artifact. Pushing the tag vVERSION of a verified commit
+on main adds the tag VERSION to the same digests and verifies them
+again. A candidate is never replaced and a version tag never moves.
+
+To run published images, log in with a token that may read packages,
+then give each image the name the Compose file expects and start the
+stack without --build:
+
+```bash
+docker login ghcr.io
+# image-digests.txt, from the run: lines "SERVICE REFERENCE@sha256:..."
+while read -r service reference; do
+    docker pull "$reference"
+    docker tag "$reference" "ghcr.io/goutham-n-17/cloudforge-$service:1.0.0"
+done < image-digests.txt
+docker compose --env-file infrastructure/release/.env \
+    -f infrastructure/release/compose.yml up -d --wait
+```
+
+Rollback: back up the platform database before every upgrade (see
+the table above). To return to earlier images, stop the stack, name
+the earlier digests as above and start it again. Migrations only move
+forward, so if the newer images added a migration, restore the backup
+taken before the upgrade first. 1.0.0 is the first published release.
+
+Check the delivery steps against a registry of their own, from a
+packaged checkout:
+
+    bash scripts/verify-delivery.sh
+
 ## Health Endpoints
 
 | Endpoint | Purpose |
@@ -1300,7 +1347,19 @@ the gateway forwards, distributes, limits and fails over, a broker
 client publishes, commits and resumes, a managed database is
 provisioned, used and deleted, and audit events and metrics are read.
 It then restarts the stack with its data, restores a backup and
-removes only its own project, images and workloads.
+removes only its own project, images and workloads. With
+VERIFY_RELEASE_IMAGES it pulls published images by digest instead of
+building them.
+
+Image delivery acceptance:
+
+    bash scripts/verify-delivery.sh
+
+It runs scripts/release-images.sh, the steps of the delivery
+workflow, against a registry of its own on 127.0.0.1: it builds and
+publishes the images, checks that a published candidate is refused,
+pulls them by digest for the release stack verification, and checks
+that a version tag names the same digests and is never moved.
 
 Failure and recovery acceptance:
 
@@ -1349,13 +1408,18 @@ the job summary and the report artifact. target/ is skipped; the jars
 are scanned inside the release images.
 
 Artifacts: the job records the SHA-256 of the four executable jars
-and uploads them with the checksums as cloudforge-jars.
+and uploads them with the checksums as cloudforge-jars. The delivery
+workflow builds the images from these jars; see
+[Published images and rollback](#published-images-and-rollback).
 
 Reproducible builds: the jars carry the fixed time of
 project.build.outputTimestamp, and .mvn/jvm.config runs Maven in UTC,
-so clean checkouts in other paths and time zones build byte-identical
-jars. The file modes in the jars follow the umask, which must be the
-default 022, as on the CI runner. The Maven wrapper checks the
+so git checkouts in other paths and time zones build byte-identical
+jars: a clone built on a development machine gives the four jars of
+CI byte for byte. The file modes in the jars follow those of the
+checkout and the umask, which must be the default 022, as on the CI
+runner; a copy whose files are executable, as on a Windows drive,
+gives other bytes. The Maven wrapper checks the
 SHA-256 of the Maven distribution it downloads.
 
 The same checks locally:

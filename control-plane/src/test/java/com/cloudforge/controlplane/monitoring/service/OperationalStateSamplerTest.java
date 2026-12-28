@@ -62,7 +62,7 @@ class OperationalStateSamplerTest {
         when(transactions.getTransaction(any()))
                 .thenReturn(new SimpleTransactionStatus());
 
-        when(jdbc.query(anyString(), any(RowMapper.class)))
+        when(jdbc.query(anyString(), anyRowMapper()))
                 .thenAnswer(invocation -> answer(
                         invocation.getArgument(0),
                         invocation.getArgument(1)
@@ -183,7 +183,7 @@ class OperationalStateSamplerTest {
 
         doThrow(new DataAccessResourceFailureException(
                 "database unavailable"
-        )).when(jdbc).query(anyString(), any(RowMapper.class));
+        )).when(jdbc).query(anyString(), anyRowMapper());
 
         assertThat(sampler.sampleOnce()).isFalse();
         assertThat(sampler.sampleOnce()).isFalse();
@@ -201,13 +201,21 @@ class OperationalStateSamplerTest {
 
         doThrow(new DataAccessResourceFailureException(
                 "database unavailable"
-        )).when(jdbc).query(anyString(), any(RowMapper.class));
+        )).when(jdbc).query(anyString(), anyRowMapper());
 
         assertThat(sampler.sampleOnce()).isFalse();
 
         assertThat(gauge(OperationalStateSampler.NODES, "status", "ready"))
                 .isNaN();
         assertThat(scalar(OperationalStateSampler.SAMPLED_AT)).isNaN();
+    }
+
+    /**
+     * Matches any row mapper of JdbcTemplate.query(String, RowMapper),
+     * typed, so that the stubbing needs no unchecked conversion.
+     */
+    private static RowMapper<Object> anyRowMapper() {
+        return any();
     }
 
     private List<Object> answer(String sql, RowMapper<?> mapper)
