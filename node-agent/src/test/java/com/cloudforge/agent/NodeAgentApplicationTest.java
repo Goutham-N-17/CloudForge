@@ -365,8 +365,10 @@ class NodeAgentApplicationTest {
                 json.path("memoryCapacityMib").asLong() > 0
         );
 
+        // The version of the poms, passed by Maven: never a literal
+        // that a release could leave behind.
         assertEquals(
-                "0.1.0-SNAPSHOT",
+                System.getProperty("cloudforge.expected.version"),
                 json.path("agentVersion").asText()
         );
     }

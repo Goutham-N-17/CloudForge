@@ -274,6 +274,15 @@ check "Control Plane readiness" "$(http "http://127.0.0.1:$SERVER_PORT/actuator/
 check "gateway health" "$(http "http://127.0.0.1:$GATEWAY_PORT/gateway/health")" 200
 check "broker health" "$(http "http://127.0.0.1:$BROKER_PORT/broker/health")" 200
 
+# The version of the checkout: the services report the version of their
+# build, never a literal that a release could leave behind.
+PROJECT_VERSION="$(sed -n '/<artifactId>cloudforge-parent<\/artifactId>/,/<\/version>/s/.*<version>\(.*\)<\/version>.*/\1/p' \
+    "$ROOT_DIR/pom.xml")"
+check "Control Plane reports the version of the build" \
+    "$(curl --silent --max-time 5 "http://127.0.0.1:$SERVER_PORT/api/v1/health" \
+        | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])' 2> /dev/null || true)" \
+    "$PROJECT_VERSION"
+
 # Java listens on a dual-stack socket and ss shows 127.0.0.1 as
 # [::ffff:127.0.0.1]; both name the IPv4 loopback address only.
 for port in "$SERVER_PORT" "$GATEWAY_PORT" "$BROKER_PORT" "$DATABASE_PORT" "$MANAGED_PORT"; do
@@ -301,6 +310,10 @@ export CLOUDFORGE_COMPOSE_PROJECT="$PROJECT"
 "$CLI" enroll "$NODE_NAME" > "$WORK_DIR/enroll.out" 2>&1 || cat "$WORK_DIR/enroll.out"
 check "Agent enrolled through the Control Plane container" \
     "$(grep -c "Agent $NODE_NAME enrolled" "$WORK_DIR/enroll.out" || true)" 1
+check "Agent registered with the version of the build" \
+    "$(compose exec -T postgres psql -qtA -U cloudforge -d cloudforge \
+        -c "SELECT agent_version FROM nodes WHERE node_name = '$NODE_NAME'" 2> /dev/null || true)" \
+    "$PROJECT_VERSION"
 
 "$CLI" deploy --project release --app web --image nginx:alpine --cpu 250 --memory 64 \
     --port "$HOST_PORT:80" --wait > "$WORK_DIR/deploy.out" 2>&1 || cat "$WORK_DIR/deploy.out"

@@ -59,7 +59,7 @@ build of the session; a first build also downloads the base image.
 
 - scripts/verify-release.sh checks the same paths and more (managed
   databases, audit, metrics, restart with data, backup and restore)
-  as 112 checks.
+  as 114 checks.
 - scripts/verify-faults.sh injects one failure at a time and measures
   the recovery; the figures are in docs/OPERATIONS.md.
 - The earlier demonstrations of single subsystems remain:

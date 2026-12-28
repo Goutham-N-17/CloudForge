@@ -37,7 +37,7 @@ class HealthControllerTest {
                 .value("CloudForge Control Plane"))
             .andExpect(jsonPath("$.status").value("UP"))
             .andExpect(jsonPath("$.version")
-                .value("0.1.0-SNAPSHOT"))
+                .value(expectedVersion()))
             .andExpect(jsonPath("$.timestamp").isNotEmpty());
     }
 
@@ -85,5 +85,28 @@ class HealthControllerTest {
 
         mockMvc.perform(get("/api/v1/nonexistent"))
             .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void customHealthEndpointShouldReportTheVersionOfTheBuild() throws Exception {
+
+        // The version of the poms, passed by Maven; never a literal that a
+        // release could leave behind.
+        assertThat(expectedVersion()).isNotBlank().doesNotContain("$");
+
+        mockMvc.perform(get("/api/v1/health"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.version").value(expectedVersion()));
+    }
+
+    private static String expectedVersion() {
+
+        String version = System.getProperty("cloudforge.expected.version");
+
+        assertThat(version)
+            .as("cloudforge.expected.version is set by the Maven build")
+            .isNotNull();
+
+        return version;
     }
 }

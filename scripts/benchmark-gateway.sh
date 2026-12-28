@@ -25,9 +25,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 cd "$ROOT_DIR"
 
-AGENT_JAR="$ROOT_DIR/node-agent/target/node-agent-0.1.0-SNAPSHOT.jar"
+AGENT_JAR="$(compgen -G "$ROOT_DIR/node-agent/target/node-agent-*.jar" | grep -v original | head -1 || true)"
 
-GATEWAY_JAR="$ROOT_DIR/gateway/target/gateway-0.1.0-SNAPSHOT.jar"
+GATEWAY_JAR="$(compgen -G "$ROOT_DIR/gateway/target/gateway-*.jar" | grep -v original | head -1 || true)"
 
 LOG="$ROOT_DIR/control-plane/target/gateway-benchmark.log"
 

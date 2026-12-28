@@ -27,7 +27,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 cd "$ROOT_DIR"
 
-BROKER_JAR="$ROOT_DIR/message-broker/target/message-broker-0.1.0-SNAPSHOT.jar"
+BROKER_JAR="$(compgen -G "$ROOT_DIR/message-broker/target/message-broker-*.jar" | grep -v original | head -1 || true)"
 
 LOG="$ROOT_DIR/message-broker/target/broker-benchmark.log"
 

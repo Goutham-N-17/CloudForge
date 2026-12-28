@@ -32,10 +32,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-CONTROL_PLANE_JAR="$ROOT_DIR/control-plane/target/control-plane-0.1.0-SNAPSHOT.jar"
-AGENT_JAR="$ROOT_DIR/node-agent/target/node-agent-0.1.0-SNAPSHOT.jar"
-GATEWAY_JAR="$ROOT_DIR/gateway/target/gateway-0.1.0-SNAPSHOT.jar"
-BROKER_JAR="$ROOT_DIR/message-broker/target/message-broker-0.1.0-SNAPSHOT.jar"
+CONTROL_PLANE_JAR="$(compgen -G "$ROOT_DIR/control-plane/target/control-plane-*.jar" | grep -v original | head -1 || true)"
+AGENT_JAR="$(compgen -G "$ROOT_DIR/node-agent/target/node-agent-*.jar" | grep -v original | head -1 || true)"
+GATEWAY_JAR="$(compgen -G "$ROOT_DIR/gateway/target/gateway-*.jar" | grep -v original | head -1 || true)"
+BROKER_JAR="$(compgen -G "$ROOT_DIR/message-broker/target/message-broker-*.jar" | grep -v original | head -1 || true)"
 
 BASE_URL="http://127.0.0.1:8080"
 GATEWAY_URL="http://127.0.0.1:8090"
