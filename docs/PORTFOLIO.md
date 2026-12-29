@@ -3,7 +3,8 @@
 Truthful material for a resume and an interview. Every figure below
 was measured in this repository and names its source; none is an
 estimate. Repository: https://github.com/Goutham-N-17/CloudForge
-(private). The release link is added with the v1.0.0 release.
+(private). Release v1.0.0:
+https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0.
 
 ## What CloudForge is
 

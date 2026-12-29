@@ -6511,12 +6511,12 @@ D6.12 was merged through pull request #70.
 | D7.04 Reproducible Compose startup | Completed |
 | D7.05 Distributed end-to-end verification | Completed |
 | D7.06 Failure and recovery testing | Completed |
-| D7.07 Concurrency and security regression | Implemented |
-| D7.08 Performance benchmarking | Pending |
-| D7.09 CI and quality gates | Pending |
-| D7.10 Continuous delivery and image publishing | Pending |
-| D7.11 Documentation, demo and portfolio evidence | Pending |
-| D7.12 Release sign-off, tag and final handoff | Pending |
+| D7.07 Concurrency and security regression | Completed |
+| D7.08 Performance benchmarking | Completed |
+| D7.09 CI and quality gates | Completed |
+| D7.10 Continuous delivery and image publishing | Completed |
+| D7.11 Documentation, demo and portfolio evidence | Completed |
+| D7.12 Release sign-off, tag and final handoff | Completed; v1.0.0 released |
 
 ## D7.00 - Baseline Inspection
 
@@ -7423,10 +7423,10 @@ the checked-out pom.xml.
 |---|---|
 | D7.12.01 Pre-commit sign-off | Implementation, regression, E2E, benchmark and documentation complete through D7.11; the version blocker above reproduced, fixed and covered: HealthControllerTest compares the reported version with the Maven version, HealthControllerVersionTest (3) covers the build information and its absence, AgentVersionTest (6) the filtered resource, an unfiltered or missing one and a read failure, and NodeAgentApplicationTest the registered version. Exclusions stay those of the README (not in the release) and the 85 tests skipped in clean verify, each run by its own gate. Staged change reviewed: 28 files (4 production, 6 poms, 4 tests, 7 scripts, 7 documents), no whitespace error, 0 secrets |
 | D7.12.02 GitHub Flow | Conventional commit on feature/release-sign-off; feature push, pull request and main CI recorded in the pull request; merged only green |
-| D7.12.03 Clean-checkout gate | Recorded with the tag in the final handoff |
-| D7.12.04 Tag approval | Recorded with the tag in the final handoff |
-| D7.12.05 Release validation | Recorded with the tag in the final handoff |
-| D7.12.06 Final handoff | Recorded with the tag in the final handoff |
+| D7.12.03 Clean-checkout gate | A clone of the repository checked out at the merge 02c6f37210dc02109838af99679fd13bf0c477a3 in a new workspace: clean tree, poms at 1.0.0; the documented ./mvnw -B clean package -DskipTests built in 18 s, and the four jars are byte-identical to jar-checksums.txt of main run #251; demo-release.sh 23/23 (stack healthy after 29 s) and verify-release.sh 114/114 including both version checks; the tree clean afterwards. Release manifest: candidate run #3 (52419705780) on 02c6f37 took the jars of run #251, compared by checksum, and published the images below with version label 1.0.0 and revision 02c6f37; its smoke on a fresh runner, pulled by digest: 117/117, other containers and volumes unchanged |
+| D7.12.04 Tag approval | v1.0.0 absent locally and on the remote before; no tag existed. Approved commit 02c6f37 (main, version 1.0.0). Annotated tag v1.0.0, tag object 6776a1cd6679c51382dd476e4e25591e508988ee, pushed without changing any other ref. Release run #4 (52421325870): Tag Release Images copied the three candidate digests to the tag 1.0.0 without a rebuild |
+| D7.12.05 Release validation | Verify Release Images of run #4 pulled the 1.0.0 images by digest on a fresh runner: jar checksums OK, version label 1.0.0 and revision 02c6f37 on each, Control Plane and Agent report 1.0.0, release stack checks 117/117, other containers and volumes unchanged. Release published: https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0 with node-agent-1.0.0.jar (sha256 b16cec5c4eb407ee6de8bdc6d1a55cf9644b90b3461e18aed809250fdd314b06, the CI build) and SHA256SUMS of the four jars; the notes name the commit, tag, pull request, runs, image digests, results and limitations. Image scans as before: 77 findings in the Ubuntu packages of each image, none HIGH or CRITICAL; 8 in the Control Plane jar (ADR-237) |
+| D7.12.06 Final handoff | Day 07 handoff at the top of DAILY_HANDOFF.md: release, main and tag SHAs, pull requests and CI runs, test counts, E2E, benchmark results, jar and image digests, reproduction steps and known risks; README status and the release link of PORTFOLIO.md updated. The handoff is merged after the tag through its own pull request, so its merge commit is recorded in that pull request and not in the tagged commit |
 
 | Verification | Result |
 |---|---:|
@@ -7456,3 +7456,28 @@ where Spring Boot does not put it (it is META-INF/build-info.properties
 at the root of the jar), while the endpoint answered 1.0.0. With the
 path of the check corrected, the stage was run again on the same
 build.
+
+### Release record
+
+D7.12 was merged through pull request #83: feature push run #249
+(52407920807), pull request run #250 (52411801716) and main run #251
+(52415683561) on the merge 02c6f37, all passed. The release is that
+commit, tagged v1.0.0.
+
+| Image | Digest |
+|---|---|
+| ghcr.io/goutham-n-17/cloudforge-control-plane:1.0.0 | sha256:4f63f7eefefd22617def87dbcae089082b5815635e82d96abdd145562d164479 |
+| ghcr.io/goutham-n-17/cloudforge-gateway:1.0.0 | sha256:50fc6625bb3b855059fe439ce35d5252a5a970163fb8deff1b8bef00105b5d6e |
+| ghcr.io/goutham-n-17/cloudforge-message-broker:1.0.0 | sha256:0991d472cc3e8d68f56d8c1e1d672df280cdcf5d82c7018d8401b1bef174685f |
+
+| Jar of main run #251 | SHA-256 |
+|---|---|
+| control-plane-1.0.0.jar | 3cb35e54d4d0de66c0d8931546e44bd374f676fee874ebd66623e1c36e099293 |
+| gateway-1.0.0.jar | c306aeaa1e95bb0a7e7231d3b2cab09fa4f7de414190168065b94dd5a74cd4ed |
+| message-broker-1.0.0.jar | 34a4f2ea8c8e1b51f871d5b3162b11dcc27836b395c4a56a7781a88214e3b150 |
+| node-agent-1.0.0.jar | b16cec5c4eb407ee6de8bdc6d1a55cf9644b90b3461e18aed809250fdd314b06 |
+
+To reproduce: clone the repository, git checkout v1.0.0, run
+./mvnw -B clean package -DskipTests with the default umask 022, and
+compare the jars with SHA256SUMS of the release; then run
+scripts/demo-release.sh and scripts/verify-release.sh.
