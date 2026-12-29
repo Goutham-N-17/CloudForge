@@ -2992,3 +2992,20 @@ Vite into static files (ADR-242):
 - Tests run in jsdom against a fake fetch that answers like the
   Control Plane and records every request, so they assert the header,
   the paths and that the token appears nowhere else.
+
+## D8.04 - Dashboard Page
+
+    Dashboard --useApiGet--> GET /api/v1/health
+              --useApiGet--> GET /api/v1/overview?days=7|14|30
+              --useApiGetAll-> GET /api/v1/nodes/{id}/metrics?minutes=60|360|1440
+                               for the first five nodes of the capacity list
+
+- useRefresh: a counter that grows every 60 seconds, the sampling
+  interval of the Agents, and on Refresh; every read of the page reads
+  again when it changes.
+- series.ts turns the answers into chart series: every UTC day of the
+  window for each command type in a fixed order, one CPU line per
+  node. The charts are Cloudscape bar and line charts, each with a
+  table view of the same numbers.
+- The overview already caps alerts at 50 and names the total; the page
+  shows that count.

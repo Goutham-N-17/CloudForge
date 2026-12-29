@@ -1,5 +1,7 @@
 import { vi } from 'vitest';
 
+import { metrics, overview } from './fixtures';
+
 export const OPERATOR_TOKEN = 'operator-token-for-tests';
 
 export interface Call {
@@ -62,7 +64,11 @@ export function fakeControlPlane(...handlers: Handler[]) {
       return refused(call.path);
     }
     if (call.path.startsWith('/api/v1/overview')) {
-      return json(200, {});
+      return json(200, overview());
+    }
+    const metricsPath = /^\/api\/v1\/nodes\/([^/?]+)\/metrics/.exec(call.path);
+    if (metricsPath?.[1]) {
+      return json(200, metrics(metricsPath[1]));
     }
     return json(404, { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'Not found' });
   });
