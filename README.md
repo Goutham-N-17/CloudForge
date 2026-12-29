@@ -44,6 +44,9 @@ Day 07 is complete; see the Day 07 handoff in
 Current milestone: Day 08 - Web Dashboard, approved on 2026-12-29.
 D8.01 adds the read API the dashboard uses (ADR-241); see
 [API Contracts](docs/API_CONTRACTS.md#d801---dashboard-read-api).
+D8.02 and D8.03 add the dashboard project with its CI checks, the
+console frame and the sign-in with the operator token (ADR-242); see
+[Web Dashboard](#web-dashboard).
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -68,6 +71,7 @@ semantics in ADR-213 and the header time limit in ADR-214.
 | Distributed end-to-end tests | 28/28 |
 | Real Docker runtime tests | 28/28 on Docker 29.10.0 and on 29.4.1 |
 | Managed database tests | 27/27 |
+| Dashboard unit tests (Vitest) | 16/16 |
 | Release stack checks (verify-release.sh) | 114/114 |
 | Image delivery checks (verify-delivery.sh) | 42/42 |
 | Fault and recovery checks (verify-faults.sh) | 74/74 |
@@ -80,7 +84,7 @@ semantics in ADR-213 and the header time limit in ADR-214.
 
 The release, delivery, fault, concurrency and CLI checks also ran
 with every process on two processors, like the CI runner. These are
-the gates of D8.01 on 2026-12-29 at version 1.0.0; CI runs the same tests and scripts
+the gates of D8.02 and D8.03 on 2026-12-29 at version 1.0.0; CI runs the same tests and scripts
 for every push and pull request.
 
 See [Benchmarks](docs/BENCHMARKS.md) for detailed
@@ -448,6 +452,10 @@ schema definitions and persistence invariants.
 | JUnit 5 | Automated testing |
 | AssertJ | Fluent test assertions |
 | GitHub Actions | Continuous integration |
+| TypeScript 6, React 19, Vite 8 | Web dashboard |
+| Cloudscape Design System | Components of the web dashboard (Apache-2.0) |
+| Vitest, Testing Library, ESLint | Tests and lint of the web dashboard |
+| Node.js 26 and npm | Build of the web dashboard |
 
 
 ## Repository Structure
@@ -479,6 +487,12 @@ schema definitions and persistence invariants.
     |   |-- src/main/java/
     |   |-- src/test/java/
     |   |-- pom.xml
+    |-- frontend/
+    |   |-- src/
+    |   |-- index.html
+    |   |-- package.json
+    |   |-- package-lock.json
+    |   |-- vite.config.ts
     |-- infrastructure/
     |   |-- managed-postgres/
     |   |-- monitoring/
@@ -539,6 +553,8 @@ Advanced infrastructure services remain planned components.
   with bash, curl, python3, openssl and ss.
 - Windows PowerShell and Ubuntu WSL2 for the verified
   local development environment.
+- For the web dashboard: Node.js 22.12 or later with npm; verified
+  with Node.js 26.15.1 and npm 11.21.3.
 
 The Maven Wrapper is included in the repository. Build from a git
 checkout: copies of the sources with other file modes give jars that
@@ -834,10 +850,32 @@ operation for at most CLOUDFORGE_WAIT_SECONDS, 180 by default.
 | 4 | The operation failed on the node, with its error code |
 
 CLOUDFORGE_URL selects another Control Plane; the token is sent
-only to a loopback address or over HTTPS. Listing nodes and
-deployments is not offered, because the Control Plane has no such
-endpoint yet. The stopped container stays on the node; remove it
+only to a loopback address or over HTTPS. It does not list nodes or
+deployments; GET /api/v1/nodes and GET /api/v1/deployments (D8.01) and
+the web dashboard do. The stopped container stays on the node; remove it
 with docker container rm cloudforge-WORKLOAD_ID.
+
+## Web Dashboard
+
+The dashboard in [frontend/](frontend) is a single-page application
+that reads and changes the platform through the Control Plane API with
+the operator token (ADR-242). During development Vite serves it on
+127.0.0.1:5173 and forwards /api to the Control Plane on
+127.0.0.1:8080, so start the Control Plane first:
+
+    cd frontend
+    npm ci
+    npm run dev
+
+Open http://127.0.0.1:5173 and sign in with the operator token. The
+token stays in the memory of the page: it is sent only in the
+Authorization header to the same origin, never stored, and a reload
+signs out. The checks of CI:
+
+    npm run lint
+    npm run typecheck
+    npm test
+    npm run build
 
 ## Start the Gateway
 
@@ -1328,6 +1366,10 @@ with the release named in a comment.
 Standard automated regression:
 
     ./mvnw -B clean verify
+
+Web dashboard, after setup-node with Node.js 26.15.1: npm ci without
+install scripts, then lint, type check, unit tests and the production
+build in frontend/ (ADR-242).
 
 Distributed command execution acceptance:
 

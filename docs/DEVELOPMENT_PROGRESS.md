@@ -7505,9 +7505,9 @@ task, so the documented 1.0.0 commands stay true meanwhile.
 
 | Task | Status |
 |---|---|
-| D8.01 Dashboard read API | Implemented |
-| D8.02 Frontend scaffold and CI job | Pending |
-| D8.03 Application shell and sign-in | Pending |
+| D8.01 Dashboard read API | Completed |
+| D8.02 Frontend scaffold and CI job | Implemented |
+| D8.03 Application shell and sign-in | Implemented |
 | D8.04 Dashboard page | Pending |
 | D8.05 Node pages | Pending |
 | D8.06 Deployment list and application page | Pending |
@@ -7572,3 +7572,77 @@ the Agent reports every 15 seconds by default.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree; a first run, made while a repeated test run of its own PostgreSQL container ran beside it, failed only the check "other containers unchanged" of its third concurrency run, because that container was removed meanwhile; the whole run was repeated alone |
 | Maven clean verify duration | 5 min 22 s |
+
+## D8.02 - Frontend Scaffold and CI Job
+
+Added the dashboard project in frontend/ (ADR-242): TypeScript 6,
+React 19, Vite 8 and the Cloudscape components, every package pinned
+to an exact version in package.json and package-lock.json. CI installs
+from the lock file without install scripts and runs lint, the type
+check, the unit tests and the production build in the same job, after
+the Maven build and before the Trivy scans. The scans skip
+node_modules: package-lock.json names every npm package and is
+scanned.
+
+| Subtask | Evidence |
+|---|---|
+| D8.02.01 Project | package.json with the scripts dev, build, typecheck, lint, test and preview; tsconfig.json strict with noUnusedLocals and noUnusedParameters; vite.config.ts serves 127.0.0.1:5173 and forwards /api to 127.0.0.1:8080; .gitignore for node_modules, dist and test output |
+| D8.02.02 Exact versions | 5 dependencies and 16 development dependencies, each an exact version; package-lock.json holds 289 packages with their integrity hashes; npm ci --ignore-scripts on the frozen tree: exit 0 in 8 s |
+| D8.02.03 Checks | ESLint with typescript-eslint and the React hooks rules, no warning allowed: 0 problems, 2 s; tsc --noEmit: 0 errors, 2 s; Vitest in jsdom: 2 files, 16 passed, 8 s; production build: CSS 851.68 kB (217.84 kB gzipped) and JavaScript 897.86 kB (249.66 kB gzipped), 3 s |
+| D8.02.04 The checks can fail | An unused variable fails the lint (exit 1, no-unused-vars); a wrong type fails the type check (exit 2, TS2322) |
+| D8.02.05 CI job | ci.yml: actions/setup-node pinned by commit (v7.2.0) with Node.js 26.15.1 and the npm cache of the lock file, then npm ci, lint, type check, test and build in frontend/; actionlint 0 findings |
+| D8.02.06 Dependency scan | Trivy 0.77.0 on package-lock.json with the database of 2026-12-29 01:15 UTC: 0 vulnerabilities, development dependencies included; the CRITICAL gate with ignore-unfixed passes; the CI scans skip **/node_modules |
+| D8.02.07 Documentation | ADR-242, ARCHITECTURE.md D8.02 and D8.03, README technology stack, repository structure, prerequisites, Web Dashboard and CI stages |
+
+## D8.03 - Application Shell and Sign-In
+
+Added the console frame and the sign-in. The page asks for the
+operator token, checks it with GET /api/v1/overview?days=1, and keeps
+it in React state only: it is sent in the Authorization header to the
+same origin and written nowhere else, so a reload signs out. A 401 on
+any later read ends the session and the sign-in page says why. The
+frame has the product name and sign out at the top, the side
+navigation and breadcrumbs; the first page shows the health of the
+Control Plane, and D8.04 fills the dashboard.
+
+The README still said that the Control Plane offers no list of nodes
+or deployments; D8.01 added both, and the sentence is corrected.
+
+| Subtask | Evidence |
+|---|---|
+| D8.03.01 Session | session.tsx: token and the reason of the last sign-out in React state; after sign-in localStorage and sessionStorage are empty, no cookie is set and the page text does not contain the token; the requested paths never contain it |
+| D8.03.02 API client | client.ts: one fetch wrapper with cache no-store and credentials omit; error answers become ApiError with status, code and message; a failed connection is NETWORK_ERROR; useApiGet ends the session on 401 |
+| D8.03.03 Sign-in | Empty input refused before any request; a refused token keeps the page with the reason; an unreachable Control Plane is named; only a token the Control Plane accepts is kept |
+| D8.03.04 Shell | Top bar with CloudForge and Sign out, side navigation, breadcrumbs, a page for unknown paths; dark mode of the Cloudscape global styles |
+| D8.03.05 Tests | App.test.tsx 10 tests and client.test.ts 6 tests against a fake fetch that answers like the Control Plane and records every request. Mutations: 5/5 |
+
+| Mutation of the code, on a copy | Failing test |
+|---|---|
+| The token kept in sessionStorage | opens the dashboard with the operator token and stores it nowhere |
+| A refused read no longer ends the session | signs out and says why when a later request is refused |
+| The token also sent in the query of the path | four tests of the shell and the sign-in, which assert every requested path |
+| Cookies sent with requests | sends the token only in the Authorization header |
+| Sign-in keeps a token the Control Plane refused | keeps the sign-in page when the Control Plane refuses the token |
+
+| Verification | Result |
+|---|---:|
+| Dashboard unit tests | 16/16 |
+| Maven clean verify tests | 11125 |
+| Passed during clean verify | 11040 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 376 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning, deployment API, audit and monitoring tests, 10 runs on one CPU | 10 x 311, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6802, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit, version and shutdown | 120/120 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
+| Maven clean verify duration | 5 min 32 s |

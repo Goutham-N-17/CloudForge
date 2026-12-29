@@ -2963,3 +2963,32 @@ Seven read endpoints, all behind the operator token (ADR-241):
   a report before it can become an alert.
 - The overview package is new; the node, deployment and project reads
   sit next to the writes of their domain.
+
+## D8.02 and D8.03 - Dashboard Project, Shell and Sign-In
+
+The web dashboard is a single-page application in frontend/, built by
+Vite into static files (ADR-242):
+
+    browser --- same origin --> page files (Vite in development,
+                                nginx in the release, D8.08)
+            \-- /api/... -----> Control Plane on 127.0.0.1:8080,
+                                Authorization: Bearer <operator token>
+
+- main.tsx: Cloudscape global styles in dark mode, then
+  SessionProvider > BrowserRouter > App.
+- session: the operator token and the reason of the last sign-out in
+  React state only; signIn and signOut. Nothing is written to browser
+  storage, cookies or the address.
+- api/client: one fetch wrapper; the token only in the Authorization
+  header, cache no-store, credentials omit; error answers become
+  ApiError with the status, code and message of the Control Plane, a
+  failed connection NETWORK_ERROR.
+- api/useApiGet: reads a path, reads again on request, and ends the
+  session on 401 with the reason shown on the sign-in page.
+- SignIn: checks the token with GET /api/v1/overview?days=1, an
+  operator-only read, before it is kept.
+- layout/Shell: the console frame of every page: top bar with the
+  product name and sign out, side navigation, breadcrumbs.
+- Tests run in jsdom against a fake fetch that answers like the
+  Control Plane and records every request, so they assert the header,
+  the paths and that the token appears nowhere else.
