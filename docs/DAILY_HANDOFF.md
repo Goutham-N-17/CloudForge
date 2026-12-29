@@ -1,3 +1,347 @@
+# CloudForge - Day 07 Technical Handoff
+
+**Date:** 2026-12-29 (IST)
+
+**Next sprint:** not yet approved; the next milestone is proposed
+after this handoff.
+
+**Status:** Day 07 complete. Release v1.0.0 tagged, published and
+validated.
+
+## 1. Delivery Baseline
+
+- Repository: https://github.com/Goutham-N-17/CloudForge
+- Day 07 baseline: 7122e4a, the merge of pull request #70.
+- Release v1.0.0: commit 02c6f37210dc02109838af99679fd13bf0c477a3,
+  the merge of pull request #83; annotated tag object
+  6776a1cd6679c51382dd476e4e25591e508988ee.
+- GitHub release:
+  https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0
+- D7.00 through D7.12: completed and merged. This handoff is merged
+  after the tag through its own pull request; its merge commit is
+  recorded in that pull request, because a commit cannot name its own
+  SHA.
+
+| Task | Pull request | Merge commit |
+|---|---:|---|
+| D7.00 Baseline inspection and D7.01 Scope freeze | #71 | ca3834c |
+| D7.02 Module integration and configuration | #72 | 25d6525 |
+| D7.03 Developer CLI | #73 | 5fa2081 |
+| D7.04 Reproducible Compose startup | #74 | 27d4788 |
+| D7.05 Distributed end-to-end verification | #75 | cc7ccdf |
+| D7.06 Failure and recovery testing | #76 | d63f8d4 |
+| D7.07 Concurrency and security regression | #77 | 3813b1e |
+| D7.08 Performance benchmarking | #78 | dd82c6e |
+| Release blocker: dependencies with known vulnerabilities | #79 | 1690663 |
+| D7.09 CI and quality gates | #80 | b4b33bd |
+| D7.10 Continuous delivery and image publishing | #81 | d455524 |
+| D7.11 Documentation, demonstration and portfolio | #82 | 1c9c53c |
+| D7.12 Release sign-off: version 1.0.0 | #83 | 02c6f37 |
+
+CI of the release commit: feature push run #249 (52407920807),
+pull request run #250 (52411801716) and main run #251 (52415683561),
+all passed. Delivery runs: candidate #3 (52419705780) and release #4
+(52421325870), both passed. main is protected: the check Build and
+Test is required on a branch up to date with main, for administrators
+too, and force pushes and deletion are refused.
+
+## 2. Current Architecture
+
+The five Maven modules of Day 06 are unchanged: common,
+control-plane, node-agent, gateway and message-broker. Day 07 added no
+feature (ADR-235); it packaged and verified them:
+
+- Container images of the Control Plane, the gateway and the broker,
+  each built on eclipse-temurin:21-jre pinned by digest, running as
+  user 10001.
+- The release stack infrastructure/release/compose.yml: platform
+  PostgreSQL, Control Plane, gateway, broker and, with the profile
+  managed, the managed PostgreSQL, all on 127.0.0.1, with health
+  checks and named volumes; PostgreSQL restarts unless stopped, the
+  three services at most five times. The Node Agent runs
+  on the host next to Docker; no container mounts the Docker socket.
+- scripts/cloudforge.sh, a command-line client on curl and python3
+  for enroll, deploy, status, restart, stop and agent-stop.
+- The CI workflow with every gate, and the delivery workflow
+  .github/workflows/cd.yml, which publishes the images to the GitHub
+  Container Registry by digest from the jars of the tested CI run and
+  deploys nothing.
+- The Control Plane health endpoint and the Agent registration report
+  the version of the build (ADR-240).
+
+## 3. Verified Day 07 Implementation
+
+- Scope frozen with a blocker policy: reproduce the defect, add a
+  regression test, make the smallest safe fix (ADR-235). Blockers
+  fixed this way: dependency vulnerabilities (#79), a race in
+  deployment idempotency found on two CPUs (D7.07), a flaky gateway
+  test (D7.09), the candidate smoke on a fresh runner (D7.11) and the
+  version literals (D7.12).
+- Configuration reconciled: every variable that application.yml reads
+  is in .env.example; upgrade paths tested (D7.02).
+- The release stack and the distributed paths verified with real
+  processes and nothing mocked: verify-release.sh, 114 checks (D7.04,
+  D7.05, D7.12).
+- One fault at a time injected into the release stack with SIGKILL,
+  recovery timed: verify-faults.sh, 74 checks. After an Agent was
+  killed and restarted its node was reconciled in 1 to 2 s and the
+  waiting command completed 3 to 4 s later; the gateway stopped
+  sending to a failing backend within 3 s (D7.06).
+- Races from a barrier and attacks on the release stack:
+  verify-concurrency.sh, 105 checks per run (D7.07).
+- A benchmark of the release stack, three runs each; see section 4
+  and D7.08 in BENCHMARKS.md.
+- CI pinned and extended: actions by commit, coverage reports, an
+  offline dependency and secret scan, jar checksums; builds are
+  reproducible (D7.09).
+- Images published by digest, scanned, and verified on a fresh runner
+  before and after the version tag; tags never move (D7.10, ADR-239).
+- README, OPERATIONS.md, DEMO.md, PORTFOLIO.md and a self-checking
+  demonstration, scripts/demo-release.sh (D7.11).
+
+## 4. Engineering Acceptance
+
+| Metric | Verified result |
+|---|---:|
+| Production Java files | 439 |
+| Test-source Java files | 395 |
+| Total Java source files | 834 |
+| Tracked files of the release commit | 909 |
+| Automated tests in Maven clean verify | 11109 |
+| Passed during clean verify | 11024 |
+| Skipped during clean verify, each run by its own gate | 85: managed databases 27, distributed E2E 28, real Docker 28, benchmarks 2 |
+| Failures and errors | 0 |
+| Executed test suites | 375 |
+| Distributed E2E tests | 28/28 |
+| Real Docker runtime tests, Docker 29.10.0 | 28/28 |
+| Real Docker runtime tests, Docker 29.4.1 | 28/28, in the gates |
+| Managed database tests | 27/27 |
+| Release stack checks, verify-release.sh | 114/114 |
+| Release stack with the published images, fresh runner | 117/117 for the candidate and again for the version tag |
+| Image delivery checks, verify-delivery.sh | 42/42 |
+| Fault and recovery checks, verify-faults.sh | 74/74 |
+| Concurrency, security and stability checks, verify-concurrency.sh | 3 x 105/105 |
+| Command-line client checks, verify-cli.sh | 55/55 |
+| Release demonstration, demo-release.sh | 23/23 |
+| Clean checkout of the release commit | Jars byte-identical to CI, demonstration 23/23, release stack 114/114 |
+| Database migrations | 8 |
+| Architecture decision records | 240 |
+
+The release, delivery, fault, concurrency and command-line checks and
+the demonstration also ran with every process on two processors, like
+the CI runner. Maven clean verify took 6 minutes 21 seconds; the clean
+packaging of the release commit took 18 seconds.
+
+Test counts are not code coverage measurements; the coverage reports
+of every module are in the CI artifacts, without a threshold
+(ADR-236).
+
+Benchmark of D7.08 on the development machine, median of three runs:
+deployment start 4637 ms at p50, the claim wait just below the 2 s
+idle poll of the Agent; reads of one deployment 175, 485 and 1353
+requests a second with 1, 4 and 16 in parallel; a request through the
+gateway 4.3 ms at p50 against 1.3 ms directly; 0 errors. See D7.08 in
+BENCHMARKS.md for the protocol and the limitations.
+
+## 5. Development Environment
+
+Windows repository:
+
+    C:\SEM-07\Cloud_Project
+
+Ubuntu WSL repository:
+
+    /mnt/c/SEM-07/Cloud_Project
+
+| Component | Verified environment |
+|---|---|
+| Operating system | Ubuntu 24.04.1 LTS on WSL2, kernel 6.6.87.2 |
+| Java runtime | OpenJDK 21.0.13.1 |
+| Maven | 3.9.16 through the wrapper, with a checked distribution sum |
+| Spring Boot | 3.5.16 |
+| PostgreSQL | 17.12 |
+| Docker Engine | 29.10.0, client 29.10.1, Compose 5.8.0; 29.4.1 inside a temporary container |
+| CI runner | ubuntu-24.04 with Microsoft OpenJDK 21, two processors |
+
+The clock of Ubuntu WSL must not be stepped while tests run; a monitor
+recorded no step during the final gates. Builds need the default umask
+022 for byte-identical jars (D7.09).
+
+These are environment snapshots, not workload capacity.
+
+## 6. Docker Runtime Prerequisites
+
+The prerequisites of the Day 06 handoff are unchanged, and:
+
+- The release scripts need the ports of the release stack free; each
+  takes other ports through its variables (README, Troubleshooting).
+- Each release script starts its own Compose project and removes only
+  its own containers, volumes, images and workloads, and confirms that
+  every other container and volume is unchanged.
+- Remove only containers and volumes that the current test or
+  demonstration created.
+
+## 7. Storage Baseline
+
+| Database | Purpose | Migration version |
+|---|---|---|
+| cloudforge | Development runtime | V3; V4 to V8 apply at its next Control Plane start |
+| cloudforge_test | Automated tests | V8 |
+| Release stack platform database, 127.0.0.1:5435 | The release | V8, applied at the first start |
+| Managed instance of the release stack, 127.0.0.1:5436 | Databases of projects | Created by the init script, no Flyway |
+
+Day 07 added no migration; V1 to V8 are immutable. Only the platform
+database has a tested backup procedure (pg_dump, OPERATIONS.md).
+
+## 8. API Contracts
+
+Day 07 added no endpoint. GET /api/v1/health now reports the version
+of the build instead of a literal, 1.0.0 for the release, or
+"unknown" outside a Maven build; the Agent registers with the same
+version. The endpoints of Day 01 to Day 06 are unchanged. See
+API_CONTRACTS.md, D7.02 and D7.12.
+
+## 9. Release, Delivery and Recovery Rules
+
+- Images are published only from the jars of a passed CI run of the
+  same commit on main, compared by checksum, and only after a scan
+  without a secret and without a fixable CRITICAL apart from the
+  advisories reviewed in ADR-237.
+- A candidate is tagged sha-COMMIT; a version tag vX.Y.Z is accepted
+  only on a commit of main whose poms name that version, with a
+  candidate and a passed CI run, and only copies the candidate
+  digests. An existing version tag is never moved.
+- Every publication is verified by pulling the images by digest on a
+  fresh runner and running the release stack checks.
+- Rollback is a start with an earlier version or digest
+  (README, Published images and rollback).
+- The release stack restarts a failed Control Plane, gateway or broker
+  at most five times, then leaves it stopped with its exit code.
+
+## 10. Operating Instructions
+
+Use Ubuntu WSL for builds, Docker and runtime verification, and
+Windows PowerShell for Git delivery.
+
+Build and start the release from a checkout of the tag:
+
+    git checkout v1.0.0
+    ./mvnw -B clean package -DskipTests
+    bash scripts/demo-release.sh
+
+Release stack and Agent: README, Release Startup; configuration,
+health, recovery, backup and cleanup: OPERATIONS.md.
+
+Gates:
+
+    bash scripts/verify-release.sh
+    bash scripts/verify-faults.sh
+    bash scripts/verify-concurrency.sh
+    bash scripts/verify-cli.sh
+    bash scripts/verify-delivery.sh
+
+The complete regression of the Day 06 handoff is unchanged, with the
+1.0.0 jars. Do not expose any service publicly; put a TLS proxy in
+front first.
+
+## 11. Preserved Executable Artifacts
+
+Built by main run #251 of the release commit; a clean checkout of the
+commit gives the same bytes. SHA256SUMS of the GitHub release lists
+them.
+
+| Artifact | SHA-256 |
+|---|---|
+| control-plane-1.0.0.jar | 3cb35e54d4d0de66c0d8931546e44bd374f676fee874ebd66623e1c36e099293 |
+| node-agent-1.0.0.jar | b16cec5c4eb407ee6de8bdc6d1a55cf9644b90b3461e18aed809250fdd314b06 |
+| gateway-1.0.0.jar | c306aeaa1e95bb0a7e7231d3b2cab09fa4f7de414190168065b94dd5a74cd4ed |
+| message-broker-1.0.0.jar | 34a4f2ea8c8e1b51f871d5b3162b11dcc27836b395c4a56a7781a88214e3b150 |
+
+| Image | Digest |
+|---|---|
+| ghcr.io/goutham-n-17/cloudforge-control-plane:1.0.0 | sha256:4f63f7eefefd22617def87dbcae089082b5815635e82d96abdd145562d164479 |
+| ghcr.io/goutham-n-17/cloudforge-gateway:1.0.0 | sha256:50fc6625bb3b855059fe439ce35d5252a5a970163fb8deff1b8bef00105b5d6e |
+| ghcr.io/goutham-n-17/cloudforge-message-broker:1.0.0 | sha256:0991d472cc3e8d68f56d8c1e1d672df280cdcf5d82c7018d8401b1bef174685f |
+
+## 12. Security and Known Limitations
+
+Verified protections added in Day 07:
+
+- Every service listens on 127.0.0.1 only, the images run as user
+  10001 and carry no secret, and no container mounts the Docker
+  socket.
+- Tokens and authentication attacked in verify-concurrency.sh:
+  wrong, foreign, revoked and expired tokens refused; input, path and
+  SSRF attempts refused; no token or password in any log.
+- Actions pinned by commit, the CI job with read-only permissions and
+  no secrets; the delivery workflow never runs for pull requests.
+- Dependencies and files scanned in CI, images scanned before
+  publishing; four reviewed exceptions expiring 2027-03-31 (ADR-237).
+
+Known limitations:
+
+- One host: no multi-node high availability, VM provisioning, web
+  dashboard, automatic deployment, storage orchestration or TLS.
+- The Control Plane jar carries 8 Spring advisories (5 CRITICAL,
+  2 HIGH, 1 MEDIUM) whose fixes exist only in Spring Framework 7,
+  which needs Spring Boot 4 (ADR-237); each image has 77 findings in
+  its Ubuntu packages, none HIGH or CRITICAL.
+- Only the platform database has a tested backup procedure; the broker
+  data, the managed PostgreSQL and the data inside workload
+  containers have none.
+- The Control Plane keeps the agent_version an Agent registered with;
+  heartbeats do not carry it.
+- The Agent drives Docker through its command line, which makes
+  reconciliation of many containers slow (D7.08).
+- The benchmark describes one laptop. RAID 1 remains an experiment.
+- The Day 06 limitations remain.
+
+## 13. Development Direction After v1.0.0
+
+The completion gate of the playbook is met: a clean checkout of the
+release commit builds and runs, the tests pass, a versioned release
+and a reproducible demonstration exist, and no feature is claimed
+without a test.
+
+A web frontend is the next proposed milestone, a separate phase on
+top of the released API; its design is proposed for approval before
+any code. The release stays as tagged: a change to it is a new version
+with its own tag.
+
+## 14. Starting the Next Milestone
+
+Begin only after this handoff is verified on GitHub and the next
+milestone is approved.
+
+Synchronize local main with the verified remote main and confirm
+that the working tree is clean.
+
+Read:
+
+- README.md
+- docs/ARCHITECTURE.md
+- docs/API_CONTRACTS.md
+- docs/OPERATIONS.md
+- docs/DECISIONS.md
+- docs/DEVELOPMENT_PROGRESS.md
+- docs/DAILY_HANDOFF.md
+
+Source code and applied migrations remain authoritative for exact
+implementation details.
+
+---
+
+**Historical checkpoint notice**
+
+The Day 06 technical handoff follows below.
+
+Its environment snapshots, test counts, implementation status and
+pending tasks describe the earlier Day 06 checkpoint.
+
+The Day 07 handoff above defines the current baseline.
+
+---
+
 # CloudForge - Day 06 Technical Handoff
 
 **Date:** 2026-12-23 (IST)

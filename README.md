@@ -34,9 +34,11 @@ and scripts named below; it is not a production-hardened PaaS.
 | Day 04 - Load Balancer and Rate Limiter | Completed and delivered |
 | Day 05 - Persistent Event Broker | Completed and delivered |
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
-| Day 07 - Integration, CI/CD and Release | In progress |
+| Day 07 - Integration, CI/CD and Release | Completed and delivered |
 
-Current milestone: D7.12 - Release Sign-off, Tag and Final Handoff.
+Release v1.0.0 is tagged and published: [https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0](https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0).
+Day 07 is complete; see the Day 07 handoff in
+[docs/DAILY_HANDOFF.md](docs/DAILY_HANDOFF.md).
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -1580,7 +1582,7 @@ for detailed verification and delivery history.
 | Release scope, stack, command-line client and verification gates | Completed |
 | CI quality gates and image delivery | Completed |
 | Documentation, demonstration and portfolio | Completed |
-| Release v1.0.0 | In progress |
+| Release v1.0.0 | Released |
 
 ## Troubleshooting
 
