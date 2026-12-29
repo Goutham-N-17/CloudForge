@@ -7506,9 +7506,9 @@ task, so the documented 1.0.0 commands stay true meanwhile.
 | Task | Status |
 |---|---|
 | D8.01 Dashboard read API | Completed |
-| D8.02 Frontend scaffold and CI job | Implemented |
-| D8.03 Application shell and sign-in | Implemented |
-| D8.04 Dashboard page | Pending |
+| D8.02 Frontend scaffold and CI job | Completed |
+| D8.03 Application shell and sign-in | Completed |
+| D8.04 Dashboard page | Implemented |
 | D8.05 Node pages | Pending |
 | D8.06 Deployment list and application page | Pending |
 | D8.07 Databases, tokens and audit | Pending |
@@ -7646,3 +7646,52 @@ or deployments; D8.01 added both, and the sentence is corrected.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
 | Maven clean verify duration | 5 min 32 s |
+
+## D8.04 - Dashboard Page
+
+The landing page of the console, after the approved reference: the
+counters of the platform, the service health, the commands of each
+day as stacked bars, the CPU use of each node as lines, the alerts
+and the capacity reserved on each node. It reads GET /api/v1/overview
+and the metrics of up to five nodes, and reads again every minute,
+the interval of the node samples, or on Refresh.
+
+| Subtask | Evidence |
+|---|---|
+| D8.04.01 Counters and health | Nodes ready of all, deployments running of all, projects, managed databases ready of all; the Control Plane status and version from GET /api/v1/health; nodes unreachable or suspect, deployments not running and failed databases, each None, a count or Unknown |
+| D8.04.02 Commands per day | Stacked bars of start, stop, restart and no-op in this fixed order, for 7, 14 or 30 days; days without commands get 0, because the Control Plane leaves them out; the same data as a table on request |
+| D8.04.03 CPU by node | One line per node, the first five nodes by name, for 1, 6 or 24 hours; latest, average and highest use as a table on request; with more nodes the chart says it shows the first five of all |
+| D8.04.04 Alerts and capacity | Alerts with severity, kind in words, subject and since, most severe first; the count beyond the 50 shown is named; reservations against capacity as bars with cores and MiB or GiB |
+| D8.04.05 Refresh and errors | Reads again every 60 seconds and on Refresh; a failed overview shows its message, the commands chart a retry; a refused metric read ends the session like any other |
+| D8.04.06 Tests | format.test.ts 5, series.test.ts 6 and Dashboard.test.tsx 13 tests; 40/40 in all. Mutations: 5/5 |
+
+| Mutation of the code, on a copy | Failing test |
+|---|---|
+| Days without commands left out of the series | gives every type a value for every day, in the fixed order of the legend |
+| Percent of an empty whole not guarded | rounds a part of a whole and answers 0 for an empty whole |
+| Alerts capped by the overview not mentioned | says how many alerts are not shown when the overview caps them |
+| The default window 7 days instead of 14 | reads the overview of 14 days and the metrics of each node for the last hour |
+| A refresh no longer reads again | reads everything again on refresh |
+
+| Verification | Result |
+|---|---:|
+| Dashboard unit tests | 40/40 |
+| Maven clean verify tests | 11125 |
+| Passed during clean verify | 11040 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 376 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning, deployment API, audit and monitoring tests, 10 runs on one CPU | 10 x 311, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6802, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit, version and shutdown | 120/120 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
+| Maven clean verify duration | 5 min 23 s |

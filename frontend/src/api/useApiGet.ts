@@ -15,9 +15,10 @@ export const SESSION_REFUSED =
 
 /**
  * Reads one path of the Control Plane with the operator token and
- * reads it again on reload. A refused token ends the session.
+ * reads it again on reload or when `refresh` changes. A refused token
+ * ends the session.
  */
-export function useApiGet<T>(path: string): ApiState<T> {
+export function useApiGet<T>(path: string, refresh = 0): ApiState<T> {
   const { token, signOut } = useSession();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -54,7 +55,7 @@ export function useApiGet<T>(path: string): ApiState<T> {
         }
       });
     return () => controller.abort();
-  }, [path, token, signOut, generation]);
+  }, [path, token, signOut, generation, refresh]);
 
   return { data, error, loading, reload };
 }
