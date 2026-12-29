@@ -6234,3 +6234,46 @@ measured with the dashboard. Alerts have no history and no
 acknowledgement, and the alert counts are capped at 200 of each kind.
 A deployment is reported running only after the Agent's next status
 report, up to 15 seconds after its start by default.
+
+## ADR-242 - Web Dashboard Stack and Sign-In
+
+**Status:** Accepted
+
+**Date:** 2026-12-29
+
+**Context:** Day 08 adds a web dashboard for the operator. The approved
+look is a console: a dark side navigation, breadcrumbs, counter boxes,
+charts and tables, and a page per application with tabs and an
+activity feed. Its data comes only from the read API of ADR-241 and
+the existing operator endpoints, and every one of them takes the
+operator token. The build must run in the existing single CI job, and
+nothing in the repository was written for a browser yet.
+
+**Decision:** The dashboard lives in frontend/ as a single-page
+application in TypeScript with React 19, built by Vite. Its components
+come from the open-source Cloudscape Design System (Apache-2.0) in
+dark mode, which gives the console look without drawing our own
+widgets; it carries the CloudForge name only. Every dependency is
+pinned to an exact version and package-lock.json is committed; CI
+installs it with npm ci without install scripts, then lints, type-checks,
+tests and builds it after the Java build and before the dependency
+scan, which skips node_modules and reads package-lock.json instead. The operator signs in
+with the operator token: the dashboard checks it with one operator-only
+read, keeps it in memory only and sends it only in the Authorization
+header of requests to its own origin. It never writes it to local
+storage, session storage, cookies or the address. Any answer 401 ends
+the session and says why; reloading the page signs out.
+
+**Rationale:** Cloudscape is built for this kind of console and its
+tables, charts and status indicators are accessible as they come.
+Keeping the token in memory means a script that runs later in the
+browser, or a copied address, cannot find it; the cost is signing in
+again after a reload, which suits an operator console. One origin for
+the page and the API needs no CORS on the Control Plane. Running the
+frontend checks in the existing job keeps the one required check of
+the branch protection.
+
+**Consequence:** CI sets up Node.js 26 and npm and runs the dashboard
+checks in the same job. During development Vite proxies /api to the
+Control Plane on 127.0.0.1:8080; the release serves the built files
+from nginx with the same proxy (D8.08).

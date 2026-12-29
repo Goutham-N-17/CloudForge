@@ -68,12 +68,42 @@ jobs:
       - name: Build and run automated tests
         run: ./mvnw -B clean verify
 
+      # The dashboard: exact versions from package-lock.json, no install
+      # scripts; then the same checks as on a workstation, in order.
+      - name: Set up Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dashboard dependencies
+        working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Lint the dashboard
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Type-check the dashboard
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Test the dashboard
+        working-directory: frontend
+        run: npm test
+
+      - name: Build the dashboard
+        working-directory: frontend
+        run: npm run build
+
       # Offline: the Maven repository of this build resolves the POMs,
       # so the scan makes no requests to Maven Central. It fails on any
       # secret and on a CRITICAL vulnerability with a fixed release,
       # except those reviewed in .trivyignore.yaml (ADR-237). target/
       # holds build output and test reports and is skipped; the jars are
-      # scanned inside the release images.
+      # scanned inside the release images. node_modules is skipped too:
+      # frontend/package-lock.json names every npm package of the build.
       - name: Scan dependencies and files
         id: scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -88,7 +118,7 @@ jobs:
           severity: CRITICAL
           ignore-unfixed: true
           trivyignores: .trivyignore.yaml
-          skip-dirs: '**/target'
+          skip-dirs: '**/target,**/node_modules'
           cache-dir: ${{ runner.temp }}/trivy
           exit-code: '1'
           format: table
@@ -110,7 +140,7 @@ jobs:
           scan-type: fs
           scan-ref: .
           scanners: vuln
-          skip-dirs: '**/target'
+          skip-dirs: '**/target,**/node_modules'
           cache-dir: ${{ runner.temp }}/trivy
           cache: 'false'
           exit-code: '0'
