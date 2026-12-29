@@ -43,16 +43,16 @@ dashboard.
   recovery of torn records and consumer-group offsets: 4.3 ms p50 to
   publish one 768-byte record with fsync and 126,194 records a second
   in batches of 100 without fsync per write (D7.08).
-- Verified the system with 11,099 automated tests (0 failures; the 85
+- Verified the system with 11,109 automated tests (0 failures; the 85
   skipped in the main run each run in their own gate), 28 distributed
   end-to-end scenarios with real Agent processes and 28 real Docker
-  runtime tests on two Docker versions (D7.10).
+  runtime tests on two Docker versions (D7.12).
 - Set up CI/CD on GitHub Actions: actions pinned by commit, coverage
   reports, an offline dependency and secret scan, jars byte-identical
   between a local git checkout and CI, and a delivery workflow that
   publishes images by digest only from tested jars and verifies them
   on a fresh runner (D7.09, D7.10).
-- Recorded 239 architecture decisions and fixed every defect found by
+- Recorded 240 architecture decisions and fixed every defect found by
   the gates with a reproduction and a regression test, including a
   race in deployment idempotency found under two CPUs and a test port
   reuse flake (D7.07, D7.09).

@@ -7382,3 +7382,77 @@ described above, no code, migration or workflow changes.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 112/112, verify-delivery.sh 42/42 with the release stack 115/115, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
 | Maven clean verify duration | 5 min 32 s |
+
+## D7.12 - Release Sign-off, Tag and Final Handoff
+
+D7.11 was merged through pull request #82: feature push run #246
+(52376233137), pull request run #247 (52380955290) and main run #248
+(52386144747) on the merge 1c9c53c, all passed. The delivery workflow
+then ran on main at 1c9c53c (run 52391165488) with the jars of run
+#248. The candidate smoke on a fresh runner passed, 115 of 115 checks,
+including other containers and volumes unchanged at 0, which failed on
+the first candidate before the fix of D7.11:
+
+| Image | Digest |
+|---|---|
+| ghcr.io/goutham-n-17/cloudforge-control-plane:sha-1c9c53c92a6beff24b26c457f5e8d190c30506b3 | sha256:82fc9e046ab519bb480055222803b5621053eced014b894c373f0ff76b909eaf |
+| ghcr.io/goutham-n-17/cloudforge-gateway:sha-1c9c53c92a6beff24b26c457f5e8d190c30506b3 | sha256:7637c42e276ecf708d59316eed4167d1a1776c63b731c96546fb0a27852d76fb |
+| ghcr.io/goutham-n-17/cloudforge-message-broker:sha-1c9c53c92a6beff24b26c457f5e8d190c30506b3 | sha256:b8c6078edc3991a989db67e46796c1ff79c4f15819d1789ec056a9962f10cbf2 |
+
+The image scans matched the first publication: 77 findings in the
+Ubuntu packages of each image, none HIGH or CRITICAL, and 8 in the
+Control Plane jar, the Spring advisories reviewed in ADR-237.
+
+The release is version 1.0.0, and the tag job accepts v1.0.0 only on
+a commit whose poms say 1.0.0. Raising the six poms reproduced a
+release blocker (ADR-235 policy): with the new assertions and the old
+code, HealthControllerTest failed twice and NodeAgentApplicationTest
+once, each "expected 1.0.0 but was 0.1.0-SNAPSHOT". The health
+endpoint and the Agent registration reported literals. The Control
+Plane now reports the version of META-INF/build-info.properties, which
+the Spring Boot Maven plugin writes, and the Agent the version Maven
+filters into agent-version.properties (ADR-240); a build outside Maven
+reports "unknown". With the fix the 31 targeted tests passed, and the
+built files say 1.0.0. Six older scripts and the README commands named
+the 0.1.0-SNAPSHOT jars; the scripts find the jars by pattern and the
+commands name 1.0.0. verify-release.sh compares the version of the
+health endpoint and the registered Agent version with the version of
+the checked-out pom.xml.
+
+| Subtask | Evidence |
+|---|---|
+| D7.12.01 Pre-commit sign-off | Implementation, regression, E2E, benchmark and documentation complete through D7.11; the version blocker above reproduced, fixed and covered: HealthControllerTest compares the reported version with the Maven version, HealthControllerVersionTest (3) covers the build information and its absence, AgentVersionTest (6) the filtered resource, an unfiltered or missing one and a read failure, and NodeAgentApplicationTest the registered version. Exclusions stay those of the README (not in the release) and the 85 tests skipped in clean verify, each run by its own gate. Staged change reviewed: 28 files (4 production, 6 poms, 4 tests, 7 scripts, 7 documents), no whitespace error, 0 secrets |
+| D7.12.02 GitHub Flow | Conventional commit on feature/release-sign-off; feature push, pull request and main CI recorded in the pull request; merged only green |
+| D7.12.03 Clean-checkout gate | Recorded with the tag in the final handoff |
+| D7.12.04 Tag approval | Recorded with the tag in the final handoff |
+| D7.12.05 Release validation | Recorded with the tag in the final handoff |
+| D7.12.06 Final handoff | Recorded with the tag in the final handoff |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11109 |
+| Passed during clean verify | 11024 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 375 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning tests, 10 runs on one CPU | 10 x 311, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6802, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit, version and shutdown | 120/120 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114 including the two version checks, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
+| Maven clean verify duration | 6 min 21 s |
+
+The packaged Control Plane checks first reported one failure: the new
+check read the build information from BOOT-INF/classes in the jar,
+where Spring Boot does not put it (it is META-INF/build-info.properties
+at the root of the jar), while the endpoint answered 1.0.0. With the
+path of the check corrected, the stage was run again on the same
+build.

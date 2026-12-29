@@ -6149,3 +6149,40 @@ of the CI run on main, or CI is run again. A failed candidate is
 replaced only by a new commit. Migrations are forward-only: images
 older than the schema of the platform database need the backup taken
 before the upgrade.
+
+## ADR-240 - Release Version from the Build
+
+**Status:** Accepted
+
+**Date:** 2026-12-29
+
+**Context:** The release is version 1.0.0, and the tag job of ADR-239
+accepts a tag v<version> only when it names the Maven version of its
+commit. Raising the poms from 0.1.0-SNAPSHOT to 1.0.0 reproduced a
+defect: GET /api/v1/health still answered "version": "0.1.0-SNAPSHOT",
+and the Agent still registered agent_version 0.1.0-SNAPSHOT, because
+both were literals in the code. Six older scripts also named the jars
+with the old version.
+
+**Decision:** The Control Plane build writes
+META-INF/build-info.properties (the build-info goal of the Spring Boot
+Maven plugin) and the health endpoint reports its version. The Agent
+build filters com/cloudforge/agent/agent-version.properties with the
+Maven version, and the Agent prints and registers that version. A
+build without these files (outside Maven) reports "unknown"; a build
+by Maven always has them. Surefire passes the Maven version to the
+tests, which compare the reported versions with it; the release stack
+verification compares the version of the health endpoint and the
+registered Agent version with the version of the checked-out pom.xml.
+The scripts find the jars by pattern.
+
+**Rationale:** The version is set in one place, the poms, and every
+report follows it, so a later release cannot keep an earlier version.
+The time of the build information is project.build.outputTimestamp,
+so the jars stay byte-identical between builds (ADR-238).
+
+**Consequence:** Raising the version is a change of the six poms only.
+The Control Plane stores the agent_version a node registered with;
+heartbeats do not carry it, so an enrolled Agent restarted with a newer
+jar keeps the version stored at its registration. The Control Plane
+does not compare versions.

@@ -776,21 +776,21 @@ production security deployment.
 
 | Verification | Result |
 |---|---:|
-| Maven clean verify: tests run / passed | 11099 / 11014 |
+| Maven clean verify: tests run / passed | 11109 / 11024 |
 | Skipped during clean verify, each run by its own gate | 85 |
 | Failures and errors | 0 |
-| Test suites | 373 |
+| Test suites | 375 |
 | Distributed E2E tests | 28/28 |
 | Real Docker runtime tests | 28/28 on two Docker versions |
 | Managed database tests | 27/27 |
-| Release stack checks | 112/112 |
+| Release stack checks | 114/114 |
 | Image delivery checks | 42/42 |
 | Fault and recovery checks | 74/74 |
 | Concurrency and security checks | 3 x 105/105 |
 | Command-line client checks | 55/55 |
 | Database migrations | 8 |
 
-These are the gates of D7.10 (2026-12-28); the README lists the
+These are the gates of D7.12 (2026-12-29, version 1.0.0); the README lists the
 skipped tests by gate.
 
 Detailed verification measurements and their limitations

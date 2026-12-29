@@ -94,10 +94,14 @@ Illustrative response:
 {
     "service": "CloudForge Control Plane",
     "status": "UP",
-    "version": "0.1.0-SNAPSHOT",
+    "version": "1.0.0",
     "timestamp": "2026-12-14T08:57:43.880116171Z"
 }
 ```
+
+The version is the version of the build, read from
+META-INF/build-info.properties that Maven writes into the
+jar; a build without it reports "unknown".
 
 This endpoint reports basic application responsiveness
 and must not be interpreted as comprehensive dependency
@@ -304,8 +308,8 @@ in D5.01 - Broker HTTP Contract.
 
 | Verification | Result |
 |---|---:|
-| Maven clean verify, D7.10 gates on 2026-12-28 | 11099 run, 11014 passed |
-| Test suites | 373 |
+| Maven clean verify, D7.12 gates on 2026-12-29 | 11109 run, 11024 passed |
+| Test suites | 375 |
 | Skipped during clean verify | 85, each run by its own gate: managed databases 27, E2E 28, Docker 28, benchmarks 2 |
 | Distributed E2E tests | 28/28 |
 | Real Docker runtime tests | 28/28 on Docker 29.10.0 and on 29.4.1 |
@@ -1173,7 +1177,7 @@ The command must run in non-web mode.
 
 Example:
 
-java -jar control-plane/target/control-plane-0.1.0-SNAPSHOT.jar --spring.main.web-application-type=none --cloudforge.operator.command=issue-enrollment-token --cloudforge.operator.lifetime-minutes=15
+java -jar control-plane/target/control-plane-1.0.0.jar --spring.main.web-application-type=none --cloudforge.operator.command=issue-enrollment-token --cloudforge.operator.lifetime-minutes=15
 
 Optional description:
 
@@ -3723,10 +3727,13 @@ HTTP/1.1 200
 {
   "service": "CloudForge Control Plane",
   "status": "UP",
-  "version": "0.1.0-SNAPSHOT",
-  "timestamp": "2026-12-28T16:46:59.515931568Z"
+  "version": "1.0.0",
+  "timestamp": "2026-12-28T22:39:42.290686893Z"
 }
 ```
+
+Captured again from the 1.0.0 jar in D7.12; the version is the one
+of the build.
 
 #### Deploy a container
 

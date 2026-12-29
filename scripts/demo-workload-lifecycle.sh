@@ -24,8 +24,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 cd "$ROOT_DIR"
 
-CONTROL_PLANE_JAR="$ROOT_DIR/control-plane/target/control-plane-0.1.0-SNAPSHOT.jar"
-AGENT_JAR="$ROOT_DIR/node-agent/target/node-agent-0.1.0-SNAPSHOT.jar"
+CONTROL_PLANE_JAR="$(compgen -G "$ROOT_DIR/control-plane/target/control-plane-*.jar" | grep -v original | head -1 || true)"
+AGENT_JAR="$(compgen -G "$ROOT_DIR/node-agent/target/node-agent-*.jar" | grep -v original | head -1 || true)"
 
 SERVER_PORT="${DEMO_SERVER_PORT:-8080}"
 HOST_PORT="${DEMO_HOST_PORT:-18080}"

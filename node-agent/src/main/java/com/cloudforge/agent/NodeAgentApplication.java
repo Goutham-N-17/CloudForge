@@ -58,8 +58,6 @@ import java.util.concurrent.TimeUnit;
 
 public final class NodeAgentApplication {
 
-        private static final String AGENT_VERSION = "0.1.0-SNAPSHOT";
-
         private enum StartupMode {
 
                 RUN,
@@ -89,7 +87,7 @@ public final class NodeAgentApplication {
                 System.out.println("==============================");
 
                 System.out.println(
-                                "Agent Version: " + AGENT_VERSION);
+                                "Agent Version: " + AgentVersion.current());
 
                 System.out.println(
                                 "Java Version: "
@@ -165,7 +163,7 @@ public final class NodeAgentApplication {
                                                 client::register,
 
                                                 new DefaultRegistrationRequestFactory(
-                                                                AGENT_VERSION,
+                                                                AgentVersion.current(),
                                                                 resourceCollector),
 
                                                 EnrollmentInput::fromEnvironment);

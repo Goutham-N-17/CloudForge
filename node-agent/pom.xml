@@ -8,7 +8,7 @@
     <parent>
         <groupId>com.cloudforge</groupId>
         <artifactId>cloudforge-parent</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>1.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -55,6 +55,26 @@
 
 
     <build>
+
+        <!-- The Agent reports the version of its build: Maven writes it
+             into agent-version.properties (Spring Boot's @...@ form). -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>com/cloudforge/agent/agent-version.properties</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <excludes>
+                    <exclude>com/cloudforge/agent/agent-version.properties</exclude>
+                </excludes>
+            </resource>
+        </resources>
+
         <plugins>
 
 
@@ -82,6 +102,10 @@
 
                 <configuration>
                     <argLine>@{argLine} -javaagent:"${org.mockito:mockito-core:jar}"</argLine>
+
+                    <systemPropertyVariables>
+                        <cloudforge.expected.version>${project.version}</cloudforge.expected.version>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
 

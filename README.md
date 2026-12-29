@@ -36,7 +36,7 @@ and scripts named below; it is not a production-hardened PaaS.
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | In progress |
 
-Current milestone: D7.11 - Documentation, Demo and Portfolio Evidence.
+Current milestone: D7.12 - Release Sign-off, Tag and Final Handoff.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -53,27 +53,27 @@ semantics in ADR-213 and the header time limit in ADR-214.
 
 | Verification | Result |
 |---|---:|
-| Maven clean verify: tests run | 11099 |
-| Passed | 11014 |
+| Maven clean verify: tests run | 11109 |
+| Passed | 11024 |
 | Skipped during clean verify, each run by its own gate | 85: managed databases 27, distributed E2E 28, real Docker 28, benchmarks 2 |
 | Failures and errors | 0 |
-| Test suites | 373 |
+| Test suites | 375 |
 | Distributed end-to-end tests | 28/28 |
 | Real Docker runtime tests | 28/28 on Docker 29.10.0 and on 29.4.1 |
 | Managed database tests | 27/27 |
-| Release stack checks (verify-release.sh) | 112/112 |
+| Release stack checks (verify-release.sh) | 114/114 |
 | Image delivery checks (verify-delivery.sh) | 42/42 |
 | Fault and recovery checks (verify-faults.sh) | 74/74 |
 | Concurrency, security and stability checks (verify-concurrency.sh) | 3 x 105/105 |
 | Command-line client checks (verify-cli.sh) | 55/55 |
-| Release demonstration (demo-release.sh) | 3 runs, 23/23 each |
+| Release demonstration (demo-release.sh) | 23/23 at 1.0.0 on two CPUs; 3 runs at 23/23 each in D7.11 |
 | Database migrations | 8 |
 | Application database tables | 18 |
 | RAID 1 prototype on loop-backed files, experimental | 14/14 checks |
 
 The release, delivery, fault, concurrency and CLI checks also ran
 with every process on two processors, like the CI runner. These are
-the gates of D7.10 on 2026-12-28; CI runs the same tests and scripts
+the gates of D7.12 on 2026-12-29 at version 1.0.0; CI runs the same tests and scripts
 for every push and pull request.
 
 See [Benchmarks](docs/BENCHMARKS.md) for detailed
@@ -717,7 +717,7 @@ export POSTGRES_DB=cloudforge
 export CLOUDFORGE_SERVER_ADDRESS=127.0.0.1
 export CLOUDFORGE_SERVER_PORT=8080
 
-java -jar control-plane/target/control-plane-0.1.0-SNAPSHOT.jar
+java -jar control-plane/target/control-plane-1.0.0.jar
 ```
 
 The local environment file must be trusted before
@@ -849,7 +849,7 @@ export CLOUDFORGE_GATEWAY_TOKEN_HASH=$(
 
 ```bash
 export CLOUDFORGE_GATEWAY_TOKEN
-java -jar gateway/target/gateway-0.1.0-SNAPSHOT.jar
+java -jar gateway/target/gateway-1.0.0.jar
 curl -s http://127.0.0.1:8090/gateway/health
 curl -s http://127.0.0.1:8090/apps/demo/web/
 ```
@@ -884,7 +884,7 @@ export CLOUDFORGE_BROKER_CLIENTS="billing=$(
 ```bash
 mkdir -p -m 700 "$HOME/.cloudforge"
 export CLOUDFORGE_BROKER_DATA_DIR="$HOME/.cloudforge/broker"
-java -jar message-broker/target/message-broker-0.1.0-SNAPSHOT.jar
+java -jar message-broker/target/message-broker-1.0.0.jar
 curl -s http://127.0.0.1:8091/broker/health
 ```
 
@@ -1224,8 +1224,8 @@ Set the isolated database and the Agent and gateway
 executables:
 
     export POSTGRES_DB=cloudforge_test
-    export AGENT_JAR="$(realpath node-agent/target/node-agent-0.1.0-SNAPSHOT.jar)"
-    export GATEWAY_JAR="$(realpath gateway/target/gateway-0.1.0-SNAPSHOT.jar)"
+    export AGENT_JAR="$(realpath node-agent/target/node-agent-1.0.0.jar)"
+    export GATEWAY_JAR="$(realpath gateway/target/gateway-1.0.0.jar)"
 
 Execute the complete regression. It needs a reachable
 Docker Engine and pulls nginx:alpine when it is missing:
@@ -1614,7 +1614,7 @@ for detailed verification and delivery history.
 | [Demonstration](docs/DEMO.md) | The reproducible release demonstration and its measured runs |
 | [Portfolio Notes](docs/PORTFOLIO.md) | Measured results for a resume and an interview |
 
-The project documents 239 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions, the Day 06 managed infrastructure decisions and the Day 07 release decisions.
+The project documents 240 architecture decision records, including the Day 03 workload runtime, Docker adapter, workload persistence, scheduling, reconciliation and final acceptance decisions, the Day 04 gateway and final acceptance decisions, the Day 05 broker architecture decisions, the Day 06 managed infrastructure decisions and the Day 07 release decisions.
 
 ## Security and Development Notes
 
@@ -1982,7 +1982,7 @@ export CLOUDFORGE_CONTROL_PLANE_URL=http://127.0.0.1:8080
 unset CLOUDFORGE_ENROLLMENT_TOKEN
 unset CLOUDFORGE_NODE_NAME
 
-java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar
+java -jar node-agent/target/node-agent-1.0.0.jar
 ```
 
 When using a custom Agent identity directory, set
@@ -2061,14 +2061,14 @@ Issue a token using the trusted local operator command.
     read -r -s -p "Enrollment token: " CLOUDFORGE_ENROLLMENT_TOKEN
     echo
     export CLOUDFORGE_ENROLLMENT_TOKEN
-    java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar
+    java -jar node-agent/target/node-agent-1.0.0.jar
     unset CLOUDFORGE_ENROLLMENT_TOKEN
 
     Run the trusted operator command from a separate terminal
     configured with the development database environment:
 
     ```bash
-    java -jar control-plane/target/control-plane-0.1.0-SNAPSHOT.jar \
+    java -jar control-plane/target/control-plane-1.0.0.jar \
         --spring.main.web-application-type=none \
         --cloudforge.operator.command=issue-enrollment-token \
         --cloudforge.operator.description=local-agent-enrollment \
@@ -2086,7 +2086,7 @@ Issue a token using the trusted local operator command.
 
     unset CLOUDFORGE_ENROLLMENT_TOKEN
     unset CLOUDFORGE_NODE_NAME
-    java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar
+    java -jar node-agent/target/node-agent-1.0.0.jar
 
 #### Secure storage
 
@@ -2168,15 +2168,15 @@ Implemented capabilities:
 
 Normal continuous operation:
 
-    java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar
+    java -jar node-agent/target/node-agent-1.0.0.jar
 
 Identity initialization only:
 
-    java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar --initialize-only
+    java -jar node-agent/target/node-agent-1.0.0.jar --initialize-only
 
 Legacy sequence initialization:
 
-    java -jar node-agent/target/node-agent-0.1.0-SNAPSHOT.jar --initialize-heartbeat-sequence
+    java -jar node-agent/target/node-agent-1.0.0.jar --initialize-heartbeat-sequence
 
 The legacy initialization command must only be used
 after an operator verifies that the identity has never
