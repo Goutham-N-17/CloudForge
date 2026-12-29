@@ -728,17 +728,18 @@ class NodeRegistrationApiIntegrationTest {
     // Administrative endpoint isolation
 
     @Test
-    void shouldNotExposeAdministrativeNodeListing()
+    void shouldRefuseAdministrativeNodeListingWithoutOperatorToken()
             throws Exception {
 
+        // ADR-055: the node queries open only to the operator token.
         mockMvc.perform(
                 get("/api/v1/nodes")
-        ).andExpect(status().isNotFound());
+        ).andExpect(status().isUnauthorized());
     }
 
 
     @Test
-    void shouldNotExposeAdministrativeNodeDetails()
+    void shouldRefuseAdministrativeNodeDetailsToTheNodeCredential()
             throws Exception {
 
         JsonNode response = register(
@@ -751,7 +752,17 @@ class NodeRegistrationApiIntegrationTest {
                         "/api/v1/nodes/"
                                 + response.path("nodeId").asText()
                 )
-        ).andExpect(status().isNotFound());
+        ).andExpect(status().isUnauthorized());
+
+        mockMvc.perform(
+                get(
+                        "/api/v1/nodes/"
+                                + response.path("nodeId").asText()
+                ).header(
+                        "Authorization",
+                        "Bearer " + response.path("credential").asText()
+                )
+        ).andExpect(status().isUnauthorized());
 
         assertRegistrationCounts(1);
     }

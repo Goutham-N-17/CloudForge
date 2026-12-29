@@ -35,10 +35,15 @@ and scripts named below; it is not a production-hardened PaaS.
 | Day 05 - Persistent Event Broker | Completed and delivered |
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | Completed and delivered |
+| Day 08 - Web Dashboard | In progress |
 
 Release v1.0.0 is tagged and published: [https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0](https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0).
 Day 07 is complete; see the Day 07 handoff in
 [docs/DAILY_HANDOFF.md](docs/DAILY_HANDOFF.md).
+
+Current milestone: Day 08 - Web Dashboard, approved on 2026-12-29.
+D8.01 adds the read API the dashboard uses (ADR-241); see
+[API Contracts](docs/API_CONTRACTS.md#d801---dashboard-read-api).
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -55,11 +60,11 @@ semantics in ADR-213 and the header time limit in ADR-214.
 
 | Verification | Result |
 |---|---:|
-| Maven clean verify: tests run | 11109 |
-| Passed | 11024 |
+| Maven clean verify: tests run | 11125 |
+| Passed | 11040 |
 | Skipped during clean verify, each run by its own gate | 85: managed databases 27, distributed E2E 28, real Docker 28, benchmarks 2 |
 | Failures and errors | 0 |
-| Test suites | 375 |
+| Test suites | 376 |
 | Distributed end-to-end tests | 28/28 |
 | Real Docker runtime tests | 28/28 on Docker 29.10.0 and on 29.4.1 |
 | Managed database tests | 27/27 |
@@ -75,7 +80,7 @@ semantics in ADR-213 and the header time limit in ADR-214.
 
 The release, delivery, fault, concurrency and CLI checks also ran
 with every process on two processors, like the CI runner. These are
-the gates of D7.12 on 2026-12-29 at version 1.0.0; CI runs the same tests and scripts
+the gates of D8.01 on 2026-12-29 at version 1.0.0; CI runs the same tests and scripts
 for every push and pull request.
 
 See [Benchmarks](docs/BENCHMARKS.md) for detailed
@@ -778,6 +783,9 @@ curl --fail-with-body --silent --show-error \
 The answer contains the deploymentId. Read the deployment with
 GET /api/v1/deployments/{deploymentId}, and stop or restart it
 with POST /api/v1/deployments/{deploymentId}/stop or /restart.
+GET /api/v1/deployments lists the deployments, and
+GET /api/v1/overview, /api/v1/nodes and /api/v1/projects read the
+rest of the platform for the operator token.
 Each changing request needs a new Idempotency-Key. A repeated
 key returns the earlier result.
 

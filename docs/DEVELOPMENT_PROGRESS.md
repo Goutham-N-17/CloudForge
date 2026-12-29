@@ -7481,3 +7481,94 @@ To reproduce: clone the repository, git checkout v1.0.0, run
 ./mvnw -B clean package -DskipTests with the default umask 022, and
 compare the jars with SHA256SUMS of the release; then run
 scripts/demo-release.sh and scripts/verify-release.sh.
+
+# Day 08 - Web Dashboard
+
+**Started:** 2026-12-29
+
+**Baseline commit:** 55f40ea6a67824d6fe3e178097652eedd58138ee (main
+after the v1.0.0 handoff)
+
+The design was approved on 2026-12-29: a React and TypeScript
+dashboard built with Vite in frontend/, read-only list endpoints in
+the Control Plane, the operator token held in page memory only, an
+nginx container that serves the pages and forwards /api on the
+loopback address, unit tests with Vitest and React Testing Library,
+end-to-end tests with Playwright against the real stack, a CI job and
+an image published like the others, released as 1.1.0. The look
+follows the two references given with the approval: a console with a
+dark side navigation, counters, health, charts and tables, and an
+application page with tabs and an activity feed. It uses the
+open-source Cloudscape components (Apache-2.0) and carries only the
+CloudForge name. The version stays 1.0.0 on main until the release
+task, so the documented 1.0.0 commands stay true meanwhile.
+
+| Task | Status |
+|---|---|
+| D8.01 Dashboard read API | Implemented |
+| D8.02 Frontend scaffold and CI job | Pending |
+| D8.03 Application shell and sign-in | Pending |
+| D8.04 Dashboard page | Pending |
+| D8.05 Node pages | Pending |
+| D8.06 Deployment list and application page | Pending |
+| D8.07 Databases, tokens and audit | Pending |
+| D8.08 Dashboard image and release stack | Pending |
+| D8.09 Browser end-to-end tests | Pending |
+| D8.10 Delivery, documentation and release 1.1.0 | Pending |
+
+## D8.01 - Dashboard Read API
+
+Added seven read endpoints for the operator token (ADR-241,
+API_CONTRACTS.md D8.01): the node list and detail of ADR-055, the
+stored metrics of a node, the deployment list, the activity of a
+deployment, the project list and an overview with counts, capacity,
+commands per day and alerts. No migration, no change of an existing
+answer. The tests that asserted the node queries were not exposed now
+assert that they refuse every caller without the operator token.
+
+The first run of the overview found a defect of my rule, not of the
+platform: a deployment whose start had just succeeded was reported as
+an alert, because only a status report or an inventory of the Agent
+sets the observed state (D3), and a command result does not. A
+succeeded start or restart now has two minutes for its first report;
+the Agent reports every 15 seconds by default.
+
+| Subtask | Evidence |
+|---|---|
+| D8.01.01 Data inventory | Each panel of the approved look mapped to stored data: nodes and node_metrics (one sample a minute, kept 7 days), workloads and resource_reservations, commands and command_attempts, releases, workload_events, projects and managed_databases; indexes exist for metrics by node and time, commands and events by workload; commands per day scan the window without an index of their own (ADR-241) |
+| D8.01.02 Endpoints | NodeQueryController (list, detail, metrics), DeploymentController list and activity, ProjectController, OverviewController; plain SQL in read-only transactions; keyset paging with one more row read |
+| D8.01.03 Access | The seven paths added to the operator interceptor; the endpoint inventory test now counts 17 operator paths and still requires exactly one token kind per path; no token, a wrong token, a node credential and Basic credentials answer 401 on each new path |
+| D8.01.04 Validation and errors | Every parameter range answers 400 VALIDATION_FAILED naming the rule; wrong types 400 INVALID_REQUEST; unknown node or deployment 404 RESOURCE_NOT_FOUND; NodeQueryException now has HTTP mappings |
+| D8.01.05 Tests | DashboardReadApiIntegrationTest, 16 tests on PostgreSQL: access, node list, detail and filters, metric windows and the newest samples kept on a cut, deployment pages, activity order and error codes, project counts, overview counts, capacity, daily commands, alert kinds, order and the report grace. Mutations: 5/5. AgentControllerTest and NodeRegistrationApiIntegrationTest assert the refusal without the operator token |
+| D8.01.06 Documentation | API_CONTRACTS.md D8.01, ARCHITECTURE.md D8.01, ADR-241, README status |
+
+| Mutation of the code, on a copy | Failing test |
+|---|---|
+| /api/v1/overview removed from the operator paths | shouldRefuseEveryReadEndpointWithoutOperatorToken and the endpoint inventory test |
+| The grace for a succeeded start removed | shouldWaitForTheFirstReportAfterASuccessfulStart |
+| Active commands no longer excluded from the alerts | shouldNotAlertForAStartThatIsStillActive |
+| Deployment list oldest first | shouldListDeploymentsNewestFirstInPages |
+| Metric samples left newest first | shouldReturnNodeMetricsOfTheWindowOldestFirst |
+
+| Verification | Result |
+|---|---:|
+| Maven clean verify tests | 11125 |
+| Passed during clean verify | 11040 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 376 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning, deployment API, audit and monitoring tests, 10 runs on one CPU | 10 x 311, 0 failures |
+| Dashboard, node query, node registration, Agent controller and deployment API tests, 10 runs on one CPU | 10 x 241, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6802, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit, version and shutdown | 120/120 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree; a first run, made while a repeated test run of its own PostgreSQL container ran beside it, failed only the check "other containers unchanged" of its third concurrency run, because that container was removed meanwhile; the whole run was repeated alone |
+| Maven clean verify duration | 5 min 22 s |

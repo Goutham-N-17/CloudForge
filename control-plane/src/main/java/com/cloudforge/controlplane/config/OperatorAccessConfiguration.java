@@ -27,6 +27,9 @@ public class OperatorAccessConfiguration
                 .addPathPatterns(
                         "/api/v1/audit/**",
                         "/api/v1/deployments/**",
+                        "/api/v1/nodes/**",
+                        "/api/v1/overview",
+                        "/api/v1/projects",
                         "/api/v1/projects/*/tokens/**",
                         "/api/v1/provisioning/**"
                 );

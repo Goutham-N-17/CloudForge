@@ -2934,3 +2934,32 @@ them and never runs for pull requests (ADR-236, ADR-239):
 - Rollback: start the previous images by digest with the release
   Compose file; a schema change since then needs the backup of the
   platform database taken before the upgrade.
+
+## D8.01 - Dashboard Read API
+
+The web dashboard of Day 08 reads the Control Plane only; it changes
+state through the existing deployment, token and database endpoints.
+Seven read endpoints, all behind the operator token (ADR-241):
+
+    GET /api/v1/overview             -> OverviewService: counts,
+                                        capacity, commands per day,
+                                        alerts derived on request
+    GET /api/v1/nodes[/{id}]         -> NodeQueryService (ADR-055)
+    GET /api/v1/nodes/{id}/metrics   -> NodeMetricQueryService
+    GET /api/v1/deployments          -> DeploymentReadService ->
+                                        DeploymentQueryService per row
+    GET /api/v1/deployments/{id}/activity -> releases, commands and
+                                        workload events merged
+    GET /api/v1/projects             -> ProjectReadService
+
+- Each reads with plain SQL in one read-only transaction; nothing is
+  cached and nothing is stored for the dashboard.
+- Lists page by a key and read one more row to know whether a page
+  follows; every parameter has a range.
+- Alerts are computed from nodes, workloads, commands and managed
+  databases at each request, so they have no history and disappear
+  with their cause. The observed state of a workload comes only from
+  the Agent's reports, so a start that succeeded waits two minutes for
+  a report before it can become an alert.
+- The overview package is new; the node, deployment and project reads
+  sit next to the writes of their domain.

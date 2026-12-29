@@ -4337,3 +4337,139 @@ HTTP/1.1 202
   "credentialsIssuedAt": "2026-12-28T16:47:13.907166Z"
 }
 ```
+
+## D8.01 - Dashboard Read API
+
+Read-only endpoints for the web dashboard of Day 08. Each needs the
+operator token (Authorization: Bearer <token>) and answers 401
+AUTHENTICATION_FAILED with WWW-Authenticate: Bearer without it; a node
+credential, a project token, the gateway token or the monitoring token
+is refused the same way. Every answer carries Cache-Control: no-store.
+None of them changes anything, and no migration was added (ADR-241).
+
+The administrative node queries of ADR-055 were held back until an
+administrator token existed; the operator token of D6 is that token,
+so GET /api/v1/nodes and GET /api/v1/nodes/{nodeId} are now exposed
+with the DTOs and the paging that Day 01 defined and tested.
+
+| Method | Path | Parameters | Answer |
+|---|---|---|---|
+| GET | /api/v1/nodes | page (0), size (20, 1 to 100), status (a NodeStatus) | NodePageResponse: nodes newest first; REMOVED nodes only when asked for by status |
+| GET | /api/v1/nodes/{nodeId} | | NodeQueryResponse, the 25 fields of ADR-055 |
+| GET | /api/v1/nodes/{nodeId}/metrics | minutes (60, 1 to 10080), limit (1000, 1 to 2000) | The newest stored samples of the window, oldest first |
+| GET | /api/v1/deployments | project, before (a deployment ID), limit (50, 1 to 100) | Deployments newest first, each as GET /api/v1/deployments/{id} answers it |
+| GET | /api/v1/deployments/{deploymentId}/activity | limit (50, 1 to 200) | Releases of its application, its commands and the reported container states, newest first |
+| GET | /api/v1/projects | after (a project name), limit (100, 1 to 200) | Projects in name order with their counts |
+| GET | /api/v1/overview | days (14, 1 to 90) | Counts, capacity, commands per day and alerts |
+
+### Errors
+
+| HTTP | Code | When |
+|---|---|---|
+| 400 | VALIDATION_FAILED | A parameter outside its range, a project name that is not valid, before naming no deployment; the message names the rule, not the value |
+| 400 | INVALID_REQUEST | A parameter of the wrong type: a status that is not a NodeStatus, an ID that is not a UUID |
+| 401 | AUTHENTICATION_FAILED | No operator token |
+| 404 | RESOURCE_NOT_FOUND | Unknown node ("Node was not found") or deployment ("Deployment was not found") |
+
+### Node metrics
+
+The heartbeat stores one sample a minute by default
+(CLOUDFORGE_NODE_METRICS_SAMPLE_INTERVAL_SECONDS) and keeps samples for
+7 days (CLOUDFORGE_METRIC_RETENTION_DAYS), so the longest window is
+10080 minutes.
+
+| Field | Meaning |
+|---|---|
+| nodeId, from, to | The node and the window, to being the time of the request |
+| truncated | true when the window holds more than limit samples; the oldest are left out |
+| samples[] | sampledAt, cpuUsagePercent, cpuCapacityMillicores, memoryUsedMib, memoryCapacityMib, diskFreeMib and diskCapacityMib (null when not reported), runningWorkloads |
+
+### Deployment list
+
+nextBefore names the last deployment of the page when another page
+follows, otherwise it is null; pass it as before. The order is the
+creation time, then the ID, both descending.
+
+### Deployment activity
+
+| Field | Set for |
+|---|---|
+| kind | RELEASE, COMMAND or STATE |
+| occurredAt | All: the creation of the release or command, the recording of the state |
+| releaseNumber, image | RELEASE |
+| commandId, commandType, commandStatus, attempts, errorCode, completedAt | COMMAND; errorCode is the one of the last attempt |
+| observedState, source, exitCode | STATE: what the Agent reported, STATUS_REPORT or INVENTORY |
+
+Fields of another kind are null. A command result does not set the
+observed state; only a status report or an inventory of the Agent
+does (D3).
+
+### Projects
+
+| Field | Meaning |
+|---|---|
+| name, createdAt | The project, created by its first deployment |
+| applications, deployments | How many it has |
+| runningDeployments | Deployments that should run and were last reported running |
+| managedDatabases | Databases that are not deleted |
+
+nextAfter names the last project of the page when another follows.
+
+### Overview
+
+Removed nodes and deleted databases are not counted. Days are UTC
+days; from is the first day of the window, today included.
+
+| Field | Meaning |
+|---|---|
+| generatedAt, from | Time of the answer, first day of commandsPerDay |
+| nodes | total, ready, suspect, unreachable, other |
+| deployments | total; running (should run, reported running); notRunning (should run, not reported running); stopped |
+| projects | Number of projects |
+| managedDatabases | total, ready, failed |
+| capacity[] | Per node in name order, at most 100: nodeId, nodeName, status, cpuCapacityMillicores, cpuReservedMillicores, memoryCapacityMib, memoryReservedMib; reserved is the sum of the active reservations |
+| commandsPerDay[] | day, type, count of the commands created; days without commands are left out |
+| alerts[] | At most 50, errors first and then the newest: severity, kind, subjectId, subject, since |
+| alertsTotal | All alerts found, at most 200 of each kind |
+
+| Alert kind | Severity | Raised when |
+|---|---|---|
+| NODE_UNREACHABLE | ERROR | The node is UNREACHABLE |
+| NODE_SUSPECT | WARNING | The node is SUSPECT |
+| NODE_RECONCILIATION_REQUIRED | WARNING | The node is READY but its inventory was not reconciled |
+| WORKLOAD_NOT_RUNNING | ERROR | The deployment should run and is not reported running, no command of it is active, and no start or restart succeeded in the last two minutes without a report since |
+| COMMAND_FAILED | WARNING | A command FAILED or EXPIRED in the last 24 hours |
+| DATABASE_FAILED | ERROR | Provisioning of a managed database FAILED |
+
+The subject is the node name for node alerts and project/application
+or project/database otherwise; a command without a deployment names
+its node.
+
+Illustrative answer of GET /api/v1/overview?days=1, shortened:
+
+```json
+{
+  "generatedAt": "2026-12-29T05:57:41.722285996Z",
+  "from": "2026-12-29",
+  "nodes": {"total": 2, "ready": 1, "suspect": 0, "unreachable": 1, "other": 0},
+  "deployments": {"total": 2, "running": 1, "notRunning": 1, "stopped": 0},
+  "projects": 1,
+  "managedDatabases": {"total": 0, "ready": 0, "failed": 0},
+  "capacity": [
+    {"nodeId": "2a85430b-ebfb-4e0c-85a6-1451a682630d", "nodeName": "node-1",
+     "status": "READY", "cpuCapacityMillicores": 1500,
+     "cpuReservedMillicores": 500, "memoryCapacityMib": 1536,
+     "memoryReservedMib": 128}
+  ],
+  "commandsPerDay": [{"day": "2026-12-29", "type": "WORKLOAD_START", "count": 2}],
+  "alerts": [
+    {"severity": "ERROR", "kind": "NODE_UNREACHABLE",
+     "subjectId": "32063a2f-ab3f-4cc0-b08f-65fecb849270",
+     "subject": "node-2", "since": "2026-12-29T05:57:41.719420Z"},
+    {"severity": "WARNING", "kind": "COMMAND_FAILED",
+     "subjectId": "f947309f-63f2-4607-b65d-cf33fa6d3f32",
+     "subject": "shop/broken", "since": "2026-12-29T05:57:41.711193Z"}
+  ],
+  "alertsTotal": 3
+}
+```
