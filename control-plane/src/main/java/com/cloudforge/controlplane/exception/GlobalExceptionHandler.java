@@ -16,6 +16,7 @@ import com.cloudforge.controlplane.deployment.exception.IdempotencyConflictExcep
 import com.cloudforge.controlplane.deployment.exception.InvalidDeploymentException;
 import com.cloudforge.controlplane.node.exception.NodeRegistrationException;
 import com.cloudforge.controlplane.node.exception.NodeHeartbeatException;
+import com.cloudforge.controlplane.node.exception.NodeQueryException;
 import com.cloudforge.controlplane.provisioning.exception.InvalidProvisioningRequestException;
 import com.cloudforge.controlplane.provisioning.exception.ProvisioningException;
 import com.cloudforge.controlplane.workload.exception.PlacementException;
@@ -253,6 +254,47 @@ public class GlobalExceptionHandler {
                                 "VALIDATION_FAILED",
                                 exception.getMessage(),
                                 request);
+        }
+
+        // ==========================================
+        // Read endpoints of the dashboard
+        // ==========================================
+
+        @ExceptionHandler(InvalidQueryException.class)
+        public ResponseEntity<ApiErrorResponse> handleInvalidQuery(
+                        InvalidQueryException exception,
+                        HttpServletRequest request) {
+
+                // The message names the rule, not the value.
+
+                return buildResponse(
+                                HttpStatus.BAD_REQUEST,
+                                "VALIDATION_FAILED",
+                                exception.getMessage(),
+                                request);
+        }
+
+        @ExceptionHandler(NodeQueryException.class)
+        public ResponseEntity<ApiErrorResponse> handleNodeQuery(
+                        NodeQueryException exception,
+                        HttpServletRequest request) {
+
+                return switch (exception.getReason()) {
+
+                        case NODE_NOT_FOUND -> buildResponse(
+                                        HttpStatus.NOT_FOUND,
+                                        "RESOURCE_NOT_FOUND",
+                                        "Node was not found",
+                                        request);
+
+                        case INVALID_NODE_ID, INVALID_PAGINATION ->
+                                buildResponse(
+                                        HttpStatus.BAD_REQUEST,
+                                        "VALIDATION_FAILED",
+                                        exception.getReason()
+                                                .getSafeMessage(),
+                                        request);
+                };
         }
 
         @ExceptionHandler(InvalidProvisioningRequestException.class)

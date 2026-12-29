@@ -763,11 +763,12 @@ class AgentControllerTest {
     // Administrative endpoint isolation
 
     @Test
-    void shouldNotExposeNodeListing()
+    void shouldRefuseNodeListingWithoutOperatorToken()
             throws Exception {
 
+        // ADR-055: the node queries open only to the operator token.
         mockMvc.perform(get("/api/v1/nodes"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isUnauthorized());
 
         verifyNoInteractions(
                 registrationService,
@@ -777,12 +778,12 @@ class AgentControllerTest {
 
 
     @Test
-    void shouldNotExposeNodeDetails()
+    void shouldRefuseNodeDetailsWithoutOperatorToken()
             throws Exception {
 
         mockMvc.perform(
                 get("/api/v1/nodes/" + NODE_ID)
-        ).andExpect(status().isNotFound());
+        ).andExpect(status().isUnauthorized());
 
         verifyNoInteractions(
                 registrationService,

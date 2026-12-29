@@ -6186,3 +6186,51 @@ The Control Plane stores the agent_version a node registered with;
 heartbeats do not carry it, so an enrolled Agent restarted with a newer
 jar keeps the version stored at its registration. The Control Plane
 does not compare versions.
+
+## ADR-241 - Read API for the Dashboard
+
+**Status:** Accepted
+
+**Date:** 2026-12-29
+
+**Context:** The web dashboard of Day 08, approved on 2026-12-29,
+shows counters, health, charts of commands and of node resources,
+alerts, capacity against reservations and an activity feed per
+deployment. The Control Plane stored all of it but answered only
+single records: there was no list of nodes, deployments or projects,
+and no way to read node metrics, the activity of a deployment or
+anything aggregated. The node list and detail of ADR-055 were defined
+and tested on Day 01 and held back until an administrator token
+existed.
+
+**Decision:** Seven GET endpoints, all for the operator token only:
+the node list and detail of ADR-055, the stored metrics of a node, the
+deployment list, the activity of a deployment, the project list and an
+overview. They change nothing and read with plain SQL in one read-only
+transaction each, like the audit API: lists page by a key (before, or
+after for projects) and read one more row to know whether a page
+follows; every parameter has a range, and a value outside it answers
+400 VALIDATION_FAILED naming the rule. Listed deployments have the
+shape of GET /api/v1/deployments/{id}. The overview derives its alerts
+from the stored state when it is asked: unreachable or suspect nodes,
+ready nodes waiting for reconciliation, deployments that should run but
+are not reported running, commands failed or expired in the last 24
+hours and failed databases. A deployment whose start or restart is
+still active, or succeeded less than two minutes ago without a report
+since, is not an alert yet, because only a report of the Agent sets
+the observed state.
+
+**Rationale:** The dashboard needs only reads, and each panel maps to
+one answer, so it makes few requests and the browser holds no logic of
+its own about states. Deriving alerts on request needs no new table,
+no migration and no background job, and an alert disappears when its
+cause does. One token kind per path keeps the rule of the endpoint
+inventory test: a new path that is not protected fails it.
+
+**Consequence:** The overview reads several tables on each request;
+commands per day scan the commands created in the window, which has no
+index of its own. This is fine for the scale of one host and is
+measured with the dashboard. Alerts have no history and no
+acknowledgement, and the alert counts are capped at 200 of each kind.
+A deployment is reported running only after the Agent's next status
+report, up to 15 seconds after its start by default.
