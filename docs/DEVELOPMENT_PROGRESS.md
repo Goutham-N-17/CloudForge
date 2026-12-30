@@ -7510,8 +7510,8 @@ task, so the documented 1.0.0 commands stay true meanwhile.
 | D8.03 Application shell and sign-in | Completed |
 | D8.04 Dashboard page | Completed |
 | D8.05 Node pages | Completed |
-| D8.06 Deployment list and application page | Implemented |
-| D8.07 Databases, tokens and audit | Pending |
+| D8.06 Deployment list and application page | Completed |
+| D8.07 Databases, tokens and audit | Implemented |
 | D8.08 Dashboard image and release stack | Pending |
 | D8.09 Browser end-to-end tests | Pending |
 | D8.10 Delivery, documentation and release 1.1.0 | Pending |
@@ -7800,3 +7800,58 @@ second deployment, stop or restart.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
 | Maven clean verify duration | 5 min 23 s |
+
+## D8.07 - Projects, Databases, Tokens and Audit
+
+Added the remaining pages of the console. Projects lists every project
+with what it holds. The access page of a project issues, lists and
+revokes its tokens; a new token is shown once, with a copy button,
+and kept nowhere. Databases shows the storage pool and the managed
+databases of a project, which can be created and, after the name is
+typed, deleted. Audit lists the events of tokens and databases.
+
+These pages call the project endpoints of ADR-219, which accept the
+operator token as well as a project token, so the Control Plane needs
+no change. Lists that page by key share one hook, which
+the deployment list now uses too.
+
+| Subtask | Evidence |
+|---|---|
+| D8.07.01 Projects | Name, applications, deployments running of all, databases, links to the deployments, databases and access of the project, creation; 100 a page by key |
+| D8.07.02 Access tokens | GET, POST and DELETE /api/v1/projects/{project}/tokens; lifetime 1 to 365 days checked before sending; the issued token in a dialog with a copy button, gone when the dialog closes; revoke after confirmation |
+| D8.07.03 Databases | Storage pool reserved and used against capacity, databases using more than reserved named; databases of the project chosen in the address, without deleted ones; create with a name and whole MiB from 32 MiB to 10 GiB, sent in bytes with an Idempotency-Key; delete only after the name is typed |
+| D8.07.04 Audit | Action, outcome, project, actor, reason and request ID, newest first, by project; 50 a page by key |
+| D8.07.05 Application page | Access is a tab, and Resources lists the databases of the project; a failed database alert opens the databases of its project |
+| D8.07.06 Navigation | Dashboard, Projects, Deployments, Nodes and Databases, then Audit |
+| D8.07.07 Tests | Platform.test.tsx 14 tests; 96/96 in all. Mutations: 5/5 |
+
+| Mutation of the code, on a copy | Failing test |
+|---|---|
+| Storage sent in MiB instead of bytes | creates a database with an idempotency key and whole MiB |
+| Delete enabled before the name is typed | deletes a database only after its name is typed |
+| Deleted databases listed | shows the storage pool and the databases of the first project, without deleted ones |
+| Token lifetimes up to 3650 days | checks the lifetime of a token |
+| Storage above 10 GiB accepted | checks the name and storage of a new database |
+
+| Verification | Result |
+|---|---:|
+| Dashboard unit tests | 96/96 |
+| Maven clean verify tests | 11125 |
+| Passed during clean verify | 11040 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 376 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning, deployment API, audit and monitoring tests, 10 runs on one CPU | 10 x 311, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6802, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit, version and shutdown | 120/120 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
+| Maven clean verify duration | 5 min 38 s |

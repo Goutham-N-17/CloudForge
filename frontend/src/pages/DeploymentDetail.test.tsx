@@ -39,6 +39,7 @@ describe('application page', () => {
       'Deploy',
       'Metrics',
       'Activity',
+      'Access',
       'Settings',
     ]);
   });

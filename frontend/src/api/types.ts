@@ -220,3 +220,73 @@ export interface DeploymentCreate {
   hostPort?: number;
   containerPort?: number;
 }
+
+export type DatabaseStatus = 'REQUESTED' | 'PROVISIONING' | 'READY' | 'FAILED' | 'DELETING' | 'DELETED';
+
+/** A managed database; no answer of a list carries a credential. */
+export interface ManagedDatabase {
+  databaseId: string;
+  project: string;
+  name: string;
+  status: DatabaseStatus;
+  storageBytes: number;
+  errorCode: string | null;
+  createdAt: string;
+  updatedAt: string;
+  readyAt: string | null;
+  deletedAt: string | null;
+  credentialsIssuedAt: string | null;
+}
+
+/** GET /api/v1/projects/{project}/databases. */
+export interface ManagedDatabasePage {
+  databases: ManagedDatabase[];
+  nextAfter: string | null;
+}
+
+/** GET /api/v1/provisioning/storage. */
+export interface StoragePool {
+  pool: string;
+  backend: string;
+  capacityBytes: number;
+  reservedBytes: number;
+  availableBytes: number;
+  usedBytes: number;
+  allocations: number;
+  unmeasured: number;
+  overReservation: { databaseId: string; project: string; name: string; requestedBytes: number; usedBytes: number; measuredAt: string }[];
+}
+
+/** GET /api/v1/projects/{project}/tokens. */
+export interface ProjectTokenList {
+  project: string;
+  tokens: { tokenId: string; createdAt: string; expiresAt: string }[];
+}
+
+/** POST /api/v1/projects/{project}/tokens: the token is in this answer only. */
+export interface IssuedProjectToken {
+  tokenId: string;
+  project: string;
+  token: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** GET /api/v1/audit/events. */
+export interface AuditEventPage {
+  events: AuditEvent[];
+  nextBefore: string | null;
+}
+
+export interface AuditEvent {
+  id: string;
+  occurredAt: string;
+  requestId: string | null;
+  actorType: string;
+  actorId: string | null;
+  project: string | null;
+  action: string;
+  resourceId: string | null;
+  outcome: string;
+  reason: string | null;
+}

@@ -45,3 +45,16 @@ export function words(value: string): string {
   const text = value.toLowerCase().replaceAll('_', ' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/** Bytes in binary units, for example 67108864 as "64 MiB". */
+export function bytes(value: number): string {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let amount = value;
+  let unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) {
+    amount /= 1024;
+    unit += 1;
+  }
+  const text = Number.isInteger(amount) ? String(amount) : amount.toFixed(1);
+  return `${text} ${units[unit]}`;
+}
