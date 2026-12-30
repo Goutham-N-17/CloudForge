@@ -7,15 +7,18 @@ set -euo pipefail
 #
 # Runs scripts/release-images.sh, the steps of the delivery workflow,
 # against a registry of its own on 127.0.0.1 instead of the GitHub
-# Container Registry: the images are built from the packaged jars,
+# Container Registry: the images are built from the packaged jars and
+# the built dashboard,
 # published by digest, refused when published again, removed and
 # pulled back by digest for scripts/verify-release.sh, and tagged
-# with a version that must name the same digests and never move.
-# GitHub and git answers of the tag step are simulated; the registry
-# operations are real.
+# with a version that must name the same digests and never move; the
+# downloaded jars and dashboard must match their checksums. GitHub and
+# git answers of the tag and download steps are simulated; the
+# registry operations are real.
 #
 # Prerequisites:
 # - ./mvnw -B clean package -DskipTests (or verify) has been run.
+# - The dashboard has been built: cd frontend && npm ci && npm run build.
 # - Docker Engine with Compose v2 and buildx on Linux.
 #
 # The verification removes only its own registry, images and work
@@ -30,7 +33,7 @@ REGISTRY_IMAGE="registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c02785972
 REGISTRY_PORT="${VERIFY_DELIVERY_REGISTRY_PORT:-15000}"
 REGISTRY_NAME="cloudforge-delivery-verify-registry"
 PREFIX="localhost:$REGISTRY_PORT/cloudforge"
-SERVICES=(control-plane gateway message-broker)
+SERVICES=(control-plane gateway message-broker dashboard)
 SCRIPT="$ROOT_DIR/scripts/release-images.sh"
 
 echo "============================================================"
@@ -42,12 +45,16 @@ for tool in docker curl git openssl python3 sha256sum ss; do
 done
 docker buildx version > /dev/null || { echo "ERROR: docker buildx is required."; exit 1; }
 
-for module in "${SERVICES[@]}" node-agent; do
+for module in control-plane gateway message-broker node-agent; do
     compgen -G "$ROOT_DIR/$module/target/$module-*.jar" > /dev/null || {
         echo "ERROR: $module jar missing; run ./mvnw -B clean package -DskipTests first."
         exit 1
     }
 done
+[[ -f "$ROOT_DIR/frontend/dist/index.html" ]] || {
+    echo "ERROR: dashboard build missing; run npm ci and npm run build in frontend first."
+    exit 1
+}
 
 [[ -z "$(ss -ltnH "sport = :$REGISTRY_PORT")" ]] || {
     echo "ERROR: port $REGISTRY_PORT is in use; set VERIFY_DELIVERY_REGISTRY_PORT."
@@ -132,9 +139,9 @@ done
 
 images bash "$SCRIPT" publish > "$WORK_DIR/publish.out" 2>&1 || { cat "$WORK_DIR/publish.out"; exit 1; }
 check "digests recorded" "$(grep -c -E '^[a-z-]+ localhost:[0-9]+/cloudforge-[a-z-]+@sha256:[0-9a-f]{64}$' \
-    image-digests.txt || true)" 3
+    image-digests.txt || true)" "${#SERVICES[@]}"
 DIGESTS="$(grep '^digests=' "$WORK_DIR/output" | cut -d= -f2-)"
-check "digests in the step output" "$(wc -w <<< "$DIGESTS" | tr -d ' ')" 3
+check "digests in the step output" "$(wc -w <<< "$DIGESTS" | tr -d ' ')" "${#SERVICES[@]}"
 for module in "${SERVICES[@]}"; do
     recorded="$(awk -v module="$module" '$1 == module {print $2}' image-digests.txt)"
     check "$module digest is the registry's" \
@@ -172,7 +179,8 @@ set -e
 grep -E '^(PASS|FAIL) [a-z-]+ image (pulled by digest|revision label|version label)|release stack checks' \
     "$WORK_DIR/smoke.out" || true
 check "release verification of the pulled images, exit code" "$SMOKE" 0
-check "images pulled by digest" "$(grep -c '^PASS [a-z-]* image pulled by digest: 1$' "$WORK_DIR/smoke.out" || true)" 3
+check "images pulled by digest" "$(grep -c '^PASS [a-z-]* image pulled by digest: 1$' "$WORK_DIR/smoke.out" || true)" \
+    "${#SERVICES[@]}"
 check "pulled images left" "$(docker image ls --quiet "$PREFIX-*" | wc -l)" 0
 (( SMOKE == 0 )) || tail -40 "$WORK_DIR/smoke.out"
 
@@ -204,6 +212,18 @@ set_version 9.8.7
 gh() {
     case "$1 $2" in
         "run view") echo "${SIMULATED_RUN:-$COMMIT main success}" ;;
+        "run download")
+            local name="" dir=""
+            shift 2
+            while (( $# > 0 )); do
+                case "$1" in
+                    --name) name="$2"; shift 2 ;;
+                    --dir) dir="$2"; shift 2 ;;
+                    *) shift ;;
+                esac
+            done
+            mkdir -p "$dir" && cp -R "$SIMULATED_ARTIFACTS/$name/." "$dir/"
+            ;;
         *) echo "unexpected gh $*" >&2; return 1 ;;
     esac
 }
@@ -266,7 +286,62 @@ set_version 9.8.5-SNAPSHOT
 expect_refused "snapshot version" "is not a release version" env GITHUB_REF_NAME=v9.8.5-SNAPSHOT
 
 # ============================================================
-# 5. Cleanup
+# 5. Downloaded jars and dashboard
+# ============================================================
+
+# The two artifacts of a CI run, made as CI makes them, downloaded by
+# the jars step into a copy of the project.
+ARTIFACTS="$WORK_DIR/artifacts"
+for module in control-plane gateway message-broker node-agent; do
+    mkdir -p "$ARTIFACTS/cloudforge-jars/$module/target"
+    cp "$ROOT_DIR/$module/target/$module-$VERSION.jar" "$ARTIFACTS/cloudforge-jars/$module/target/"
+done
+(cd "$ARTIFACTS/cloudforge-jars" && sha256sum ./*/target/*.jar | sed 's#  \./#  #' > jar-checksums.txt)
+mkdir -p "$ARTIFACTS/cloudforge-dashboard"
+cp -R "$ROOT_DIR/frontend/dist" "$ARTIFACTS/cloudforge-dashboard/"
+(cd "$ARTIFACTS/cloudforge-dashboard" && find dist -type f | sort | xargs sha256sum > dashboard-checksums.txt)
+export SIMULATED_ARTIFACTS="$ARTIFACTS"
+
+JARS_ROOT="$WORK_DIR/jars"
+mkdir -p "$JARS_ROOT/scripts"
+cp "$SCRIPT" "$JARS_ROOT/scripts/"
+cp "$ROOT_DIR/pom.xml" "$JARS_ROOT/"
+
+jars() {
+    IMAGE_PREFIX="$PREFIX" CI_RUN=1 GITHUB_OUTPUT="$WORK_DIR/jars-output" GITHUB_STEP_SUMMARY="$WORK_DIR/summary" \
+        bash "$JARS_ROOT/scripts/release-images.sh" jars
+}
+
+dist_digest() {
+    (cd "$1" && find dist -type f | sort | xargs sha256sum | sha256sum | cut -c1-64)
+}
+
+set +e
+jars > "$WORK_DIR/jars.out" 2>&1
+JARS=$?
+set -e
+check "jars step, exit code" "$JARS" 0
+check "downloaded dashboard is the build" "$(dist_digest "$JARS_ROOT/frontend")" "$(dist_digest "$ROOT_DIR/frontend")"
+check "downloaded jars checked" "$(grep -c ': OK$' "$WORK_DIR/jars.out" || true)" 4
+
+expect_jars_refused() {
+    local description="$1" message="$2"
+    set +e
+    jars > "$WORK_DIR/jars.out" 2>&1
+    local code=$?
+    set -e
+    check "$description refused" "$code" 1
+    check "$description refusal message" "$(grep -c -F -e "$message" "$WORK_DIR/jars.out" || true)" 1
+}
+
+printf 'changed' >> "$ARTIFACTS/cloudforge-dashboard/dist/index.html"
+expect_jars_refused "dashboard file changed after the build" "dist/index.html: FAILED"
+cp "$ROOT_DIR/frontend/dist/index.html" "$ARTIFACTS/cloudforge-dashboard/dist/index.html"
+printf 'extra' > "$ARTIFACTS/cloudforge-dashboard/dist/extra.js"
+expect_jars_refused "dashboard file added after the build" "does not match its checksums"
+
+# ============================================================
+# 6. Cleanup
 # ============================================================
 
 trap - EXIT

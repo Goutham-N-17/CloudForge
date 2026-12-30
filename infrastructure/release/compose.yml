@@ -1,6 +1,7 @@
 # CloudForge release stack: platform PostgreSQL, Control Plane, gateway
-# and message broker. The Node Agent runs on each Docker host as a jar,
-# see README "Release Startup".
+# and message broker, with the web dashboard and a managed PostgreSQL as
+# profiles. The Node Agent runs on each Docker host as a jar, see README
+# "Release Startup".
 #
 #   cp infrastructure/release/.env.example infrastructure/release/.env
 #   (fill in the secrets, see the comments of .env.example)
@@ -125,6 +126,38 @@ services:
 
     volumes:
       - broker_data:/var/lib/cloudforge/broker
+
+  # Optional web dashboard on 127.0.0.1, which also forwards /api to the
+  # Control Plane (ADR-243):
+  #   docker compose ... --profile dashboard up -d --wait
+  # It needs no secret: the operator signs in with the operator token.
+  # The root file system is read-only; nginx writes its configuration
+  # and temporary files to memory.
+  dashboard:
+    profiles:
+      - dashboard
+    image: ${CLOUDFORGE_IMAGE_PREFIX:-ghcr.io/goutham-n-17/cloudforge}-dashboard:${CLOUDFORGE_VERSION:-1.0.0}
+    build:
+      context: ../../frontend
+      args:
+        VERSION: *version
+
+    network_mode: host
+    restart: on-failure:5
+    stop_grace_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp:uid=101,gid=101,mode=0700
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0700
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+    environment:
+      CLOUDFORGE_DASHBOARD_ADDRESS: 127.0.0.1
+      CLOUDFORGE_DASHBOARD_PORT: ${CLOUDFORGE_DASHBOARD_PORT:-8070}
+      CLOUDFORGE_CONTROL_PLANE_ADDRESS: 127.0.0.1:${CLOUDFORGE_SERVER_PORT:-8080}
 
   # Optional managed PostgreSQL for the databases of projects:
   #   docker compose ... --profile managed up -d --wait

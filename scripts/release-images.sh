@@ -8,10 +8,11 @@ set -euo pipefail
 # The steps of .github/workflows/cd.yml (ADR-239), kept in one
 # script so that they can be run and tested outside GitHub Actions:
 #
-#   jars     download the jars of the successful CI run of the
-#            commit on main and check their SHA-256
-#   build    build the three images from those jars, labelled with
-#            the Maven version and the commit
+#   jars     download the jars and the built dashboard of the
+#            successful CI run of the commit on main and check their
+#            SHA-256
+#   build    build the four images from those jars and the dashboard,
+#            labelled with the Maven version and the commit
 #   publish  push the images tagged sha-<commit> and record their
 #            digests in image-digests.txt; a candidate is never
 #            replaced
@@ -42,7 +43,7 @@ cd "$ROOT_DIR"
 IMAGE_PREFIX="${IMAGE_PREFIX:-ghcr.io/goutham-n-17/cloudforge}"
 COMMIT="${COMMIT:-${GITHUB_SHA:-$(git rev-parse HEAD)}}"
 REPOSITORY="${GITHUB_REPOSITORY:-Goutham-N-17/CloudForge}"
-SERVICES=(control-plane gateway message-broker)
+SERVICES=(control-plane gateway message-broker dashboard)
 DIGESTS_FILE="$ROOT_DIR/image-digests.txt"
 
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: COMMIT must be a full commit SHA."; exit 1; }
@@ -112,35 +113,62 @@ download_jars() {
     sha256sum --check --strict jar-checksums.txt
     local version
     version="$(project_version)"
-    for module in "${SERVICES[@]}" node-agent; do
+    for module in control-plane gateway message-broker node-agent; do
         [[ -f "$module/target/$module-$version.jar" ]] || {
             echo "ERROR: $module/target/$module-$version.jar is not in the jars of CI run $CI_RUN."
             exit 1
         }
     done
+    # The dashboard exactly as CI built it: no file more, none less.
+    rm -rf frontend/dist frontend/dashboard-checksums.txt
+    gh run download "$CI_RUN" --repo "$REPOSITORY" --name cloudforge-dashboard --dir "$ROOT_DIR/frontend"
+    (
+        cd frontend
+        sha256sum --check --strict --quiet dashboard-checksums.txt
+        [[ "$(find dist -type f | sort)" == "$(awk '{print $2}' dashboard-checksums.txt | sort)" ]] || {
+            echo "ERROR: the dashboard of CI run $CI_RUN does not match its checksums."
+            exit 1
+        }
+    )
+}
+
+# The build context of an image: the module, or frontend for the dashboard.
+context_of() {
+    if [[ "$1" == dashboard ]]; then
+        echo frontend
+    else
+        echo "$1"
+    fi
 }
 
 command_jars() {
     download_jars
     output run "$CI_RUN"
     output version "$(project_version)"
-    summary "Jars of CI run $CI_RUN, commit $COMMIT, version $(project_version):" '```' \
-        "$(cat jar-checksums.txt)" '```'
+    summary "Jars and dashboard of CI run $CI_RUN, commit $COMMIT, version $(project_version):" '```' \
+        "$(cat jar-checksums.txt)" "$(cat frontend/dashboard-checksums.txt)" '```'
 }
 
 command_build() {
     local version module
     version="$(project_version)"
     for module in "${SERVICES[@]}"; do
-        compgen -G "$module/target/$module-*.jar" > /dev/null || {
-            echo "ERROR: $module jar missing."
-            exit 1
-        }
+        if [[ "$module" == dashboard ]]; then
+            [[ -f frontend/dist/index.html ]] || {
+                echo "ERROR: dashboard build missing."
+                exit 1
+            }
+        else
+            compgen -G "$module/target/$module-*.jar" > /dev/null || {
+                echo "ERROR: $module jar missing."
+                exit 1
+            }
+        fi
         docker build --quiet \
             --build-arg VERSION="$version" \
             --build-arg REVISION="$COMMIT" \
             --tag "$(candidate "$module")" \
-            "$module" > /dev/null
+            "$(context_of "$module")" > /dev/null
         echo "built $(candidate "$module")"
     done
 }

@@ -6277,3 +6277,42 @@ the branch protection.
 checks in the same job. During development Vite proxies /api to the
 Control Plane on 127.0.0.1:8080; the release serves the built files
 from nginx with the same proxy (D8.08).
+
+## ADR-243 - Dashboard Image and Same-Origin Proxy
+
+**Status:** Accepted
+
+**Date:** 2026-12-30
+
+**Context:** The release runs every service from published images on
+the loopback address of one host. The dashboard is a set of static
+files that call the Control Plane API with the operator token; served
+from another origin than the API, the browser would need CORS and the
+token would cross origins.
+
+**Decision:** An image cloudforge-dashboard serves the files built by
+CI with an unprivileged nginx (user 101) pinned by digest, under the
+Compose profile dashboard on 127.0.0.1:8070. The same nginx forwards
+/api/ to the Control Plane, so pages and API share one origin and the
+Control Plane is unchanged. It refuses the paths of the Agents, the
+gateway and the monitoring scraper with 404, sends a content security
+policy that allows only its own origin, and keeps the API answers
+uncompressed. Its root file system is read-only and it has no
+capabilities. CI uploads the built files with their checksums; the
+delivery workflow checks them, builds, scans and publishes the image
+with the three others, and a version tag names its digest like theirs.
+
+**Rationale:** nginx serves static files and proxies with a few lines
+of configuration, and the unprivileged image needs no root at any
+point. One origin keeps the token in one place and the policy strict.
+Building from the files CI tested, instead of building again in the
+delivery job, keeps the tested and the published files the same.
+
+**Consequence:** The base image pins the nginx of its build, so the
+Dockerfile installs a fixed nginx from nginx.org by version (1.30.9:
+the nginx 1.30.6 of the base image has four CRITICAL findings fixed in
+1.30.7); a later fix means a new version there or a new base image
+digest. The dashboard follows the Control Plane address of the host
+network, 127.0.0.1 and CLOUDFORGE_SERVER_PORT. Remote access needs a
+TLS proxy in front of it, as for the API. When the Control Plane is
+down the pages load and every read shows 502.

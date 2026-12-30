@@ -252,10 +252,14 @@ node_state() {
 }
 
 # The stored status stays READY through an outage of the Control
-# Plane; work is placed only after a heartbeat in the last 30 s.
+# Plane; work is placed only after a heartbeat in the last 30 s. With a
+# time, the heartbeat must also be later than that time: a heartbeat
+# from before an outage ages past 30 s while the Agent waits to retry.
 schedulable_state() {
+    local since="${1:--infinity}"
     sql "SELECT status || ' ' || reconciliation_required || ' ' ||
-                CASE WHEN last_heartbeat_at > now() - interval '30 seconds' THEN 'fresh' ELSE 'stale' END
+                CASE WHEN last_heartbeat_at > now() - interval '30 seconds'
+                      AND last_heartbeat_at > '$since'::timestamptz THEN 'fresh' ELSE 'stale' END
          FROM nodes WHERE node_name = '$NODE_NAME'"
 }
 
@@ -371,6 +375,7 @@ await_gateway() {
 read -r ELAPSED STATE <<< "$(await_gateway 200)"
 check "gateway forwards before the faults" "$STATE" 200
 
+KILLED_AT="$(sql 'SELECT now()')"
 docker kill "$(container control-plane)" > /dev/null
 check "Control Plane refuses while killed" \
     "$(http "http://127.0.0.1:$SERVER_PORT/actuator/health/readiness")" 000
@@ -391,7 +396,7 @@ up control-plane
 timing "Control Plane start until healthy after the kill" "$((SECONDS - RESTARTED))"
 check "deployment kept by the killed Control Plane" "$(field "$DEPLOYMENT_ID" 'Observed state')" RUNNING
 check "stopped deployment kept by the killed Control Plane" "$(field "$SECOND_DEPLOYMENT_ID" 'Desired state')" STOPPED
-read -r ELAPSED STATE <<< "$(await_value "READY false fresh" 120 schedulable_state)"
+read -r ELAPSED STATE <<< "$(await_value "READY false fresh" 120 schedulable_state "$KILLED_AT")"
 check "node ready after the Control Plane restart" "$STATE" "READY false fresh"
 timing "Control Plane healthy until the node is ready" "$ELAPSED"
 "$CLI" restart "$DEPLOYMENT_ID" --wait > "$WORK_DIR/restart-cp.out" 2>&1 || cat "$WORK_DIR/restart-cp.out"
