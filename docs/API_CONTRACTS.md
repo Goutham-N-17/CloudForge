@@ -94,7 +94,7 @@ Illustrative response:
 {
     "service": "CloudForge Control Plane",
     "status": "UP",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "timestamp": "2026-12-14T08:57:43.880116171Z"
 }
 ```
@@ -1177,7 +1177,7 @@ The command must run in non-web mode.
 
 Example:
 
-java -jar control-plane/target/control-plane-1.0.0.jar --spring.main.web-application-type=none --cloudforge.operator.command=issue-enrollment-token --cloudforge.operator.lifetime-minutes=15
+java -jar control-plane/target/control-plane-1.1.0.jar --spring.main.web-application-type=none --cloudforge.operator.command=issue-enrollment-token --cloudforge.operator.lifetime-minutes=15
 
 Optional description:
 

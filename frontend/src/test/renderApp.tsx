@@ -2,9 +2,13 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
-import { App } from '../App';
+import { App, loadPages } from '../App';
 import { SessionProvider } from '../session/session';
 import { OPERATOR_TOKEN } from './fakeApi';
+
+// The pages load lazily in the browser; the tests load them once up
+// front, so a test waits for its page, not for the first import.
+await loadPages();
 
 export function renderApp(path = '/') {
   const user = userEvent.setup();

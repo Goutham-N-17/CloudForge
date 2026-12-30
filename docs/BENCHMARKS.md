@@ -3170,3 +3170,64 @@ describe this machine.
   comparable, not a precise difference.
 - The metrics cost is visible only as the difference between two runs
   of 950 requests at 40 a second.
+
+## D8.10 - Cost of the Dashboard Overview
+
+ADR-241 left the cost of GET /api/v1/overview to be measured with the
+dashboard: its commands per day scan the commands created in the
+window, which has no index of its own.
+
+### Protocol
+
+- The packaged Control Plane of the D8.09 tree (the code of release
+  1.1.0 apart from the version) on a temporary PostgreSQL 17 on tmpfs,
+  on the development laptop (WSL2, 12 processors), on 2026-12-30.
+- One READY node and NO_OP commands with status SUCCEEDED, created at
+  random times spread over the last 90 days, at 0, 100 000 and
+  1 000 000 stored commands; ANALYZE after each insert.
+- At each size: 5 warm-up requests, then 30 requests one after the
+  other with the operator token, at days=14 (the default of the
+  dashboard) and days=90 (the largest window); times measured by curl.
+- EXPLAIN (ANALYZE, BUFFERS) of the commands per day at days=90 and of
+  the failed-command alert.
+
+### Results
+
+| Stored commands | Table and indexes | days=14 p50 / p95 / max | days=90 p50 / p95 / max |
+|---:|---:|---:|---:|
+| 0 | 72 kB | 23.5 / 35.9 / 73.3 ms | 20.4 / 31.5 / 44.7 ms |
+| 100 000 | 33 MB | 52.8 / 96.9 / 137.3 ms | 98.3 / 167.4 / 202.9 ms |
+| 1 000 000 | 323 MB | 203.9 / 274.4 / 387.8 ms | 500.9 / 583.1 / 1029.3 ms |
+
+All 180 timed requests answered 200, and the Control Plane logged no
+error.
+
+| Query at 1 000 000 commands | Plan | Time |
+|---|---|---:|
+| Commands per day, days=90 | Sequential scan of commands, 995 451 rows, sort spilled to temporary files | scan 345 ms |
+| Failed-command alert, last 24 hours | Parallel sequential scan of commands, the leader and 2 workers, 0 rows | 52.7 ms |
+
+### Reading
+
+The overview grows with the number of stored commands, as ADR-241
+expected: the commands per day read every command of the window, and
+the failed-command alert reads the whole table to find the failed and
+expired ones of the last day. At 100 000 commands it answers in about
+0.1 s; at 1 000 000, about 0.2 s for the 14 days the dashboard shows
+by default and 0.5 s for 90 days. The dashboard reads it once a minute
+and on Refresh, so this is acceptable for one host; 1 000 000
+commands in 90 days is about 11 000 a day.
+
+An index on commands (created_at), and one on the failed and expired
+commands, would make both reads depend on the window instead of the
+table. That needs migration V9 and is left for after release 1.1.0,
+which adds no migration.
+
+### Limitations
+
+- One laptop, one client, requests one after the other; no
+  concurrent readers.
+- Synthetic commands of one type on one node; real commands have
+  larger payloads, so the table is larger for the same count.
+- PostgreSQL on tmpfs with its default settings; on a disk, a cold
+  cache adds read time.
