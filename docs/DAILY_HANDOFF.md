@@ -1,3 +1,234 @@
+# CloudForge - Day 08 Technical Handoff
+
+**Date:** 2026-12-30 (IST)
+
+**Next sprint:** not yet approved.
+
+**Status:** Day 08 complete. Release v1.1.0 with the web dashboard
+tagged, published and validated.
+
+## 1. Delivery Baseline
+
+- Repository: https://github.com/Goutham-N-17/CloudForge
+- Day 08 baseline: 55f40ea, the merge of pull request #84 (the Day 07
+  handoff).
+- Release v1.1.0: commit 0d1b504f5728dd67421125e6dd5e3e4b2ddd4d43, the merge of pull request
+  #93; annotated tag object 40ceae9b2bf247eacfd5907ff9196cfac128525d.
+- GitHub release:
+  https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.1.0
+- D8.01 through D8.10: completed and merged. This handoff is merged
+  after the tag through its own pull request; its merge commit is
+  recorded in that pull request.
+
+| Task | Pull request | Merge commit |
+|---|---:|---|
+| D8.01 Dashboard read API | #85 | 7a2525a |
+| D8.02 Frontend scaffold and CI job, D8.03 Application shell and sign-in | #86 | f1db9b0 |
+| D8.04 Dashboard page | #87 | 33630e8 |
+| D8.05 Node pages | #88 | 6b60d04 |
+| D8.06 Deployment list and application page | #89 | 9ee3042 |
+| D8.07 Projects, databases, tokens and audit | #90 | 03b5c54 |
+| D8.08 Dashboard image and release stack | #91 | d7168ee |
+| D8.09 Browser end-to-end tests | #92 | 9355d8e |
+| D8.10 Delivery, documentation and release 1.1.0 | #93 | 0d1b504 |
+
+Every CI run of Day 08 passed, from #255 to #281: for each pull
+request the feature push, the pull request and main after the merge.
+CI of the release commit: feature push run #279, pull request run
+#280 and main run #281. Delivery runs: candidate #5 (52798615854) and
+release #6 (52800211675), both passed. main stays protected: the check Build and
+Test is required on a branch up to date with main, for administrators
+too.
+
+## 2. Current Architecture
+
+The five Maven modules are unchanged in structure: common,
+control-plane, node-agent, gateway and message-broker. Day 08 added:
+
+- frontend/: the web dashboard, React 19 and TypeScript 6 built with
+  Vite 8 and the open-source Cloudscape components, every package
+  pinned in package-lock.json. Each page is loaded when first opened.
+- Seven read endpoints of the Control Plane for the operator token
+  (ADR-241): the node list and detail, the metrics of a node, the
+  deployment list and the activity of a deployment, the project list
+  and an overview with counts, capacity, commands per day and alerts.
+- The image cloudforge-dashboard (ADR-243): the built files served by
+  an unprivileged nginx pinned by digest, which forwards /api/ to the
+  Control Plane on the same origin; in the release stack under the
+  Compose profile dashboard on 127.0.0.1:8070, read-only, without
+  capabilities.
+- Eight Playwright tests that run the dashboard in Chromium against the
+  release stack inside verify-release.sh (ADR-244), in CI and in both
+  smoke jobs of the delivery workflow.
+
+The operator token is kept in the memory of the page only: a reload
+signs out, nothing is stored in the browser.
+
+## 3. Verified Day 08 Implementation
+
+- Read API with tests that every new path refuses a caller without the
+  operator token (D8.01).
+- Dashboard project, CI job and dependency scan; sign-in, shell and the
+  pages Dashboard, Nodes, Deployments with the application page,
+  Projects with tokens and access, Databases and Audit (D8.02 to D8.07).
+- The dashboard image built from the files of the CI run, checked by
+  checksum, scanned and published with the three others; the base
+  image's nginx replaced by nginx 1.30.9 from nginx.org after four
+  CRITICAL findings (D8.08).
+- A race in verify-faults.sh found on two CPUs and fixed with a
+  reproduction first (D8.08), and a permission failure of the browser
+  output directory (D8.09), both by the ADR-235 policy.
+- The cost of the overview measured with up to 1 000 000 stored
+  commands (D8.10, BENCHMARKS.md).
+
+## 4. Engineering Acceptance
+
+| Metric | Verified result |
+|---|---:|
+| Production Java files | 452 |
+| Test-source Java files | 396 |
+| Dashboard TypeScript files in src/ and e2e/ | 57, of them 12 test files |
+| Tracked files of the release commit | 993 |
+| Automated tests in Maven clean verify | 11125 |
+| Passed during clean verify | 11040 |
+| Skipped during clean verify, each run by its own gate | 85: managed databases 27, distributed E2E 28, real Docker 28, benchmarks 2 |
+| Failures and errors | 0 |
+| Executed test suites | 376 |
+| Distributed E2E tests | 28/28 |
+| Real Docker runtime tests | 28/28 on Docker 29.10.0 and on 29.4.1 |
+| Managed database tests | 27/27 |
+| Dashboard unit tests, Vitest | 97/97 |
+| Dashboard browser tests, Playwright in Chromium | 8/8 |
+| Release stack checks, verify-release.sh | 168/168 |
+| Release stack with the published images, fresh runner | 172/172 for the candidate and again for the version tag, with the 8 browser tests |
+| Image delivery checks, verify-delivery.sh | 54/54 |
+| Fault and recovery checks, verify-faults.sh | 74/74 |
+| Concurrency, security and stability checks, verify-concurrency.sh | 3 x 105/105 |
+| Command-line client checks, verify-cli.sh | 55/55 |
+| Release demonstration, demo-release.sh | 23/23 |
+| Clean checkout of the tag | Fresh clone of the tag from GitHub: the four jars byte-identical to CI, demonstration 23/23, release stack checks 168/168 with the 8 browser tests, version 1.1.0 reported by the Control Plane and the Agent |
+| Database migrations | 8, none added in Day 08 |
+| Architecture decision records | 244 |
+
+The release, delivery, fault, concurrency and command-line checks, the
+browser tests and the demonstration ran with every process on two
+processors, like the CI runner. Maven clean verify took 5 minutes 20
+seconds in the gates of D8.10.
+
+Overview of the dashboard, D8.10 in BENCHMARKS.md: p50 23.5 ms with no
+commands, 52.8 ms with 100 000 and 203.9 ms with 1 000 000 for 14
+days; 500.9 ms for 90 days at 1 000 000.
+
+## 5. Development Environment
+
+As in the Day 07 handoff, and:
+
+| Component | Verified environment |
+|---|---|
+| Node.js | 26.15.1 with npm 11.21.3; CI uses Node.js 26 from actions/setup-node |
+| Dashboard build | Vite 8.4.6, TypeScript 6, Vitest, ESLint |
+| Browser tests | @playwright/test 1.66.1 in the Playwright image pinned by digest, Chromium |
+
+## 6. Storage Baseline
+
+Day 08 added no migration and no table; V1 to V8 are immutable, and
+1.0.0 and 1.1.0 use the same schema. The dashboard has no storage.
+
+## 7. API Contracts
+
+Day 08 added the seven read endpoints of D8.01 (API_CONTRACTS.md);
+no existing answer changed. GET /api/v1/health reports 1.1.0 for this
+release.
+
+## 8. Release and Delivery
+
+Built by main run #281 of the release commit; SHA256SUMS of the
+GitHub release lists the jars. The rules of the Day 07 handoff apply
+to the four images. The
+dashboard files are built by CI with their checksums; the delivery
+workflow builds the dashboard image only from the files of the CI run
+of the same commit, after checking them.
+
+| Artifact | SHA-256 |
+|---|---|
+| control-plane-1.1.0.jar | 5d1d1662f3eead1a60610d3d7333e1674ed778f73051eb281e5a26cc890561db |
+| node-agent-1.1.0.jar | 26fe068abccb8aba3c356fa81262b972b091cc9123898d7b7e36c18655f29f3b |
+| gateway-1.1.0.jar | 0f2aae9da54e3762b56e3ba5ea2ca3e5f55424b19fe46401e24b4e1a1013a44d |
+| message-broker-1.1.0.jar | bb49a6b97a2f8fec6126cbfdded2158ed7ad3dacbc3e0650edf7b0aaae7b5e94 |
+
+| Image | Digest |
+|---|---|
+| ghcr.io/goutham-n-17/cloudforge-control-plane:1.1.0 | sha256:1ed28be4076ac4926b7e880f0b8ef1117f498aedbe490be4c8a8fc711f11cab2 |
+| ghcr.io/goutham-n-17/cloudforge-gateway:1.1.0 | sha256:63bfe76baecbf9f27d292f0450fda1a76a5bbe67903990eea29fec8a80e77881 |
+| ghcr.io/goutham-n-17/cloudforge-message-broker:1.1.0 | sha256:d1bca5b409fabe286a98ebc5866048a1e3cb55c24bc8b4e60a592a4f18d19bf6 |
+| ghcr.io/goutham-n-17/cloudforge-dashboard:1.1.0 | sha256:9efb0284fd345a2feb81c14cca1ae56fc6355cfa772072d5a7bb9542d4023fb5 |
+
+## 9. Operating Instructions
+
+Build and start the release from a checkout of the tag:
+
+    git checkout v1.1.0
+    ./mvnw -B clean package -DskipTests
+    bash scripts/demo-release.sh
+
+The dashboard: README, Web Dashboard. With the published images, the
+profile dashboard starts it on http://127.0.0.1:8070; sign in with the
+operator token.
+
+Gates: as in the Day 07 handoff, and in frontend/:
+
+    npm ci --ignore-scripts
+    npm run lint && npm run typecheck && npm test && npm run build
+
+## 10. Security and Known Limitations
+
+Verified protections added in Day 08:
+
+- The token only in page memory and the Authorization header; no
+  cookie, no browser storage; a 401 ends the session.
+- nginx sends a content security policy without inline scripts and the
+  usual security headers; every browser test fails on a policy
+  violation, a page error or a console error.
+- The dashboard image runs as user 101 with a read-only root file
+  system and no capabilities; Trivy found 0 vulnerabilities in it.
+- npm packages installed from the lock file without install scripts
+  and scanned in CI.
+
+Known limitations:
+
+- The overview scans the commands of the window and, for the failed
+  command alert, the whole table: about 0.2 s at 1 000 000 commands
+  for 14 days on the development laptop; indexes need migration V9.
+- The browser tests run in Chromium only, and only against the
+  release stack.
+- The dashboard has one role, the operator; there is no per-user sign-in.
+- The Control Plane jar still carries the 8 Spring advisories of
+  ADR-237; each Java image has 75 findings in its Ubuntu packages,
+  none HIGH or CRITICAL; the dashboard image had 0 at the release.
+- The limitations of the Day 07 handoff remain, apart from the web
+  dashboard.
+
+## 11. Starting the Next Milestone
+
+Begin only after this handoff is verified on GitHub and the next
+milestone is approved. Synchronize local main with the verified remote
+main and confirm that the working tree is clean. Read the documents
+listed in the Day 07 handoff; the Day 08 report is
+docs/CloudForge_Day_08_Report.pdf.
+
+---
+
+**Historical checkpoint notice**
+
+The Day 07 technical handoff follows below.
+
+Its environment snapshots, test counts, implementation status and
+pending tasks describe the earlier Day 07 checkpoint.
+
+The Day 08 handoff above defines the current baseline.
+
+---
+
 # CloudForge - Day 07 Technical Handoff
 
 **Date:** 2026-12-29 (IST)

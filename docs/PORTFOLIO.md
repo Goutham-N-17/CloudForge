@@ -3,7 +3,9 @@
 Truthful material for a resume and an interview. Every figure below
 was measured in this repository and names its source; none is an
 estimate. Repository: https://github.com/Goutham-N-17/CloudForge
-(private). Release v1.0.0:
+(private). Release v1.1.0:
+https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.1.0; the
+first release, v1.0.0:
 https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0.
 
 ## What CloudForge is
@@ -18,8 +20,8 @@ runs on one host as a Docker Compose release stack, with the Agent as
 a host process.
 
 It is a development-stage platform, not a production-hardened PaaS:
-it has no TLS of its own, no multi-node high availability and no web
-dashboard.
+it has no TLS of its own and no multi-node high availability. Since
+release 1.1.0 an operator can run it from a web dashboard.
 
 ## Resume bullets
 
@@ -53,7 +55,13 @@ dashboard.
   between a local git checkout and CI, and a delivery workflow that
   publishes images by digest only from tested jars and verifies them
   on a fresh runner (D7.09, D7.10).
-- Recorded 240 architecture decisions and fixed every defect found by
+- Built the web dashboard in React and TypeScript on a read-only API
+  of the Control Plane: 97 unit tests and 8 browser tests that run it
+  in Chromium against the release stack, in CI and again on the
+  published images; served by an unprivileged nginx image with a
+  strict content security policy and 0 vulnerabilities in its scan at
+  the release, the token kept in page memory only (D8.01 to D8.10).
+- Recorded 244 architecture decisions and fixed every defect found by
   the gates with a reproduction and a regression test, including a
   race in deployment idempotency found under two CPUs and a test port
   reuse flake (D7.07, D7.09).
