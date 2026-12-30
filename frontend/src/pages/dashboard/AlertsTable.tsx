@@ -4,6 +4,7 @@ import StatusIndicator from '@cloudscape-design/components/status-indicator';
 import Table from '@cloudscape-design/components/table';
 
 import type { Alert, AlertKind, OverviewResponse } from '../../api/types';
+import { RouterLink } from '../../components/RouterLink';
 import { dateTime } from '../../format';
 
 /** What each alert kind means for the operator (ADR-241). */
@@ -49,7 +50,16 @@ export function AlertsTable({ overview, loading }: { overview: OverviewResponse 
           ),
         },
         { id: 'kind', header: 'Alert', cell: (alert) => ALERT_TEXT[alert.kind] ?? alert.kind },
-        { id: 'subject', header: 'Subject', cell: (alert) => alert.subject },
+        {
+          id: 'subject',
+          header: 'Subject',
+          cell: (alert) =>
+            alert.kind.startsWith('NODE_') ? (
+              <RouterLink href={`/nodes/${alert.subjectId}`}>{alert.subject}</RouterLink>
+            ) : (
+              alert.subject
+            ),
+        },
         { id: 'since', header: 'Since', cell: (alert) => dateTime(alert.since) },
       ]}
       empty={

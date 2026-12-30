@@ -7508,8 +7508,8 @@ task, so the documented 1.0.0 commands stay true meanwhile.
 | D8.01 Dashboard read API | Completed |
 | D8.02 Frontend scaffold and CI job | Completed |
 | D8.03 Application shell and sign-in | Completed |
-| D8.04 Dashboard page | Implemented |
-| D8.05 Node pages | Pending |
+| D8.04 Dashboard page | Completed |
+| D8.05 Node pages | Implemented |
 | D8.06 Deployment list and application page | Pending |
 | D8.07 Databases, tokens and audit | Pending |
 | D8.08 Dashboard image and release stack | Pending |
@@ -7695,3 +7695,52 @@ the interval of the node samples, or on Refresh.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
 | Maven clean verify duration | 5 min 23 s |
+
+## D8.05 - Node Pages
+
+Added the node list and the node page. The list reads GET
+/api/v1/nodes a page of 20 at a time, with a status filter; the page
+and the filter stay in the address, so a link or a reload shows the
+same view. The node page shows the details of GET /api/v1/nodes/{id}
+and the CPU and memory samples of 1, 6 or 24 hours. Nodes is a section
+of the side navigation, and the capacity table and the node alerts of
+the dashboard link to the node.
+
+| Subtask | Evidence |
+|---|---|
+| D8.05.01 Node list | Name, status with its icon and word, CPU use, memory used of capacity, heartbeat; 20 nodes a page with the total; the status filter, by default every status but removed; page and status in the address |
+| D8.05.02 Node page | Status, takes deployments, waits for reconciliation, hostname, platform, operating system, CPU, memory, disk, Agent version, last heartbeat, status since and registration; a CPU chart from 0 to 100 percent and a memory chart from 0 to the capacity |
+| D8.05.03 Not found | An unknown node (404) and a malformed ID (400) both show that the node does not exist, with a link back to the list |
+| D8.05.04 Navigation | Nodes in the side navigation, marked on the list and on every node page; the capacity table and node alerts of the dashboard link to the node page |
+| D8.05.05 Tests | Nodes.test.tsx 12 tests; 52/52 in all. Mutations: 5/5 |
+
+| Mutation of the code, on a copy | Failing test |
+|---|---|
+| The status filter not sent | reads the nodes of one status when the operator filters |
+| A malformed node ID not treated as not found | treats a malformed node ID as not found |
+| The notice of a cut window removed | says when the window has more samples than shown |
+| The next page off by one | reads the next page |
+| A node linked by its name | opens a node from the list |
+
+| Verification | Result |
+|---|---:|
+| Dashboard unit tests | 52/52 |
+| Maven clean verify tests | 11125 |
+| Passed during clean verify | 11040 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 376 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning, deployment API, audit and monitoring tests, 10 runs on one CPU | 10 x 311, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6802, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit, version and shutdown | 120/120 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
+| Maven clean verify duration | 5 min 38 s |

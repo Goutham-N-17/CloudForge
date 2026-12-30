@@ -3009,3 +3009,15 @@ Vite into static files (ADR-242):
   table view of the same numbers.
 - The overview already caps alerts at 50 and names the total; the page
   shows that count.
+
+## D8.05 - Node Pages
+
+    /nodes       Nodes      --> GET /api/v1/nodes?page&size=20[&status]
+    /nodes/{id}  NodeDetail --> GET /api/v1/nodes/{id}
+                            --> GET /api/v1/nodes/{id}/metrics?minutes
+
+- Page and status filter live in the address, so a reload or a link
+  shows the same view. A 400 or 404 for the node is shown as not found.
+- components/NodeStatus pairs each status with an icon and its word;
+  components/RouterLink makes Cloudscape links navigate inside the
+  page. The side navigation marks the section of the path.

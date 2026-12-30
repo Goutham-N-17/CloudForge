@@ -1,6 +1,8 @@
 import { Route, Routes } from 'react-router-dom';
 
 import { Dashboard } from './pages/Dashboard';
+import { NodeDetail } from './pages/NodeDetail';
+import { Nodes } from './pages/Nodes';
 import { NotFound } from './pages/NotFound';
 import { SignIn } from './pages/SignIn';
 import { useSession } from './session/session';
@@ -16,6 +18,8 @@ export function App() {
   return (
     <Routes>
       <Route path="/" element={<Dashboard />} />
+      <Route path="/nodes" element={<Nodes />} />
+      <Route path="/nodes/:nodeId" element={<NodeDetail />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );
