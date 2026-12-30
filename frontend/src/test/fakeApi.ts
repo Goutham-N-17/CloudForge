@@ -1,6 +1,19 @@
 import { vi } from 'vitest';
 
-import { metrics, node, NODE_A, NODE_B, NODE_B_RECORD, nodePage, overview } from './fixtures';
+import {
+  activity,
+  deployment,
+  DEPLOYMENT_ID,
+  metrics,
+  node,
+  NODE_A,
+  NODE_B,
+  NODE_B_RECORD,
+  nodePage,
+  OLDER_DEPLOYMENT_ID,
+  overview,
+  projectPage,
+} from './fixtures';
 
 export const OPERATOR_TOKEN = 'operator-token-for-tests';
 
@@ -8,6 +21,7 @@ export interface Call {
   method: string;
   path: string;
   authorization: string | null;
+  idempotencyKey: string | null;
   body: unknown;
 }
 
@@ -43,6 +57,7 @@ export function fakeControlPlane(...handlers: Handler[]) {
       method: init?.method ?? 'GET',
       path: typeof input === 'string' ? input : input.toString(),
       authorization: headers.get('Authorization'),
+      idempotencyKey: headers.get('Idempotency-Key'),
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
     };
     calls.push(call);
@@ -78,6 +93,28 @@ export function fakeControlPlane(...handlers: Handler[]) {
     }
     if (call.path === `/api/v1/nodes/${NODE_B}`) {
       return json(200, NODE_B_RECORD);
+    }
+    if (call.path.startsWith('/api/v1/projects?')) {
+      return json(200, projectPage());
+    }
+    if (call.method === 'GET' && call.path.startsWith('/api/v1/deployments?')) {
+      return json(200, {
+        deployments: [deployment(), deployment({ deploymentId: OLDER_DEPLOYMENT_ID, releaseNumber: 1, image: 'nginx:1.27', desiredState: 'STOPPED', observedState: 'EXITED' })],
+        nextBefore: null,
+      });
+    }
+    const deploymentPath = /^\/api\/v1\/deployments\/([0-9a-f-]{36})(\/activity)?/.exec(call.path);
+    if (call.method === 'GET' && deploymentPath?.[1]) {
+      const deploymentId = deploymentPath[1];
+      return deploymentPath[2]
+        ? json(200, { ...activity(), deploymentId })
+        : json(200, deployment(deploymentId === DEPLOYMENT_ID ? {} : { deploymentId, releaseNumber: 3 }));
+    }
+    if (call.method === 'POST' && call.path === '/api/v1/deployments') {
+      return json(201, deployment({ deploymentId: '0f0e0d0c-0b0a-4908-8706-050403020100', releaseNumber: 3 }));
+    }
+    if (call.method === 'POST' && /^\/api\/v1\/deployments\/[^/]+\/(stop|restart)$/.test(call.path)) {
+      return json(202, deployment({ lastOperation: null }));
     }
     return json(404, { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'Not found' });
   });

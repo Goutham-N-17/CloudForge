@@ -16,18 +16,24 @@ export const SESSION_REFUSED =
 /**
  * Reads one path of the Control Plane with the operator token and
  * reads it again on reload or when `refresh` changes. A refused token
- * ends the session.
+ * ends the session. Without a path it reads nothing.
  */
-export function useApiGet<T>(path: string, refresh = 0): ApiState<T> {
+export function useApiGet<T>(path: string | null, refresh = 0): ApiState<T> {
   const { token, signOut } = useSession();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(path !== null);
   const [generation, setGeneration] = useState(0);
 
   const reload = useCallback(() => setGeneration((value) => value + 1), []);
 
   useEffect(() => {
+    if (path === null) {
+      setData(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     setLoading(true);
     apiGet<T>(path, token, controller.signal)

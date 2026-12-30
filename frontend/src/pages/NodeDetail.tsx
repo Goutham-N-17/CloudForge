@@ -6,7 +6,6 @@ import Container from '@cloudscape-design/components/container';
 import ContentLayout from '@cloudscape-design/components/content-layout';
 import Grid from '@cloudscape-design/components/grid';
 import Header from '@cloudscape-design/components/header';
-import LineChart from '@cloudscape-design/components/line-chart';
 import SegmentedControl from '@cloudscape-design/components/segmented-control';
 import SpaceBetween from '@cloudscape-design/components/space-between';
 import { useState, type ReactNode } from 'react';
@@ -14,12 +13,12 @@ import { useParams } from 'react-router-dom';
 
 import type { NodeMetricSeries, NodeResponse } from '../api/types';
 import { useApiGet } from '../api/useApiGet';
+import { MetricChart } from '../components/MetricChart';
 import { NodeStatus } from '../components/NodeStatus';
 import { RouterLink } from '../components/RouterLink';
-import { clockTime, cores, dateTime, mebibytes } from '../format';
+import { cores, dateTime, mebibytes } from '../format';
 import { Shell } from '../layout/Shell';
 import { useRefresh } from '../useRefresh';
-import { CHART_STRINGS } from './dashboard/chartStrings';
 import { MINUTE_OPTIONS } from './dashboard/CpuChart';
 import { metricsPath } from './Dashboard';
 
@@ -66,46 +65,6 @@ function Details({ node }: { node: NodeResponse }) {
           <Field label="Registered">{dateTime(node.createdAt)}</Field>
         </SpaceBetween>
       </ColumnLayout>
-    </Container>
-  );
-}
-
-function Chart({
-  title,
-  series,
-  yDomain,
-  format,
-  empty,
-  loading,
-}: {
-  title: string;
-  series: { x: Date; y: number }[];
-  yDomain: [number, number];
-  format: (value: number) => string;
-  empty: string;
-  loading: boolean;
-}) {
-  return (
-    <Container header={<Header variant="h2">{title}</Header>} fitHeight>
-      <LineChart
-        series={series.length ? [{ title, type: 'line', data: series, valueFormatter: format }] : []}
-        xScaleType="time"
-        xTickFormatter={clockTime}
-        yDomain={yDomain}
-        yTickFormatter={format}
-        height={200}
-        hideFilter
-        hideLegend
-        ariaLabel={`${title} over time`}
-        i18nStrings={CHART_STRINGS}
-        statusType={loading && series.length === 0 ? 'loading' : 'finished'}
-        loadingText="Loading metrics"
-        empty={
-          <Box textAlign="center" color="inherit">
-            {empty}
-          </Box>
-        }
-      />
     </Container>
   );
 }
@@ -172,7 +131,7 @@ export function NodeDetail() {
           )}
           {node.data && <Details node={node.data} />}
           <Grid gridDefinition={[{ colspan: { default: 12, m: 6 } }, { colspan: { default: 12, m: 6 } }]}>
-            <Chart
+            <MetricChart
               title="CPU use"
               series={samples.map((sample) => ({ x: new Date(sample.sampledAt), y: sample.cpuUsagePercent }))}
               yDomain={[0, 100]}
@@ -180,7 +139,7 @@ export function NodeDetail() {
               empty="No samples in this window"
               loading={metrics.loading}
             />
-            <Chart
+            <MetricChart
               title="Memory used"
               series={samples.map((sample) => ({ x: new Date(sample.sampledAt), y: sample.memoryUsedMib }))}
               yDomain={[0, memoryCapacity]}

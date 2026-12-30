@@ -49,7 +49,9 @@ console frame and the sign-in with the operator token (ADR-242); see
 [Web Dashboard](#web-dashboard). D8.04 adds the dashboard page:
 counters, service health, commands per day, CPU by node, alerts and
 capacity. D8.05 adds the node list and the node page with its details
-and its CPU and memory use.
+and its CPU and memory use. D8.06 adds the deployment list, the form
+for a new deployment and the application page with its overview,
+resources, deploy, metrics, activity and settings tabs.
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -74,7 +76,7 @@ semantics in ADR-213 and the header time limit in ADR-214.
 | Distributed end-to-end tests | 28/28 |
 | Real Docker runtime tests | 28/28 on Docker 29.10.0 and on 29.4.1 |
 | Managed database tests | 27/27 |
-| Dashboard unit tests (Vitest) | 52/52 |
+| Dashboard unit tests (Vitest) | 82/82 |
 | Release stack checks (verify-release.sh) | 114/114 |
 | Image delivery checks (verify-delivery.sh) | 42/42 |
 | Fault and recovery checks (verify-faults.sh) | 74/74 |
@@ -87,7 +89,7 @@ semantics in ADR-213 and the header time limit in ADR-214.
 
 The release, delivery, fault, concurrency and CLI checks also ran
 with every process on two processors, like the CI runner. These are
-the gates of D8.05 on 2026-12-29 at version 1.0.0; CI runs the same tests and scripts
+the gates of D8.06 on 2026-12-29 at version 1.0.0; CI runs the same tests and scripts
 for every push and pull request.
 
 See [Benchmarks](docs/BENCHMARKS.md) for detailed

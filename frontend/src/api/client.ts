@@ -38,14 +38,32 @@ export async function apiGet<T>(
   return request<T>('GET', path, token, undefined, signal);
 }
 
+/**
+ * Sends a change. Creating, stopping and restarting take an
+ * Idempotency-Key: the caller keeps one key per intended change, so a
+ * retry of the same change is answered with the first result.
+ */
+export async function apiSend<T>(
+  method: 'POST' | 'DELETE',
+  path: string,
+  token: string | null,
+  options: { body?: unknown; idempotencyKey?: string } = {},
+): Promise<T | null> {
+  return request<T | null>(method, path, token, options.body, undefined, options.idempotencyKey);
+}
+
 async function request<T>(
   method: string,
   path: string,
   token: string | null,
   body: unknown,
   signal?: AbortSignal,
+  idempotencyKey?: string,
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
+  }
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
@@ -72,6 +90,9 @@ async function request<T>(
 
   if (!response.ok) {
     throw await toError(response);
+  }
+  if (response.status === 204) {
+    return null as T;
   }
   return (await response.json()) as T;
 }

@@ -125,3 +125,98 @@ export interface NodePage {
   hasNext: boolean;
   hasPrevious: boolean;
 }
+
+export type DesiredState = 'RUNNING' | 'STOPPED';
+export type ObservedState = 'ABSENT' | 'CREATED' | 'RUNNING' | 'EXITED';
+export type CommandStatus =
+  | 'PENDING'
+  | 'CLAIMED'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'RECONCILING'
+  | 'CANCELLED'
+  | 'EXPIRED';
+
+/** GET /api/v1/deployments/{deploymentId} and each deployment of the list. */
+export interface Deployment {
+  deploymentId: string;
+  project: string;
+  application: string;
+  releaseNumber: number;
+  image: string;
+  cpuMillicores: number;
+  memoryMib: number;
+  hostPort: number | null;
+  containerPort: number | null;
+  createdAt: string;
+  workloadId: string;
+  nodeId: string | null;
+  desiredState: DesiredState;
+  observedState: ObservedState | null;
+  observedAt: string | null;
+  lastOperation: Operation | null;
+}
+
+export interface Operation {
+  commandId: string;
+  type: CommandType;
+  status: CommandStatus;
+  attempts: number;
+  errorCode: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+/** GET /api/v1/deployments. */
+export interface DeploymentPage {
+  deployments: Deployment[];
+  nextBefore: string | null;
+}
+
+/** GET /api/v1/deployments/{deploymentId}/activity. */
+export interface DeploymentActivity {
+  deploymentId: string;
+  entries: ActivityEntry[];
+}
+
+export interface ActivityEntry {
+  kind: 'RELEASE' | 'COMMAND' | 'STATE';
+  occurredAt: string;
+  releaseNumber: number | null;
+  image: string | null;
+  commandId: string | null;
+  commandType: CommandType | null;
+  commandStatus: CommandStatus | null;
+  attempts: number | null;
+  errorCode: string | null;
+  completedAt: string | null;
+  observedState: ObservedState | null;
+  source: 'STATUS_REPORT' | 'INVENTORY' | null;
+  exitCode: number | null;
+}
+
+/** GET /api/v1/projects. */
+export interface ProjectPage {
+  projects: ProjectSummary[];
+  nextAfter: string | null;
+}
+
+export interface ProjectSummary {
+  name: string;
+  createdAt: string;
+  applications: number;
+  deployments: number;
+  runningDeployments: number;
+  managedDatabases: number;
+}
+
+/** POST /api/v1/deployments. */
+export interface DeploymentCreate {
+  project: string;
+  application: string;
+  image: string;
+  cpuMillicores: number;
+  memoryMib: number;
+  hostPort?: number;
+  containerPort?: number;
+}

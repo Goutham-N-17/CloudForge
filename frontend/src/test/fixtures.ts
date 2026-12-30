@@ -1,4 +1,12 @@
-import type { NodeMetricSeries, NodePage, NodeResponse, OverviewResponse } from '../api/types';
+import type {
+  Deployment,
+  DeploymentActivity,
+  NodeMetricSeries,
+  NodePage,
+  NodeResponse,
+  OverviewResponse,
+  ProjectPage,
+} from '../api/types';
 
 export const NODE_A = '0f8b6c2e-3a41-4d6b-9e1f-2a7c5d9e8b01';
 export const NODE_B = '7d2e9a14-6b3c-4f85-a0d7-1c9e4b6f2a02';
@@ -133,5 +141,94 @@ export function nodePage(nodes: NodeResponse[], page = 0, totalElements = nodes.
     totalPages,
     hasNext: page + 1 < totalPages,
     hasPrevious: page > 0,
+  };
+}
+
+export const DEPLOYMENT_ID = 'c3d4e5f6-0a1b-4c2d-8e3f-405162738495';
+export const OLDER_DEPLOYMENT_ID = 'a1b2c3d4-0e1f-4a2b-9c3d-4e5f60718293';
+
+/** A deployment as GET /api/v1/deployments/{id} answers it. */
+export function deployment(overrides: Partial<Deployment> = {}): Deployment {
+  return {
+    deploymentId: DEPLOYMENT_ID,
+    project: 'shop',
+    application: 'web',
+    releaseNumber: 2,
+    image: 'nginx:alpine',
+    cpuMillicores: 500,
+    memoryMib: 256,
+    hostPort: 18080,
+    containerPort: 80,
+    createdAt: '2026-12-29T09:00:00Z',
+    workloadId: 'd4e5f6a7-1b2c-4d3e-9f40-516273849506',
+    nodeId: NODE_A,
+    desiredState: 'RUNNING',
+    observedState: 'RUNNING',
+    observedAt: '2026-12-29T09:00:20Z',
+    lastOperation: {
+      commandId: 'e5f6a7b8-2c3d-4e4f-a051-627384950617',
+      type: 'WORKLOAD_START',
+      status: 'SUCCEEDED',
+      attempts: 1,
+      errorCode: null,
+      createdAt: '2026-12-29T09:00:00Z',
+      completedAt: '2026-12-29T09:00:10Z',
+    },
+    ...overrides,
+  };
+}
+
+export function activity(): DeploymentActivity {
+  const base = {
+    releaseNumber: null,
+    image: null,
+    commandId: null,
+    commandType: null,
+    commandStatus: null,
+    attempts: null,
+    errorCode: null,
+    completedAt: null,
+    observedState: null,
+    source: null,
+    exitCode: null,
+  } as const;
+  return {
+    deploymentId: DEPLOYMENT_ID,
+    entries: [
+      { ...base, kind: 'STATE', occurredAt: '2026-12-29T09:00:20Z', observedState: 'RUNNING', source: 'STATUS_REPORT' },
+      {
+        ...base,
+        kind: 'COMMAND',
+        occurredAt: '2026-12-29T09:00:00Z',
+        commandId: 'e5f6a7b8-2c3d-4e4f-a051-627384950617',
+        commandType: 'WORKLOAD_START',
+        commandStatus: 'SUCCEEDED',
+        attempts: 1,
+        completedAt: '2026-12-29T09:00:10Z',
+      },
+      { ...base, kind: 'RELEASE', occurredAt: '2026-12-29T09:00:00Z', releaseNumber: 2, image: 'nginx:alpine' },
+      {
+        ...base,
+        kind: 'COMMAND',
+        occurredAt: '2026-12-28T15:00:00Z',
+        commandId: 'f6a7b8c9-3d4e-4f50-b162-738495061728',
+        commandType: 'WORKLOAD_START',
+        commandStatus: 'FAILED',
+        attempts: 3,
+        errorCode: 'IMAGE_PULL_FAILED',
+        completedAt: '2026-12-28T15:01:00Z',
+      },
+      { ...base, kind: 'RELEASE', occurredAt: '2026-12-28T15:00:00Z', releaseNumber: 1, image: 'nginx:1.27' },
+    ],
+  };
+}
+
+export function projectPage(): ProjectPage {
+  return {
+    projects: [
+      { name: 'blog', createdAt: '2026-12-27T08:00:00Z', applications: 1, deployments: 1, runningDeployments: 0, managedDatabases: 0 },
+      { name: 'shop', createdAt: '2026-12-28T08:00:00Z', applications: 2, deployments: 4, runningDeployments: 3, managedDatabases: 1 },
+    ],
+    nextAfter: null,
   };
 }
