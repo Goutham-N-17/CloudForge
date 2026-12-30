@@ -6316,3 +6316,37 @@ digest. The dashboard follows the Control Plane address of the host
 network, 127.0.0.1 and CLOUDFORGE_SERVER_PORT. Remote access needs a
 TLS proxy in front of it, as for the API. When the Control Plane is
 down the pages load and every read shows 502.
+
+## ADR-244 - Browser Tests Inside the Release Check
+
+**Status:** Accepted
+
+**Date:** 2026-12-30
+
+**Context:** The unit tests of the dashboard run its pages against a
+fake API in jsdom. They cannot show that the built files load under the
+content security policy of nginx, that the same-origin proxy carries
+the operator token, or that the pages read the real answers of the
+Control Plane.
+
+**Decision:** Playwright tests in frontend/e2e run in Chromium against
+the release stack. scripts/verify-release.sh runs them in section 10b,
+after it has enrolled a node, deployed and created and deleted a
+managed database, inside mcr.microsoft.com/playwright pinned by digest,
+whose version must equal @playwright/test in the lock. The container
+runs as the user of the script without capabilities on the host
+network; the operator token reaches it in a file with mode 600, never
+on a command line. Every test fails on a policy violation, a page
+error or a console error. Seven screenshots are kept, by CI as an
+artifact.
+
+**Rationale:** Running inside the release check uses the stack, the
+data and the cleanup that already exist, and every place that verifies
+the release, CI and both smoke jobs of the delivery workflow, runs the
+browser tests too. The Playwright image brings Chromium and its
+libraries, so the runner installs no browser.
+
+**Consequence:** verify-release.sh needs frontend/node_modules from
+npm ci and pulls the Playwright image of 2.6 GB (2,575,180,476 bytes
+measured) once per runner. A new version of @playwright/test needs the
+image of the same version and its digest.

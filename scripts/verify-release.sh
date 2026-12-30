@@ -16,13 +16,16 @@ set -euo pipefail
 # gateway forwarding, distributing, limiting and failing over, a
 # broker client publishing, fetching and resuming from its committed
 # offset, a managed database provisioned, used and deleted, audit
-# events and metrics; then the state kept across a restart of the
-# stack, a backup restored into an empty database and graceful stops.
+# events and metrics; the dashboard in a browser; then the state kept
+# across a restart of the stack, a backup restored into an empty
+# database and graceful stops.
 #
 # Prerequisites:
 # - ./mvnw -B clean package -DskipTests (or verify) has been run.
-# - The dashboard has been built: cd frontend && npm ci && npm run build.
-# - Docker Engine with Compose v2 on Linux.
+# - The dashboard has been built: cd frontend && npm ci && npm run build;
+#   the browser tests use frontend/node_modules of that npm ci.
+# - Docker Engine with Compose v2 on Linux; the browser tests run in
+#   the Playwright image, pulled by digest.
 #
 # Published images: when VERIFY_RELEASE_IMAGES names a file of lines
 # "<module> <repository>@sha256:<digest>", the four images are pulled
@@ -54,6 +57,10 @@ DASHBOARD_PORT="${VERIFY_RELEASE_DASHBOARD_PORT:-18270}"
 NODE_NAME="release-verify-$(cut -c1-8 /proc/sys/kernel/random/uuid)"
 SERVICES=(control-plane gateway message-broker)
 DASHBOARD_DIST="$ROOT_DIR/frontend/dist"
+# The version of @playwright/test in frontend/package-lock.json
+BROWSER_IMAGE="mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199"
+BROWSER_TESTS=8
+BROWSER_SCREENSHOTS=7
 IMAGES_FILE="${VERIFY_RELEASE_IMAGES:-}"
 REVISION="${VERIFY_RELEASE_REVISION:-$(git rev-parse HEAD 2> /dev/null || echo unknown)}"
 LABEL_VERSION="$IMAGE_VERSION"
@@ -80,6 +87,12 @@ done
 
 [[ -f "$DASHBOARD_DIST/index.html" ]] || {
     echo "ERROR: dashboard build missing; run npm ci and npm run build in frontend first."
+    exit 1
+}
+
+[[ "$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$ROOT_DIR/frontend/node_modules/@playwright/test/package.json" 2> /dev/null)" \
+    == "$(sed -n 's/^.*playwright:v\([0-9.]*\)-.*$/\1/p' <<< "$BROWSER_IMAGE")" ]] || {
+    echo "ERROR: @playwright/test missing or not the version of the browser image; run npm ci in frontend first."
     exit 1
 }
 
@@ -117,6 +130,7 @@ container() {
 }
 
 finish() {
+    docker rm --force "$PROJECT-browser" > /dev/null 2>&1 || true
     CLOUDFORGE_AGENT_HOME="$WORK_DIR/agent" "$CLI" agent-stop "$NODE_NAME" > /dev/null 2>&1 || true
     local workload
     for workload in "${WORKLOADS[@]}"; do
@@ -661,6 +675,47 @@ for path in /api/v1/agents /api/v1/agents/heartbeat /api/v1//agents/heartbeat /a
     /api/v1/gateway/../gateway/routes; do
     check "Agent and gateway path $path through the dashboard" "$(page --path-as-is "$DASHBOARD_URL$path")" 404
 done
+
+# ============================================================
+# 10b. Dashboard in a browser
+# ============================================================
+
+# frontend/e2e in Chromium of the Playwright image, against the
+# dashboard of this stack and the data created above. The token reaches
+# the container in a file of the work directory, never on a command
+# line; the screenshots go to VERIFY_RELEASE_BROWSER_OUTPUT when it is
+# set, for example as a CI artifact. Playwright empties its output
+# directory by removing it, which the container user cannot do to a
+# mount point, so it writes to results/ inside the mount.
+BROWSER_OUTPUT="${VERIFY_RELEASE_BROWSER_OUTPUT:-$WORK_DIR/browser}"
+mkdir -p "$BROWSER_OUTPUT"
+printf 'CLOUDFORGE_E2E_TOKEN=%s\n' "$OPERATOR_TOKEN" > "$WORK_DIR/browser.env"
+chmod 600 "$WORK_DIR/browser.env"
+
+BROWSER_EXIT=0
+docker run --rm --name "$PROJECT-browser" --network host --shm-size 1g \
+    --cap-drop ALL --security-opt no-new-privileges \
+    --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI=true \
+    --env-file "$WORK_DIR/browser.env" \
+    --env CLOUDFORGE_E2E_URL="$DASHBOARD_URL" \
+    --env CLOUDFORGE_E2E_NODE="$NODE_NAME" \
+    --env CLOUDFORGE_E2E_OUTPUT=/output/results \
+    --volume "$ROOT_DIR/frontend:/work:ro" \
+    --volume "$BROWSER_OUTPUT:/output" \
+    --workdir /work \
+    "$BROWSER_IMAGE" npx --no-install playwright test > "$WORK_DIR/browser.out" 2>&1 || BROWSER_EXIT=$?
+rm -f "$WORK_DIR/browser.env"
+
+grep -E '^\s+(✓|✘|-) ' "$WORK_DIR/browser.out" | sed 's/^ */  /' || true
+[[ "$BROWSER_EXIT" == 0 ]] || tail -60 "$WORK_DIR/browser.out"
+check "browser tests exit code" "$BROWSER_EXIT" 0
+check "browser tests passed" \
+    "$(grep -oE '^\s+[0-9]+ passed' "$WORK_DIR/browser.out" | tr -d ' ' || true)" "${BROWSER_TESTS}passed"
+check "browser tests failed, flaky or skipped" \
+    "$(grep -cE '^\s+[0-9]+ (failed|flaky|skipped|did not run)' "$WORK_DIR/browser.out" || true)" 0
+check "browser screenshots" "$(find "$BROWSER_OUTPUT" -name '*.png' | wc -l)" "$BROWSER_SCREENSHOTS"
+check "operator token in the browser output" \
+    "$(grep -rlF "$OPERATOR_TOKEN" "$WORK_DIR/browser.out" "$BROWSER_OUTPUT" 2> /dev/null | wc -l)" 0
 
 # ============================================================
 # 11. Graceful stop and restart with retained state
