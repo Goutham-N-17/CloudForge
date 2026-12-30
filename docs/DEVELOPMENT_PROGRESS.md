@@ -5658,7 +5658,7 @@ D5.12 was merged through pull request #58.
 | D6.09 Operational metrics | Completed |
 | D6.10 Structured logging and audit | Completed |
 | D6.11 Monitoring visualization and validation | Completed |
-| D6.12 Testing, documentation and delivery | Implemented |
+| D6.12 Testing, documentation and delivery | Completed |
 
 ## D6.00 - Baseline Inspection
 
@@ -7514,7 +7514,7 @@ task, so the documented 1.0.0 commands stay true meanwhile.
 | D8.07 Databases, tokens and audit | Completed |
 | D8.08 Dashboard image and release stack | Completed |
 | D8.09 Browser end-to-end tests | Completed |
-| D8.10 Delivery, documentation and release 1.1.0 | Implemented |
+| D8.10 Delivery, documentation and release 1.1.0 | Completed; v1.1.0 released |
 
 ## D8.01 - Dashboard Read API
 
@@ -7997,3 +7997,17 @@ of D8.09 showed run together.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs, with the dashboard in a browser | verify-concurrency.sh 3 x 105/105, verify-release.sh 168/168 with the 8 browser tests, verify-delivery.sh 54/54 with the release stack 172/172, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the 1.1.0 jars and the dashboard rebuilt from this tree; the dashboard image scanned: 0 vulnerabilities |
 | Maven clean verify duration | 5 min 20 s |
+
+### D8.10 Release Record
+
+| Item | Evidence |
+|---|---|
+| Release commit | 0d1b504f5728dd67421125e6dd5e3e4b2ddd4d43, the merge of pull request #93 |
+| CI of the release commit | Feature push #279, pull request #280 and main #281, all passed |
+| Candidate | Delivery run #5 (52798615854): the four images built from the jars and the dashboard of CI run #281, scanned and published as sha-0d1b504f5728dd67421125e6dd5e3e4b2ddd4d43; on a fresh runner the release stack checks with the published images 172/172, with the 8 browser tests |
+| Scans of the images | Control Plane, gateway and broker: 75 findings each in the Ubuntu packages, none HIGH or CRITICAL; the Control Plane jar has the 8 Spring advisories reviewed in ADR-237; dashboard: 0 vulnerabilities |
+| Tag | v1.1.0, annotated, tag object 40ceae9b2bf247eacfd5907ff9196cfac128525d on the release commit |
+| Release images | Delivery run #6 (52800211675): the tag 1.1.0 added to the candidate digests without a rebuild; on a fresh runner 172/172 again, with the 8 browser tests |
+| Clean checkout | Fresh clone of the tag from GitHub: the four jars byte-identical to CI, demonstration 23/23, release stack checks 168/168 with the 8 browser tests, version 1.1.0 reported by the Control Plane and the Agent |
+| GitHub release | https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.1.0, with node-agent-1.1.0.jar and SHA256SUMS of the four jars of CI run #281 |
+| Final handoff | Day 08 handoff at the top of DAILY_HANDOFF.md and the Day 08 report docs/CloudForge_Day_08_Report.pdf; README status, release scope and PORTFOLIO.md updated; D6.12 marked Completed, which it was since pull request #70. The handoff is merged after the tag through its own pull request |

@@ -35,13 +35,16 @@ and scripts named below; it is not a production-hardened PaaS.
 | Day 05 - Persistent Event Broker | Completed and delivered |
 | Day 06 - Managed Infrastructure and Monitoring | Completed and delivered |
 | Day 07 - Integration, CI/CD and Release | Completed and delivered |
-| Day 08 - Web Dashboard | In progress |
+| Day 08 - Web Dashboard | Completed and delivered |
 
-Release v1.0.0 is tagged and published: [https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0](https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0).
-Day 07 is complete; see the Day 07 handoff in
-[docs/DAILY_HANDOFF.md](docs/DAILY_HANDOFF.md).
+Release v1.1.0, release 1.0.0 with the web dashboard, is tagged and published: [https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.1.0](https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.1.0).
+The first release, v1.0.0: [https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0](https://github.com/Goutham-N-17/CloudForge/releases/tag/v1.0.0).
+Day 08 is complete; see the Day 08 handoff in
+[docs/DAILY_HANDOFF.md](docs/DAILY_HANDOFF.md) and the Day 08 report,
+[docs/CloudForge_Day_08_Report.pdf](docs/CloudForge_Day_08_Report.pdf).
 
-Current milestone: Day 08 - Web Dashboard, approved on 2026-12-29.
+Day 08 - Web Dashboard was approved on 2026-12-29 and completed on
+2026-12-30.
 D8.01 adds the read API the dashboard uses (ADR-241); see
 [API Contracts](docs/API_CONTRACTS.md#d801---dashboard-read-api).
 D8.02 and D8.03 add the dashboard project with its CI checks, the
@@ -214,11 +217,15 @@ and WORKLOAD_RESTART.
 - Operational metrics, request IDs, audit events and loopback
   Prometheus and Grafana with alert rules.
 - A RAID 1 prototype on loop-backed test files.
+- A web dashboard for the operator, since release 1.1.0: nodes,
+  deployments with an application page, projects and their tokens,
+  managed databases and the audit log, tested in a browser against
+  the release stack.
 
 ### Not in the release
 
-- VM provisioning, a web dashboard, multi-node high availability and
-  automatic deployment.
+- VM provisioning, multi-node high availability and automatic
+  deployment.
 - Automatic storage orchestration; the RAID 1 prototype stays an
   experiment run by hand as root.
 - TLS: the services listen on 127.0.0.1 only and need a TLS proxy
@@ -226,15 +233,16 @@ and WORKLOAD_RESTART.
 
 ### Release Scope
 
-The first release, v1.0.0, contains only verified capabilities:
+Release v1.1.0 contains only verified capabilities; it is the first
+release, v1.0.0, with the web dashboard:
 
 | Class | Capabilities |
 |---|---|
 | Core | Enrollment and node credentials, heartbeats and health, durable commands with leases and retries, capacity-aware scheduling, deployments, reconciliation and Docker workloads |
 | Networking and broker | Gateway with round robin, active-backup, health checks and rate limits; persistent broker with partitioned logs and consumer-group offsets |
-| Optional | Managed PostgreSQL databases, storage accounting, metrics, request IDs, audit events, Prometheus and Grafana scripts |
+| Optional | Web dashboard (Compose profile dashboard), managed PostgreSQL databases, storage accounting, metrics, request IDs, audit events, Prometheus and Grafana scripts |
 | Experimental | RAID 1 prototype on loop-backed test files, run by hand as root |
-| Not included | VM provisioning, web dashboard, multi-node high availability, automatic deployment |
+| Not included | VM provisioning, multi-node high availability, automatic deployment |
 
 Optional capabilities are disabled until configured. Experimental and
 excluded capabilities are no release guarantee.
@@ -1676,6 +1684,8 @@ for detailed verification and delivery history.
 | CI quality gates and image delivery | Completed |
 | Documentation, demonstration and portfolio | Completed |
 | Release v1.0.0 | Released |
+| Web dashboard, Day 08 | Completed |
+| Release v1.1.0 | Released |
 
 ## Troubleshooting
 
