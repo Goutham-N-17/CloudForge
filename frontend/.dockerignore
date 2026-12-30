@@ -1,0 +1,4 @@
+# The image needs the built files and the nginx settings only.
+*
+!dist/
+!nginx/

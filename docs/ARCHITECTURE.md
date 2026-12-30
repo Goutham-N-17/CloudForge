@@ -3053,3 +3053,28 @@ Vite into static files (ADR-242):
   Control Plane pages by key; CursorPagination shows it. The project,
   database, audit and deployment lists use it.
 - An issued token lives only in the state of its dialog.
+
+## D8.08 - Dashboard Image and Release Stack
+
+The release stack gains the dashboard as a Compose profile (ADR-243):
+
+    browser -> 127.0.0.1:8070 dashboard (nginx, user 101, read-only)
+                 /            -> index.html, no-cache
+                 /assets/...  -> hashed files, cached a year, gzip
+                 /api/v1/agents, /gateway, /monitoring -> 404
+                 /api/...     -> 127.0.0.1:CLOUDFORGE_SERVER_PORT
+
+- frontend/Dockerfile: nginxinc/nginx-unprivileged 1.30.6-alpine by
+  digest with nginx 1.30.9 from nginx.org, signed with the key of the
+  base image, and the Alpine updates; the security headers and the server template
+  of frontend/nginx/, the files of dist/; the image entrypoint fills in
+  the address, the port and the Control Plane address.
+- Delivery: CI uploads frontend/dist with dashboard-checksums.txt as
+  cloudforge-dashboard; release-images.sh jars downloads and checks
+  it, build makes the fourth image from frontend/, and publish, tag
+  and smoke handle it like the others; cd.yml scans it.
+- verify-release.sh builds or pulls it, starts it with the stack and
+  checks the image, the pages, the headers, the proxy, the refused
+  paths, the loopback listener and its stop; verify-delivery.sh adds
+  it to the registry steps and tests the checksum check of the
+  download.

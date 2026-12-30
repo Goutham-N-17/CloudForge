@@ -191,6 +191,22 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # The delivery workflow builds the dashboard image from these files
+      # and checks them against the checksums first (ADR-243).
+      - name: Record dashboard checksums
+        working-directory: frontend
+        run: find dist -type f | sort | xargs sha256sum | tee dashboard-checksums.txt
+
+      - name: Upload the built dashboard
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: cloudforge-dashboard
+          path: |
+            frontend/dist/
+            frontend/dashboard-checksums.txt
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Run real command execution end-to-end tests
         run: bash scripts/verify-command-e2e.sh
 

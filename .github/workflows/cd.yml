@@ -4,7 +4,7 @@ name: CloudForge Delivery
 # Never runs for pull requests or feature branches (ADR-236, ADR-239):
 #
 # - Run manually on main: the images of the commit are built from the
-#   jars of its successful CI run, scanned, published as candidates
+#   jars and the built dashboard of its successful CI run, scanned, published as candidates
 #   tagged sha-<commit> and then pulled by digest on a fresh runner
 #   for the release stack verification.
 # - Pushing a tag v<version> of a commit on main adds the version tag
@@ -57,7 +57,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download the jars of the CI run of this commit
+      - name: Download the jars and the dashboard of the CI run of this commit
         id: jars
         env:
           GH_TOKEN: ${{ github.token }}
@@ -125,6 +125,24 @@ jobs:
           format: table
           timeout: 20m
 
+      - name: Scan the dashboard image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+        with:
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: ${{ env.IMAGE_PREFIX }}-dashboard:sha-${{ github.sha }}
+          scanners: vuln,secret
+          severity: CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+          cache-dir: ${{ runner.temp }}/trivy
+          exit-code: '1'
+          format: table
+          timeout: 20m
+
       - name: List the findings of the Control Plane image
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -174,6 +192,23 @@ jobs:
           exit-code: '0'
           format: table
           output: image-findings-message-broker.txt
+          timeout: 20m
+
+      - name: List the findings of the dashboard image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+          TRIVY_SKIP_JAVA_DB_UPDATE: 'true'
+        with:
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: ${{ env.IMAGE_PREFIX }}-dashboard:sha-${{ github.sha }}
+          scanners: vuln
+          cache-dir: ${{ runner.temp }}/trivy
+          exit-code: '0'
+          format: table
+          output: image-findings-dashboard.txt
           timeout: 20m
 
       - name: Summarize image findings

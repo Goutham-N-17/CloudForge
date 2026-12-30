@@ -53,7 +53,8 @@ and its CPU and memory use. D8.06 adds the deployment list, the form
 for a new deployment and the application page with its overview,
 resources, deploy, metrics, activity and settings tabs. D8.07 adds the
 project list, the tokens of a project, the managed databases with the
-storage pool, and the audit log.
+storage pool, and the audit log. D8.08 adds the dashboard image to the
+release stack as the Compose profile dashboard (ADR-243).
 
 The Day 07 release design was approved on 2026-12-23 and is recorded
 in ADR-235 and ADR-236. No new features enter the release; see
@@ -79,8 +80,8 @@ semantics in ADR-213 and the header time limit in ADR-214.
 | Real Docker runtime tests | 28/28 on Docker 29.10.0 and on 29.4.1 |
 | Managed database tests | 27/27 |
 | Dashboard unit tests (Vitest) | 96/96 |
-| Release stack checks (verify-release.sh) | 114/114 |
-| Image delivery checks (verify-delivery.sh) | 42/42 |
+| Release stack checks (verify-release.sh) | 163/163 |
+| Image delivery checks (verify-delivery.sh) | 54/54 |
 | Fault and recovery checks (verify-faults.sh) | 74/74 |
 | Concurrency, security and stability checks (verify-concurrency.sh) | 3 x 105/105 |
 | Command-line client checks (verify-cli.sh) | 55/55 |
@@ -91,7 +92,7 @@ semantics in ADR-213 and the header time limit in ADR-214.
 
 The release, delivery, fault, concurrency and CLI checks also ran
 with every process on two processors, like the CI runner. These are
-the gates of D8.07 on 2026-12-30 at version 1.0.0; CI runs the same tests and scripts
+the gates of D8.08 on 2026-12-30 at version 1.0.0; CI runs the same tests and scripts
 for every push and pull request.
 
 See [Benchmarks](docs/BENCHMARKS.md) for detailed
@@ -495,7 +496,9 @@ schema definitions and persistence invariants.
     |   |-- src/test/java/
     |   |-- pom.xml
     |-- frontend/
+    |   |-- nginx/
     |   |-- src/
+    |   |-- Dockerfile
     |   |-- index.html
     |   |-- package.json
     |   |-- package-lock.json
@@ -884,6 +887,10 @@ signs out. The checks of CI:
     npm test
     npm run build
 
+In the release, the image cloudforge-dashboard serves the built files
+and forwards /api to the Control Plane in the same way; see
+[Release Startup](#release-startup).
+
 ## Start the Gateway
 
 The gateway is a separate process that listens on
@@ -1055,6 +1062,22 @@ the Agent and stay on their node when the stack stops.
 Managed databases are optional: set CLOUDFORGE_PROVISIONING_ENABLED
 to true and both managed passwords in .env, and add
 --profile managed to every command.
+
+The web dashboard is optional: build it and add --profile dashboard to
+every command, then open http://127.0.0.1:8070 and sign in with the
+operator token. It needs no secret of its own (ADR-243):
+
+```bash
+(cd frontend && npm ci && npm run build)
+docker compose --env-file infrastructure/release/.env \
+    -f infrastructure/release/compose.yml --profile dashboard up -d --build --wait
+```
+
+The dashboard container serves the built pages and forwards /api to
+the Control Plane on the same origin; it answers 404 for the paths of
+the Agents, the gateway and the monitoring scraper. It listens on
+127.0.0.1:CLOUDFORGE_DASHBOARD_PORT only, runs as an unprivileged
+user on a read-only file system, and keeps no data.
 
 Verify the whole release stack from a packaged checkout with:
 

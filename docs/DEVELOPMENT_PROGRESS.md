@@ -7511,8 +7511,8 @@ task, so the documented 1.0.0 commands stay true meanwhile.
 | D8.04 Dashboard page | Completed |
 | D8.05 Node pages | Completed |
 | D8.06 Deployment list and application page | Completed |
-| D8.07 Databases, tokens and audit | Implemented |
-| D8.08 Dashboard image and release stack | Pending |
+| D8.07 Databases, tokens and audit | Completed |
+| D8.08 Dashboard image and release stack | Implemented |
 | D8.09 Browser end-to-end tests | Pending |
 | D8.10 Delivery, documentation and release 1.1.0 | Pending |
 
@@ -7855,3 +7855,56 @@ the deployment list now uses too.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
 | Maven clean verify duration | 5 min 38 s |
+
+## D8.08 - Dashboard Image and Release Stack
+
+Added the dashboard to the release stack (ADR-243). An image
+cloudforge-dashboard serves the files built by CI with an
+unprivileged nginx pinned by digest and forwards /api/ to the Control
+Plane, so the pages and the API share one origin and the Control
+Plane is unchanged. It runs under the Compose profile dashboard on
+127.0.0.1:8070 with a read-only root file system and no
+capabilities. CI uploads the built files with their checksums; the
+delivery workflow checks them, then builds, scans, publishes, tags
+and tests the image with the three others.
+
+| Subtask | Evidence |
+|---|---|
+| D8.08.01 Image | frontend/Dockerfile: nginxinc/nginx-unprivileged 1.30.6-alpine by digest with nginx 1.30.9 from nginx.org, since the nginx of the base image has four CRITICAL findings fixed in 1.30.7, and the Alpine updates; user 101:101, a health check on /healthz, the OCI labels of the other images; .dockerignore sends dist/ and nginx/ only |
+| D8.08.02 nginx | The content security policy of the own origin only, nosniff, DENY framing, no referrer, same-origin opener and a permissions policy on every answer; hashed files cached a year and compressed; index.html with no-cache for every other path; API answers not compressed; 404 for /api/v1/agents, /api/v1/gateway and /api/v1/monitoring in every spelling |
+| D8.08.03 Compose | Profile dashboard on host networking at 127.0.0.1:CLOUDFORGE_DASHBOARD_PORT (8070), read-only, tmpfs for the generated configuration and temporary files, all capabilities dropped, no-new-privileges, restart on failure |
+| D8.08.04 Delivery | ci.yml uploads frontend/dist with dashboard-checksums.txt as cloudforge-dashboard; release-images.sh jars downloads and checks it and refuses a changed or an added file; build, publish, tag and smoke handle four images; cd.yml scans the dashboard image and lists its findings |
+| D8.08.05 Release checks | verify-release.sh section 10: the image, the pages, the headers, the proxy, the refused paths, the loopback listener, and the dashboard while the Control Plane is stopped; 163/163 checks in all |
+| D8.08.06 Delivery checks | verify-delivery.sh: four images through the registry steps and the checksum check of the downloaded jars and dashboard; 54/54 checks in all |
+| D8.08.07 Fault check race | verify-faults.sh failed once on two CPUs: commands complete after the Control Plane restart, 409 NODE_NOT_ELIGIBLE. The wait for the node took a heartbeat from before the kill as fresh, which can pass the suspect timeout of 30 s before the Agent sends the next one. Reproduced with the Agent paused for 45 s across the restart: the old script fails the same check, 73/74; the wait now needs a heartbeat after the kill and passes, 74/74 |
+
+| Refusal checked by the scripts | Check |
+|---|---|
+| A dashboard file changed after the build | dashboard file changed after the build refused |
+| A file added to the dashboard after the build | dashboard file added after the build refused |
+| Agent and gateway paths through the dashboard, encoded, doubled slash and dot segments | Agent and gateway path ... through the dashboard: 404 |
+| Metrics through the dashboard with the monitoring token | 404, while the Control Plane answers 200 directly |
+| Overview through the dashboard without a token | 401 |
+
+| Verification | Result |
+|---|---:|
+| Dashboard unit tests | 96/96 |
+| Maven clean verify tests | 11125 |
+| Passed during clean verify | 11040 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 376 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning, deployment API, audit and monitoring tests, 10 runs on one CPU | 10 x 311, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6802, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit, version and shutdown | 120/120 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs, with the dashboard | verify-concurrency.sh 3 x 105/105, verify-release.sh 163/163, verify-delivery.sh 54/54 with the release stack 167/167, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars and the dashboard rebuilt from this tree; the dashboard image scanned: 0 vulnerabilities |
+| Maven clean verify duration | 6 min 2 s |
