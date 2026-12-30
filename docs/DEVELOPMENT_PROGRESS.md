@@ -7509,8 +7509,8 @@ task, so the documented 1.0.0 commands stay true meanwhile.
 | D8.02 Frontend scaffold and CI job | Completed |
 | D8.03 Application shell and sign-in | Completed |
 | D8.04 Dashboard page | Completed |
-| D8.05 Node pages | Implemented |
-| D8.06 Deployment list and application page | Pending |
+| D8.05 Node pages | Completed |
+| D8.06 Deployment list and application page | Implemented |
 | D8.07 Databases, tokens and audit | Pending |
 | D8.08 Dashboard image and release stack | Pending |
 | D8.09 Browser end-to-end tests | Pending |
@@ -7744,3 +7744,59 @@ the dashboard link to the node.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
 | Maven clean verify duration | 5 min 38 s |
+
+## D8.06 - Deployment List and Application Page
+
+Added the deployment list, the form for a new deployment and the
+application page after the second reference: tabs Overview,
+Resources, Deploy, Metrics, Activity and Settings, a formation, and
+the latest activity as a feed. The status of a deployment is derived
+from its desired state, its last operation and the state the Agent
+last reported, so a start that succeeded shows Starting until the
+next report (ADR-241).
+
+Every change sends an Idempotency-Key: one key per intended change,
+kept for a retry of the same content after a failure or a lost
+answer, and a new key when the content changes, so a retry is never a
+second deployment, stop or restart.
+
+| Subtask | Evidence |
+|---|---|
+| D8.06.01 Deployment list | Application, project, derived status, release, image, port and creation, newest first; a project filter from GET /api/v1/projects; pages by the key of the last entry, the keys of the pages seen kept for going back; the project in the address |
+| D8.06.02 New deployment | Project, application, image, CPU, memory and both ports or none, checked against the rules of the Control Plane before anything is sent: names of 1 to 63 lowercase letters, digits and inner hyphens, 10 to 1024000 millicores, 6 to 16777216 MiB, ports 1 to 65535; the refusal of the Control Plane is shown with its code |
+| D8.06.03 Application page | Overview with the application, the formation and the latest activity; Resources with the reservation against the capacity of the node; Deploy for a new release of the same application, which runs beside the current one; Metrics of the node, named as such, since the Agents report per node; Activity with the 100 newest entries; Settings with stop and restart after confirmation and the identifiers |
+| D8.06.04 Derived status | Running, Starting, Restarting, Stopping, Stopped, Failed, Stop failed, Exited and Not running, each with an icon and a word |
+| D8.06.05 Idempotency keys | Random version 4 UUIDs from getRandomValues; the same key for a retry of the same content or operation, a new one after a change or a success |
+| D8.06.06 Tests | deployment.test.ts 11, Deployments.test.tsx 9 and DeploymentDetail.test.tsx 10 tests; 82/82 in all. Mutations: 6/6 |
+
+| Mutation of the code, on a copy | Failing test |
+|---|---|
+| A new key for every submission | shows the refusal of the Control Plane and retries the same content with the same key |
+| The key kept when the content changes | uses a new key when the content changes after a refusal |
+| A new key for the retry of an operation | shows why the Control Plane refused a restart and keeps the key for a retry |
+| An active restart shown as starting | is starting or restarting while its command is active |
+| The host port not checked | sends both ports or neither |
+| The Idempotency-Key header not sent | deploys with an idempotency key and opens the new deployment |
+
+| Verification | Result |
+|---|---:|
+| Dashboard unit tests | 82/82 |
+| Maven clean verify tests | 11125 |
+| Passed during clean verify | 11040 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 376 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning, deployment API, audit and monitoring tests, 10 runs on one CPU | 10 x 311, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6802, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit, version and shutdown | 120/120 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs | verify-concurrency.sh 3 x 105/105, verify-release.sh 114/114, verify-delivery.sh 42/42 with the release stack 117/117, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars rebuilt from this tree |
+| Maven clean verify duration | 5 min 23 s |

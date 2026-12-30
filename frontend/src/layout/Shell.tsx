@@ -15,6 +15,7 @@ export interface Crumb {
 /** The pages of the side navigation, in order. */
 export const NAVIGATION: SideNavigationProps.Item[] = [
   { type: 'link', text: 'Dashboard', href: '/' },
+  { type: 'link', text: 'Deployments', href: '/deployments' },
   { type: 'link', text: 'Nodes', href: '/nodes' },
 ];
 

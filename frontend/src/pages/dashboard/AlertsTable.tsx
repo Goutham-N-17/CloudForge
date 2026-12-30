@@ -17,6 +17,17 @@ export const ALERT_TEXT: Record<AlertKind, string> = {
   DATABASE_FAILED: 'Managed database failed',
 };
 
+/** The page of the subject of an alert; a failed command has none. */
+export function subjectHref(alert: Alert): string | null {
+  if (alert.kind.startsWith('NODE_')) {
+    return `/nodes/${alert.subjectId}`;
+  }
+  if (alert.kind === 'WORKLOAD_NOT_RUNNING') {
+    return `/deployments/${alert.subjectId}`;
+  }
+  return null;
+}
+
 /** Alerts derived from the stored state, most severe and newest first. */
 export function AlertsTable({ overview, loading }: { overview: OverviewResponse | null; loading: boolean }) {
   const alerts = overview?.alerts ?? [];
@@ -53,12 +64,10 @@ export function AlertsTable({ overview, loading }: { overview: OverviewResponse 
         {
           id: 'subject',
           header: 'Subject',
-          cell: (alert) =>
-            alert.kind.startsWith('NODE_') ? (
-              <RouterLink href={`/nodes/${alert.subjectId}`}>{alert.subject}</RouterLink>
-            ) : (
-              alert.subject
-            ),
+          cell: (alert) => {
+            const href = subjectHref(alert);
+            return href ? <RouterLink href={href}>{alert.subject}</RouterLink> : alert.subject;
+          },
         },
         { id: 'since', header: 'Since', cell: (alert) => dateTime(alert.since) },
       ]}

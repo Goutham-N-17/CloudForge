@@ -3021,3 +3021,20 @@ Vite into static files (ADR-242):
 - components/NodeStatus pairs each status with an icon and its word;
   components/RouterLink makes Cloudscape links navigate inside the
   page. The side navigation marks the section of the path.
+
+## D8.06 - Deployments and Application Page
+
+    /deployments        Deployments      --> GET /api/v1/deployments?[project]&before&limit
+    /deployments/new    NewDeployment    --> POST /api/v1/deployments
+    /deployments/{id}   DeploymentDetail --> GET /api/v1/deployments/{id}
+                                         --> GET /api/v1/deployments/{id}/activity
+                                         --> GET /api/v1/nodes/{nodeId}[/metrics]
+                                         --> POST .../{id}/stop | restart
+
+- api/client apiSend sends the Idempotency-Key header and accepts 204;
+  useApiAction runs one change at a time and ends the session on 401.
+- One key per intended change: DeploymentForm keeps the key while the
+  content stays the same, the operations keep theirs until they
+  succeed, so a retry after a lost answer is the same change.
+- DeploymentStatus derives the status shown from the desired state,
+  the last operation and the observed state (ADR-241).
