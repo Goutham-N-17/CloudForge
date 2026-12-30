@@ -17,7 +17,7 @@ tokens; the tokens stay with their clients.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| CLOUDFORGE_IMAGE_PREFIX, CLOUDFORGE_VERSION | ghcr.io/goutham-n-17/cloudforge, 1.0.0 | Image names: PREFIX-SERVICE:VERSION |
+| CLOUDFORGE_IMAGE_PREFIX, CLOUDFORGE_VERSION | ghcr.io/goutham-n-17/cloudforge, 1.1.0 | Image names: PREFIX-SERVICE:VERSION |
 | POSTGRES_PASSWORD | required | Password of the platform database |
 | CLOUDFORGE_RELEASE_DB_PORT | 5435 | Platform PostgreSQL on 127.0.0.1 |
 | CLOUDFORGE_SERVER_PORT | 8080 | Control Plane on 127.0.0.1 |

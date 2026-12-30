@@ -95,9 +95,8 @@ export function ActivityFeed({ entries, empty = 'No activity yet' }: { entries: 
                 <Icon name={text.icon} variant={text.variant} />
                 <div>
                   <Box fontWeight="bold">{text.title}</Box>
-                  {text.detail && <Box variant="small">{text.detail}</Box>}
                   <Box variant="small" color="text-body-secondary">
-                    {dateTime(entry.occurredAt)}
+                    {text.detail ? `${text.detail} · ${dateTime(entry.occurredAt)}` : dateTime(entry.occurredAt)}
                   </Box>
                 </div>
               </SpaceBetween>

@@ -24,7 +24,7 @@ describe('application page', () => {
     const feed = await screen.findByRole('list', { name: 'Activity' });
     expect(within(feed).getAllByRole('listitem').map((item) => item.querySelector('b, [class*="font-weight-bold"]')?.textContent ?? item.textContent)).toHaveLength(5);
     expect(within(feed).getByText('Start failed after 3 attempts')).toBeInTheDocument();
-    expect(within(feed).getByText('IMAGE_PULL_FAILED')).toBeInTheDocument();
+    expect(within(feed).getByText(/^IMAGE_PULL_FAILED · /)).toBeInTheDocument();
   });
 
   it('has the tabs of an application page', async () => {

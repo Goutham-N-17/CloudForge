@@ -7513,8 +7513,8 @@ task, so the documented 1.0.0 commands stay true meanwhile.
 | D8.06 Deployment list and application page | Completed |
 | D8.07 Databases, tokens and audit | Completed |
 | D8.08 Dashboard image and release stack | Completed |
-| D8.09 Browser end-to-end tests | Implemented |
-| D8.10 Delivery, documentation and release 1.1.0 | Pending |
+| D8.09 Browser end-to-end tests | Completed |
+| D8.10 Delivery, documentation and release 1.1.0 | Implemented |
 
 ## D8.01 - Dashboard Read API
 
@@ -7951,3 +7951,49 @@ them wherever they verify the release stack.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs, with the dashboard in a browser | verify-concurrency.sh 3 x 105/105, verify-release.sh 168/168 with the 8 browser tests, verify-delivery.sh 54/54 with the release stack 172/172, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars and the dashboard rebuilt from this tree; the dashboard image scanned: 0 vulnerabilities |
 | Maven clean verify duration | 5 min 29 s |
+
+## D8.10 - Delivery, Documentation and Release 1.1.0
+
+Prepared release 1.1.0 with the dashboard. The version is 1.1.0 in
+Maven, the dashboard package and the Compose defaults. The dashboard
+loads each page when it is first opened, so the sign-in page loads
+548.57 kB (157.91 kB gzipped, in four files) of scripts instead of the whole application of
+1,275.17 kB (366.23 kB gzipped); React and the router are a file of their own that the
+browser keeps while the pages change. The cost of the overview that
+ADR-241 left to be measured is measured with up to 1 000 000 stored
+commands (BENCHMARKS.md). The activity feed of the application page
+separates the detail of an entry from its time, which the screenshots
+of D8.09 showed run together.
+
+| Subtask | Evidence |
+|---|---|
+| D8.10.01 Version | 1.1.0 in the six pom files, frontend/package.json and its lock, the Compose defaults and .env.example, OPERATIONS.md and the commands of the README and API_CONTRACTS.md; the jars are named 1.1.0 and the health endpoint reports 1.1.0 |
+| D8.10.02 Pages loaded on use | App.tsx imports each of the 11 pages when it is first opened, with a loading indicator meanwhile; vite.config.ts puts React, React DOM, React Router and the scheduler in the chunk react; the largest JavaScript file is Shell at 357.25 kB (98.20 kB gzipped) and the build reports no chunk above 500 kB |
+| D8.10.03 Overview cost | Measured with 0, 100 000 and 1 000 000 stored commands, 30 requests each: p50 23.5, 52.8 and 203.9 ms at days=14 and 20.4, 98.3 and 500.9 ms at days=90, all 200; the commands per day and the failed-command alert scan the table as ADR-241 expected; indexes need migration V9 and are left for after 1.1.0 (BENCHMARKS.md D8.10) |
+| D8.10.04 Activity feed | The detail and the time of an entry on one line, separated by a middle dot; ActivityFeed.test.tsx fails with the old layout and passes with the new one |
+| D8.10.05 Documentation | README status and baseline, BENCHMARKS.md overview cost, ARCHITECTURE.md D8.10 |
+| D8.10.06 Release | Tag v1.1.0 on the merge commit of this change after its main CI, the delivery workflow for the candidate and the tag, the GitHub release with the Agent jar and its checksum; recorded in the handoff after the release |
+
+| Verification | Result |
+|---|---:|
+| Dashboard browser tests against the release stack on two CPUs | 8/8, each 0.8 to 2.2 s, 7 screenshots |
+| Dashboard unit tests | 97/97 |
+| Maven clean verify tests | 11125 |
+| Passed during clean verify | 11040 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 376 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning, deployment API, audit and monitoring tests, 10 runs on one CPU | 10 x 311, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6802, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit, version and shutdown | 120/120 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs, with the dashboard in a browser | verify-concurrency.sh 3 x 105/105, verify-release.sh 168/168 with the 8 browser tests, verify-delivery.sh 54/54 with the release stack 172/172, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the 1.1.0 jars and the dashboard rebuilt from this tree; the dashboard image scanned: 0 vulnerabilities |
+| Maven clean verify duration | 5 min 20 s |

@@ -3097,3 +3097,22 @@ browser (ADR-244):
   no retry, the address, node and token only from the environment.
 - CI keeps the screenshots as cloudforge-dashboard-browser; the smoke
   jobs of the delivery workflow install the tests with npm ci first.
+
+## D8.10 - Release 1.1.0
+
+Release 1.1.0 is release 1.0.0 with the web dashboard: the read API of
+D8.01, the pages of D8.02 to D8.07, the dashboard image under the
+Compose profile dashboard (ADR-243) and its browser tests in the
+release check (ADR-244). The Control Plane, the Agent, the gateway and
+the broker keep their API and data; migrations stay V1 to V8.
+
+The dashboard loads each page on first use:
+
+    index.html -> index (sign-in, shell frame)  + react (React, router)
+                                                + session (Cloudscape)
+    first visit of a page -> that page and the components it uses
+
+The release follows the process of 1.0.0: the delivery workflow builds
+the four images from the jars and the dashboard of the CI run of the
+merge commit, publishes them as candidates, verifies them on a fresh
+runner, and the tag v1.1.0 adds the tag 1.1.0 to the same digests.
