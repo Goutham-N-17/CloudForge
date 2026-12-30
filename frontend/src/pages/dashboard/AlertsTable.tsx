@@ -25,6 +25,11 @@ export function subjectHref(alert: Alert): string | null {
   if (alert.kind === 'WORKLOAD_NOT_RUNNING') {
     return `/deployments/${alert.subjectId}`;
   }
+  if (alert.kind === 'DATABASE_FAILED') {
+    // The subject is project/database.
+    const project = alert.subject.split('/')[0];
+    return project ? `/databases?project=${encodeURIComponent(project)}` : null;
+  }
   return null;
 }
 

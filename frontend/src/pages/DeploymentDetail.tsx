@@ -23,6 +23,8 @@ import { ActivityFeed, describe } from '../components/ActivityFeed';
 import { DeploymentForm, type DeploymentValues } from '../components/DeploymentForm';
 import { DeploymentStatus } from '../components/DeploymentStatus';
 import { MetricChart } from '../components/MetricChart';
+import { ProjectDatabases } from '../components/ProjectDatabases';
+import { ProjectTokens } from '../components/ProjectTokens';
 import { RouterLink } from '../components/RouterLink';
 import { cores, dateTime, mebibytes, percentOf, words } from '../format';
 import { Shell } from '../layout/Shell';
@@ -30,7 +32,7 @@ import { useRefresh } from '../useRefresh';
 import { MINUTE_OPTIONS } from './dashboard/CpuChart';
 import { metricsPath } from './Dashboard';
 
-export const TABS = ['overview', 'resources', 'deploy', 'metrics', 'activity', 'settings'] as const;
+export const TABS = ['overview', 'resources', 'deploy', 'metrics', 'activity', 'access', 'settings'] as const;
 type Tab = (typeof TABS)[number];
 
 export const ACTIVITY_LIMIT = 100;
@@ -109,9 +111,10 @@ function OverviewTab({
   );
 }
 
-function ResourcesTab({ deployment, node }: { deployment: Deployment; node: NodeResponse | null }) {
+function ResourcesTab({ deployment, node, tick }: { deployment: Deployment; node: NodeResponse | null; tick: number }) {
   return (
     <SpaceBetween size="l">
+      <ProjectDatabases project={deployment.project} refresh={tick} />
       <Container
         header={
           <Header variant="h2" description="Reserved on the node for as long as the deployment may run">
@@ -377,7 +380,7 @@ export function DeploymentDetail() {
                   label: 'Overview',
                   content: <OverviewTab deployment={data} activity={entries} onShowActivity={() => show('activity')} />,
                 },
-                { id: 'resources', label: 'Resources', content: <ResourcesTab deployment={data} node={nodeData} /> },
+                { id: 'resources', label: 'Resources', content: <ResourcesTab deployment={data} node={nodeData} tick={tick} /> },
                 {
                   id: 'deploy',
                   label: 'Deploy',
@@ -396,6 +399,7 @@ export function DeploymentDetail() {
                 },
                 { id: 'metrics', label: 'Metrics', content: <MetricsTab deployment={data} node={nodeData} tick={tick} /> },
                 { id: 'activity', label: 'Activity', content: <ActivityTab entries={entries} loading={activity.loading} /> },
+                { id: 'access', label: 'Access', content: <ProjectTokens project={data.project} /> },
                 { id: 'settings', label: 'Settings', content: <SettingsTab deployment={data} onChanged={refresh} /> },
               ]}
             />

@@ -26,7 +26,8 @@ describe('dashboard', () => {
 
     await waitFor(() => expect(screen.getByText('Nodes ready').nextElementSibling).toHaveTextContent('1 / 2'));
     expect(screen.getByText('Deployments running').nextElementSibling).toHaveTextContent('3 / 5');
-    expect(screen.getByText('Projects').nextElementSibling).toHaveTextContent('2');
+    // 'Projects' is also a link of the side navigation; the counter is the label with a value.
+    expect(screen.getAllByText('Projects').map((label) => label.nextElementSibling?.textContent)).toContain('2');
     expect(screen.getByText('Managed databases ready').nextElementSibling).toHaveTextContent('1 / 1');
   });
 

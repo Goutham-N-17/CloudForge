@@ -1,11 +1,15 @@
 import type {
+  AuditEventPage,
   Deployment,
   DeploymentActivity,
+  ManagedDatabasePage,
   NodeMetricSeries,
   NodePage,
   NodeResponse,
   OverviewResponse,
   ProjectPage,
+  ProjectTokenList,
+  StoragePool,
 } from '../api/types';
 
 export const NODE_A = '0f8b6c2e-3a41-4d6b-9e1f-2a7c5d9e8b01';
@@ -230,5 +234,82 @@ export function projectPage(): ProjectPage {
       { name: 'shop', createdAt: '2026-12-28T08:00:00Z', applications: 2, deployments: 4, runningDeployments: 3, managedDatabases: 1 },
     ],
     nextAfter: null,
+  };
+}
+
+export const DATABASE_ID = '9b2d4f61-0c3e-4a7b-8f15-2e6a9c0d1b34';
+
+export function databasePage(): ManagedDatabasePage {
+  const base = {
+    project: 'shop',
+    errorCode: null,
+    createdAt: '2026-12-28T08:00:00Z',
+    updatedAt: '2026-12-28T08:01:00Z',
+    deletedAt: null,
+    credentialsIssuedAt: null,
+  };
+  return {
+    databases: [
+      { ...base, databaseId: DATABASE_ID, name: 'orders', status: 'READY', storageBytes: 67108864, readyAt: '2026-12-28T08:01:00Z' },
+      { ...base, databaseId: '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f', name: 'events', status: 'FAILED', storageBytes: 33554432, errorCode: 'PROVISIONING_FAILED', readyAt: null },
+      { ...base, databaseId: '2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f60', name: 'old', status: 'DELETED', storageBytes: 33554432, readyAt: null, deletedAt: '2026-12-28T09:00:00Z' },
+    ],
+    nextAfter: null,
+  };
+}
+
+export function storagePool(): StoragePool {
+  return {
+    pool: 'managed-postgres',
+    backend: 'MANAGED_POSTGRES',
+    capacityBytes: 107374182400,
+    reservedBytes: 10737418240,
+    availableBytes: 96636764160,
+    usedBytes: 7930403,
+    allocations: 2,
+    unmeasured: 0,
+    overReservation: [],
+  };
+}
+
+export const TOKEN_ID = '6f0c2a54-8d1e-4c8a-9a51-3f4b2d7e9c10';
+export const ISSUED_TOKEN = 'cfp_issued-token-value-for-tests';
+
+export function tokenList(): ProjectTokenList {
+  return {
+    project: 'shop',
+    tokens: [{ tokenId: TOKEN_ID, createdAt: '2026-12-28T08:00:00Z', expiresAt: '2027-01-27T08:00:00Z' }],
+  };
+}
+
+export function auditPage(): AuditEventPage {
+  return {
+    events: [
+      {
+        id: '3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7',
+        occurredAt: '2026-12-29T08:00:00Z',
+        requestId: 'req-1',
+        actorType: 'OPERATOR',
+        actorId: null,
+        project: 'shop',
+        action: 'PROJECT_TOKEN_ISSUE',
+        resourceId: TOKEN_ID,
+        outcome: 'SUCCEEDED',
+        reason: null,
+      },
+      {
+        id: '4f5a6b7c-8d9e-4f0a-b1c2-d3e4f5a6b7c8',
+        occurredAt: '2026-12-29T07:00:00Z',
+        requestId: 'req-2',
+        actorType: 'PROJECT',
+        actorId: TOKEN_ID,
+        project: 'shop',
+        action: 'DATABASE_DELETE',
+        resourceId: DATABASE_ID,
+        outcome: 'DENIED',
+        reason: 'CONFIRMATION_MISMATCH',
+      },
+    ],
+    nextBefore: null,
   };
 }

@@ -2,8 +2,11 @@ import { vi } from 'vitest';
 
 import {
   activity,
+  auditPage,
+  databasePage,
   deployment,
   DEPLOYMENT_ID,
+  ISSUED_TOKEN,
   metrics,
   node,
   NODE_A,
@@ -13,6 +16,8 @@ import {
   OLDER_DEPLOYMENT_ID,
   overview,
   projectPage,
+  storagePool,
+  tokenList,
 } from './fixtures';
 
 export const OPERATOR_TOKEN = 'operator-token-for-tests';
@@ -96,6 +101,30 @@ export function fakeControlPlane(...handlers: Handler[]) {
     }
     if (call.path.startsWith('/api/v1/projects?')) {
       return json(200, projectPage());
+    }
+    if (call.method === 'GET' && /^\/api\/v1\/projects\/[^/]+\/databases\?/.test(call.path)) {
+      return json(200, databasePage());
+    }
+    if (call.method === 'POST' && /^\/api\/v1\/projects\/[^/]+\/databases$/.test(call.path)) {
+      return json(202, { ...databasePage().databases[0], status: 'REQUESTED' });
+    }
+    if (call.method === 'DELETE' && /^\/api\/v1\/projects\/[^/]+\/databases\/[^/]+$/.test(call.path)) {
+      return json(202, { ...databasePage().databases[0], status: 'DELETING' });
+    }
+    if (call.path === '/api/v1/provisioning/storage') {
+      return json(200, storagePool());
+    }
+    if (call.method === 'GET' && /^\/api\/v1\/projects\/[^/]+\/tokens$/.test(call.path)) {
+      return json(200, tokenList());
+    }
+    if (call.method === 'POST' && /^\/api\/v1\/projects\/[^/]+\/tokens$/.test(call.path)) {
+      return json(201, { tokenId: '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d', project: 'shop', token: ISSUED_TOKEN, createdAt: '2026-12-29T10:00:00Z', expiresAt: '2027-01-28T10:00:00Z' });
+    }
+    if (call.method === 'DELETE' && /^\/api\/v1\/projects\/[^/]+\/tokens\/[^/]+$/.test(call.path)) {
+      return new Response(null, { status: 204 });
+    }
+    if (call.path.startsWith('/api/v1/audit/events?')) {
+      return json(200, auditPage());
     }
     if (call.method === 'GET' && call.path.startsWith('/api/v1/deployments?')) {
       return json(200, {

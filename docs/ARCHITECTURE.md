@@ -3038,3 +3038,18 @@ Vite into static files (ADR-242):
   succeed, so a retry after a lost answer is the same change.
 - DeploymentStatus derives the status shown from the desired state,
   the last operation and the observed state (ADR-241).
+
+## D8.07 - Projects, Databases, Tokens and Audit
+
+    /projects                 Projects      --> GET /api/v1/projects?after&limit
+    /projects/{p}/access      ProjectAccess --> GET|POST|DELETE /api/v1/projects/{p}/tokens
+    /databases?project=       Databases     --> GET /api/v1/provisioning/storage
+                                            --> GET|POST|DELETE /api/v1/projects/{p}/databases
+    /audit?project=           Audit         --> GET /api/v1/audit/events
+
+- The project endpoints accept the operator token (ADR-219), so the
+  Control Plane is unchanged.
+- useCursorPages keeps the keys of the pages seen of a list that the
+  Control Plane pages by key; CursorPagination shows it. The project,
+  database, audit and deployment lists use it.
+- An issued token lives only in the state of its dialog.

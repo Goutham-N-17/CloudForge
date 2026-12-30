@@ -2,19 +2,19 @@ import Alert from '@cloudscape-design/components/alert';
 import Box from '@cloudscape-design/components/box';
 import Button from '@cloudscape-design/components/button';
 import Header from '@cloudscape-design/components/header';
-import Pagination from '@cloudscape-design/components/pagination';
 import Select, { type SelectProps } from '@cloudscape-design/components/select';
 import SpaceBetween from '@cloudscape-design/components/space-between';
 import Table from '@cloudscape-design/components/table';
-import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import type { Deployment, DeploymentPage, ProjectPage } from '../api/types';
 import { useApiGet } from '../api/useApiGet';
+import { CursorPagination } from '../components/CursorPagination';
 import { DeploymentStatus } from '../components/DeploymentStatus';
 import { RouterLink } from '../components/RouterLink';
 import { dateTime } from '../format';
 import { Shell } from '../layout/Shell';
+import { useCursorPages } from '../useCursorPages';
 import { useRefresh } from '../useRefresh';
 
 export const DEPLOYMENT_PAGE_SIZE = 25;
@@ -33,11 +33,9 @@ export function Deployments() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const project = params.get('project') ?? '';
-  // The keys of the pages seen so far; the Control Plane pages by key.
-  const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const [index, setIndex] = useState(0);
+  const pages = useCursorPages();
   const { tick, refresh } = useRefresh();
-  const page = useApiGet<DeploymentPage>(deploymentsPath(project, cursors[index] ?? null), tick);
+  const page = useApiGet<DeploymentPage>(deploymentsPath(project, pages.cursor), tick);
   const projects = useApiGet<ProjectPage>('/api/v1/projects?limit=200');
 
   const options: SelectProps.Option[] = [
@@ -47,16 +45,8 @@ export function Deployments() {
   const next = page.data?.nextBefore ?? null;
 
   function choose(nextProject: string) {
-    setCursors([null]);
-    setIndex(0);
+    pages.reset();
     setParams(nextProject ? { project: nextProject } : {});
-  }
-
-  function turn(pageIndex: number) {
-    if (pageIndex === cursors.length && next) {
-      setCursors([...cursors, next]);
-    }
-    setIndex(Math.min(pageIndex, cursors.length));
   }
 
   return (
@@ -98,22 +88,7 @@ export function Deployments() {
             errorText="The projects could not be read"
           />
         }
-        pagination={
-          <Pagination
-            currentPageIndex={index + 1}
-            pagesCount={cursors.length}
-            openEnd={next !== null}
-            onChange={({ detail }) => turn(detail.currentPageIndex - 1)}
-            onNextPageClick={({ detail }) => {
-              if (!detail.requestedPageAvailable) turn(index + 1);
-            }}
-            ariaLabels={{
-              nextPageLabel: 'Next page',
-              previousPageLabel: 'Previous page',
-              pageLabel: (number) => `Page ${number}`,
-            }}
-          />
-        }
+        pagination={<CursorPagination pages={pages} next={next} />}
         items={page.data?.deployments ?? []}
         loading={page.loading && !page.data}
         loadingText="Loading deployments"
