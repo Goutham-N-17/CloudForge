@@ -15,7 +15,14 @@ export interface Crumb {
 /** The pages of the side navigation, in order. */
 export const NAVIGATION: SideNavigationProps.Item[] = [
   { type: 'link', text: 'Dashboard', href: '/' },
+  { type: 'link', text: 'Nodes', href: '/nodes' },
 ];
+
+/** The page of the side navigation a path belongs to, for example /nodes for /nodes/{id}. */
+export function sectionOf(pathname: string): string {
+  const segment = pathname.split('/')[1];
+  return segment ? `/${segment}` : '/';
+}
 
 interface ShellProps {
   breadcrumbs: Crumb[];
@@ -72,7 +79,7 @@ export function Shell({ breadcrumbs, children }: ShellProps) {
         navigation={
           <SideNavigation
             header={{ text: 'Platform', href: '/' }}
-            activeHref={location.pathname}
+            activeHref={sectionOf(location.pathname)}
             items={NAVIGATION}
             onFollow={follow}
           />

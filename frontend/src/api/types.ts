@@ -85,3 +85,43 @@ export interface MetricSample {
   diskCapacityMib: number | null;
   runningWorkloads: number;
 }
+
+/** GET /api/v1/nodes/{nodeId} and each node of the list (ADR-055). */
+export interface NodeResponse {
+  nodeId: string;
+  nodeName: string;
+  hostname: string | null;
+  platform: string | null;
+  architecture: string | null;
+  osVersion: string | null;
+  agentVersion: string | null;
+  cpuCapacityMillicores: number;
+  memoryCapacityMib: number;
+  diskCapacityMib: number | null;
+  cpuUsagePercent: number | null;
+  memoryUsedMib: number | null;
+  diskFreeMib: number | null;
+  runningWorkloads: number | null;
+  status: NodeStatus;
+  registrationEpoch: number;
+  lastHeartbeatSequence: number;
+  lastHeartbeatAt: string | null;
+  statusChangedAt: string;
+  lastInventoryAt: string | null;
+  reconciliationRequired: boolean;
+  schedulable: boolean;
+  createdAt: string;
+  updatedAt: string;
+  removedAt: string | null;
+}
+
+/** GET /api/v1/nodes. */
+export interface NodePage {
+  nodes: NodeResponse[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
+}

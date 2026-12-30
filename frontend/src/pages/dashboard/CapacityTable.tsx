@@ -3,7 +3,9 @@ import ProgressBar from '@cloudscape-design/components/progress-bar';
 import Table from '@cloudscape-design/components/table';
 
 import type { NodeCapacity, OverviewResponse } from '../../api/types';
-import { cores, mebibytes, percentOf, words } from '../../format';
+import { NodeStatus } from '../../components/NodeStatus';
+import { RouterLink } from '../../components/RouterLink';
+import { cores, mebibytes, percentOf } from '../../format';
 
 /** Reservations of the deployments against the capacity of each node. */
 export function CapacityTable({ overview, loading }: { overview: OverviewResponse | null; loading: boolean }) {
@@ -25,8 +27,12 @@ export function CapacityTable({ overview, loading }: { overview: OverviewRespons
       loadingText="Loading capacity"
       trackBy="nodeId"
       columnDefinitions={[
-        { id: 'node', header: 'Node', cell: (node) => node.nodeName },
-        { id: 'status', header: 'Status', cell: (node) => words(node.status) },
+        {
+          id: 'node',
+          header: 'Node',
+          cell: (node) => <RouterLink href={`/nodes/${node.nodeId}`}>{node.nodeName}</RouterLink>,
+        },
+        { id: 'status', header: 'Status', cell: (node) => <NodeStatus status={node.status} /> },
         {
           id: 'cpu',
           header: 'CPU reserved',
