@@ -3078,3 +3078,22 @@ The release stack gains the dashboard as a Compose profile (ADR-243):
   paths, the loopback listener and its stop; verify-delivery.sh adds
   it to the registry steps and tests the checksum check of the
   download.
+
+## D8.09 - Browser End-to-End Tests
+
+verify-release.sh tests the dashboard of the stack it starts in a real
+browser (ADR-244):
+
+    verify-release.sh: stack, node, deployment, managed database
+      -> section 10b: docker run playwright (Chromium, by digest)
+           --network host, --user of the script, --cap-drop ALL
+           /work   = frontend (read-only: e2e/, node_modules/)
+           /output = screenshots
+           env: CLOUDFORGE_E2E_URL, _NODE, token from a 600 file
+      -> 8 tests, each failing on a CSP violation, a page error or a
+         console error; 7 screenshots; no token in any output
+
+- frontend/e2e/dashboard.spec.ts and playwright.config.ts: one worker,
+  no retry, the address, node and token only from the environment.
+- CI keeps the screenshots as cloudforge-dashboard-browser; the smoke
+  jobs of the delivery workflow install the tests with npm ci first.

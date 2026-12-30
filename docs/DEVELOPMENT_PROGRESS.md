@@ -7512,8 +7512,8 @@ task, so the documented 1.0.0 commands stay true meanwhile.
 | D8.05 Node pages | Completed |
 | D8.06 Deployment list and application page | Completed |
 | D8.07 Databases, tokens and audit | Completed |
-| D8.08 Dashboard image and release stack | Implemented |
-| D8.09 Browser end-to-end tests | Pending |
+| D8.08 Dashboard image and release stack | Completed |
+| D8.09 Browser end-to-end tests | Implemented |
 | D8.10 Delivery, documentation and release 1.1.0 | Pending |
 
 ## D8.01 - Dashboard Read API
@@ -7908,3 +7908,46 @@ and tests the image with the three others.
 | Distributed E2E gate, further runs | 2 x 28/28 |
 | Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs, with the dashboard | verify-concurrency.sh 3 x 105/105, verify-release.sh 163/163, verify-delivery.sh 54/54 with the release stack 167/167, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars and the dashboard rebuilt from this tree; the dashboard image scanned: 0 vulnerabilities |
 | Maven clean verify duration | 6 min 2 s |
+
+## D8.09 - Browser End-to-End Tests
+
+Added browser tests of the dashboard (ADR-244). Eight Playwright tests
+in frontend/e2e run in Chromium against the release stack that
+scripts/verify-release.sh starts, with the dashboard image, the
+enrolled node, the deployment and the managed database that the script
+creates. They run inside the Playwright image pinned by digest, in
+section 10b of verify-release.sh, so CI and the delivery workflow run
+them wherever they verify the release stack.
+
+| Subtask | Evidence |
+|---|---|
+| D8.09.01 Tests | frontend/e2e/dashboard.spec.ts: a wrong token refused; sign-in and the dashboard with the enrolled node; the token in the memory of the page only (no local or session storage, no cookie, signed out after a reload); the node list and the node page; the application page and each of its tabs; the project and the audit events of its database; sign-in on the address of a page; an unknown address, the dashboard again and sign-out |
+| D8.09.02 Browser checks | Every test fails on a content security policy violation, an error of the page or an error on the console; only the refusal of the wrong token is an expected console error |
+| D8.09.03 Configuration | playwright.config.ts: Chromium at 1440 x 900, one worker, no retry, forbidOnly, 60 s a test, 15 s an expectation; the address, the node and the token only from the environment; tsconfig.e2e.json type-checks the tests with the Node types; Vitest leaves e2e/ out |
+| D8.09.04 Dependencies | @playwright/test 1.66.1 and @types/node 26.6.12, exact versions; the lock holds 294 packages; playwright and playwright-core are Apache-2.0 |
+| D8.09.05 Release check | verify-release.sh section 10b: mcr.microsoft.com/playwright:v1.66.1-noble by digest, as the user running the script, without capabilities, on the host network; the token in a file of the work directory with mode 600, never on a command line, removed afterwards; checks the exit code, 8 passed, none failed, flaky or skipped, 7 screenshots and no token in the output; the version of @playwright/test must equal that of the image. The first run against the stack failed with EACCES on rmdir /output: Playwright empties its output directory by removing it, which the container user cannot do to a mount point, so the tests write to results/ inside the mount |
+| D8.09.06 Workflows | ci.yml keeps the screenshots as the artifact cloudforge-dashboard-browser for 7 days, also after a failure; the smoke jobs of cd.yml set up Node.js 26 and install the browser tests before verify-release.sh |
+
+| Verification | Result |
+|---|---:|
+| Dashboard browser tests against the release stack on two CPUs | 8/8, each 0.5 to 2.2 s, 7 screenshots |
+| Dashboard unit tests | 96/96 |
+| Maven clean verify tests | 11125 |
+| Passed during clean verify | 11040 |
+| Skipped by design during clean verify | 85 |
+| Failures and errors | 0 |
+| Test suites | 376 |
+| Separate distributed E2E run | 28/28 |
+| Separate real Docker run, Docker 29.10.0 | 28/28 |
+| Separate real Docker run, Docker 29.4.1 | 28/28 |
+| Separate managed database run | 27/27 |
+| Provisioning, deployment API, audit and monitoring tests, 10 runs on one CPU | 10 x 311, 0 failures |
+| Common, Agent, gateway and broker suites, five runs on two CPUs | 5 x 6802, 0 failures |
+| Broker suite, 30 runs on one CPU | 30/30 |
+| Gateway suite, 30 runs on one CPU | 30/30 |
+| Packaged Control Plane with a managed instance, metrics, audit, version and shutdown | 120/120 |
+| Packaged broker runtime checks | 125/125 |
+| Packaged gateway metrics checks | 10/10 |
+| Distributed E2E gate, further runs | 2 x 28/28 |
+| Release, delivery, fault, concurrency, CLI checks and the demonstration on two CPUs, with the dashboard in a browser | verify-concurrency.sh 3 x 105/105, verify-release.sh 168/168 with the 8 browser tests, verify-delivery.sh 54/54 with the release stack 172/172, verify-faults.sh 74/74, verify-cli.sh 55/55 and demo-release.sh 23/23, with the jars and the dashboard rebuilt from this tree; the dashboard image scanned: 0 vulnerabilities |
+| Maven clean verify duration | 5 min 29 s |

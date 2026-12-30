@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 // The dashboard calls the Control Plane on its own origin: in
 // development Vite forwards /api to the Control Plane on the
@@ -28,5 +28,7 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     css: false,
     restoreMocks: true,
+    // e2e/ holds the browser tests of Playwright, run against a stack.
+    exclude: [...configDefaults.exclude, 'e2e/**'],
   },
 });
